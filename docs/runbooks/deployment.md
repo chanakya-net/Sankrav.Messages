@@ -1,5 +1,7 @@
 # Bootstrap and Deployment Runbook
 
+For the isolated WhatsApp pilot, follow the [Phase 1 migration and rollback sequence](../phase-1.md) before starting any publisher. Leave MetaLive locked.
+
 Complete this runbook in order. It is for an empty account and uses only the
 repository-supported `centralindia`/`cin` naming model. A missing approved
 input, unexpected plan, or failed check is a stop condition: do not invent a

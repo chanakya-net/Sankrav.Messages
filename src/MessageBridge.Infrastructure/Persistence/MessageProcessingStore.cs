@@ -17,6 +17,9 @@ public sealed class MessageProcessingStore(MessageBridgeDbContext dbContext) : I
         {
             Id = Guid.NewGuid(),
             MessageId = request.MessageId,
+            ApplicationId = request.ProviderMetadata.GetValueOrDefault("application"),
+            TenantId = request.ProviderMetadata.GetValueOrDefault("tenant"),
+            CorrelationId = request.ProviderMetadata.GetValueOrDefault("correlation"),
             MessageType = request.MessageType,
             Status = ProcessingStatus.Received,
             PayloadHash = request.PayloadHash,

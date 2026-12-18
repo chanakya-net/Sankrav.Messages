@@ -33,3 +33,8 @@ artifacts/
 *.tfvars.json
 **/.terraform/
 **/.tofu/
+
+docs/
+.codegraph/
+.idea/
+.DS_Store

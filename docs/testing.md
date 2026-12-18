@@ -1,5 +1,7 @@
 # Testing Guide
 
+Set `DOTNET_ENVIRONMENT=Test` for local integration tests. The suite uses Testcontainers and fake HTTP. To use a cached RabbitMQ delayed exchange plugin v4.0.7 set `MESSAGEBRIDGE_RABBITMQ_PLUGIN` to its absolute path. The fixture verifies the pinned SHA-256 digest. Keep the [authorized Meta test](phase-1.md) outside CI.
+
 Complete reference for local unit tests, Docker-backed integration tests, coverage gates, CI behavior, and troubleshooting.
 
 ## Prerequisites

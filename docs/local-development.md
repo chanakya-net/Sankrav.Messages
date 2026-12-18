@@ -1,129 +1,29 @@
-# Local Development Environment
+# Local MessageBridge stack
 
-This guide explains how to set up a local development environment using Docker Compose for RabbitMQ and PostgreSQL.
+From the repository root, with Docker and Compose v2.20 or later, run
 
-## Prerequisites
-
-- Docker and Docker Compose installed
-- .NET 10 SDK or later
-- Visual Studio Code, Visual Studio, or your preferred .NET IDE
-
-## Quick Start
-
-### 1. Start Docker Compose Services
-
-```bash
-docker-compose up -d
+```sh
+docker compose up --build -d --wait
 ```
 
-This starts:
-- **RabbitMQ** with management UI on `http://localhost:15672` (credentials: guest/guest)
-- **PostgreSQL** on `localhost:5432` (credentials: dev/dev, database: messagebridge_dev)
+Compose starts PostgreSQL and RabbitMQ with the delayed-message plugin, applies the worker migrations and waits for the worker to become healthy. The migration container should show `Exited (0)`. No SDK, separate migration command or credentials file is required for local startup. The first build requires network access. Repeating the command picks up source changes and keeps the named data volumes.
 
-### 2. Verify Services Are Ready
+| Service | Local address | Local defaults |
+| --- | --- | --- |
+| Worker | [Readiness](http://127.0.0.1:5280/health/ready) and [liveness](http://127.0.0.1:5280/health/live) | Environment prefix `local`, tenant `local-test` |
+| RabbitMQ | AMQP on 127.0.0.1 port 5672, [management](http://127.0.0.1:15672) | `bridge` / `bridge-local` |
+| PostgreSQL | 127.0.0.1 port 5436 | `messagebridge_dev`, `dev` / `dev` |
 
-```bash
-# Check RabbitMQ health
-curl -u guest:guest http://localhost:15672/api/health/checks/local-alarms
+All host ports bind to loopback. Override port variables in a local `.env` using [.env.example](../.env.example). The database and broker initialize their users only on first startup. Development credentials are for this local stack only.
 
-# Check PostgreSQL connectivity
-psql -h localhost -U dev -d messagebridge_dev -c "SELECT 1;"
+```sh
+docker compose ps -a
+docker compose logs --tail 60 migrate worker
+curl -fsS http://127.0.0.1:5280/health/ready
+docker compose exec postgres psql -U dev -d messagebridge_dev -c 'SELECT * FROM "__EFMigrationsHistory";'
+docker compose exec rabbitmq rabbitmqctl list_queues name consumers messages
 ```
 
-Health checks are built into the compose config and will show `healthy` once ready:
+Use `docker compose down` to stop the stack and retain data. Avoid `down -v` when retaining receipts or pending work.
 
-```bash
-docker-compose ps
-```
-
-### 3. Build and Run the Solution
-
-```bash
-dotnet build MessageBridge.sln
-```
-
-The Worker will automatically use the Development environment settings from `appsettings.Development.json`, which points to the local Docker services.
-
-## Configuration
-
-### Environment Variables
-
-Local values are pre-configured in `docker-compose.yml` and `appsettings.Development.json`:
-
-| Service | Host | Port | Username | Password |
-|---------|------|------|----------|----------|
-| RabbitMQ | localhost | 5672 | guest | guest |
-| RabbitMQ Management | localhost | 15672 | guest | guest |
-| PostgreSQL | localhost | 5432 | dev | dev |
-
-Database: `messagebridge_dev`
-
-### .env.local (Optional)
-
-For local overrides, create `.env.local` (not committed):
-
-```bash
-cp .env.example .env.local
-# Edit .env.local with local values if needed
-```
-
-## RabbitMQ Management UI
-
-Access the RabbitMQ management interface at:
-
-```
-http://localhost:15672
-```
-
-Default credentials: `guest` / `guest`
-
-Use this to:
-- Monitor queues and message counts
-- Create exchanges and bindings
-- Debug message flow during development
-
-## PostgreSQL
-
-Connect to the local database using any PostgreSQL client:
-
-```bash
-# Command line
-psql -h localhost -U dev -d messagebridge_dev
-
-# Connection string for .NET
-Host=localhost;Port=5432;Database=messagebridge_dev;Username=dev;Password=dev;
-```
-
-## Running Tests
-
-Integration tests use the same Docker Compose services. Ensure compose is running before executing tests:
-
-```bash
-dotnet test MessageBridge.sln
-```
-
-## Stopping Services
-
-```bash
-docker-compose down
-```
-
-To also remove volumes and clean up all data:
-
-```bash
-docker-compose down -v
-```
-
-## Troubleshooting
-
-**Services not starting**: Check Docker daemon is running and ports 5432, 5672, 15672 are not in use.
-
-**PostgreSQL connection timeout**: Wait for health check to complete (10-15 seconds), then retry.
-
-**RabbitMQ management UI unreachable**: Verify the rabbitmq container is running: `docker-compose ps`
-
-## Next Steps
-
-- Set up Entity Framework Core migrations targeting the local PostgreSQL instance
-- Configure MassTransit with RabbitMQ endpoints for local message testing
-- Integrate Testcontainers for isolated integration test environments
+WhatsApp defaults to Disabled. Startup never publishes a test request. The [sample](../samples/MessageBridge.SampleClient/README.md) submits an explicit command. The [Phase 1 runbook](phase-1.md) describes isolated Meta testing. Automated integration tests create their own containers.

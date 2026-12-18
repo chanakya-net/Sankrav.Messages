@@ -1,86 +1,88 @@
-﻿using MassTransit;
+using MassTransit;
+using MessageBridge.Contracts.V1;
 using MessageBridge.Publisher;
 using MessageBridge.Publisher.EntityFrameworkCore;
+using MessageBridge.Publisher.EntityFrameworkCore.Outbox;
 using MessageBridge.Publisher.Requests;
 using MessageBridge.SampleClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Hosting;
+
+var order = args is [_, "--order-confirmation"];
+if (args is not ["--direct" or "--outbox", ..] || (args.Length != 1 && !order))
+{
+    Console.WriteLine("Choose --direct or --outbox, optionally followed by --order-confirmation. Set BRIDGE_REQUEST_ID and BRIDGE_TEST_RECIPIENT.");
+    return 1;
+}
+
+var request = new SendWhatsAppMessageRequest
+{
+    MessageId = Environment.GetEnvironmentVariable("BRIDGE_REQUEST_ID"),
+    CorrelationId = Environment.GetEnvironmentVariable("BRIDGE_CORRELATION_ID"),
+    PhoneNumber = Environment.GetEnvironmentVariable("BRIDGE_TEST_RECIPIENT") ?? "",
+    TemplateId = order ? OrderConfirmationTestTemplate.Name : "hello_world",
+    TestOrderDeliveryDate = order ? DateOnly.FromDateTime(DateTime.Today) : null,
+    LanguageCode = "en-US"
+};
+if (string.IsNullOrWhiteSpace(request.MessageId) || string.IsNullOrWhiteSpace(request.PhoneNumber))
+    return 1;
 
 var services = new ServiceCollection();
-services.AddLogging(cfg => cfg.AddConsole());
-services.AddMassTransit(bus => bus.UsingInMemory());
-services.AddMessageBridgePublisher(opts =>
+services.AddLogging();
+services.AddMassTransit(bus => bus.UsingRabbitMq((_, cfg) =>
+    cfg.Host("127.0.0.1", ushort.Parse(Environment.GetEnvironmentVariable("RABBITMQ_PORT") ?? "5672"), "/", h =>
+    {
+        h.Username(Environment.GetEnvironmentVariable("RABBITMQ_USERNAME") ?? "bridge");
+        h.Password(Environment.GetEnvironmentVariable("RABBITMQ_PASSWORD") ?? "bridge-local");
+        h.PublisherConfirmation = true;
+    })));
+services.AddMessageBridgePublisher(o =>
 {
-    opts.DefaultTenantId = "sample-tenant";
-    opts.ExchangeName = "messagebridge.commands";
-    opts.WhatsAppRoutingKey = "whatsapp.send";
-    opts.EmailRoutingKey = "email.confirmation";
+    o.DefaultTenantId = "local-test";
+    o.EnvironmentPrefix = Environment.GetEnvironmentVariable("BRIDGE_PREFIX") ?? "local";
 });
+services.AddDbContextFactory<SampleDbContext>(o => o.UseInMemoryDatabase("sample"));
+services.AddMessageBridgeOutboxPublisher<SampleDbContext>(_ => { });
 
-var provider = services.BuildServiceProvider();
-var publisher = provider.GetRequiredService<IMessageBridgePublisher>();
-
-var whatsappRequest = new SendWhatsAppMessageRequest
+await using var provider = services.BuildServiceProvider(validateScopes: true);
+using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+var bus = provider.GetRequiredService<IBusControl>();
+await bus.StartAsync(timeout.Token);
+try
 {
-    TenantId = "sample-tenant",
-    PhoneNumber = "+1234567890",
-    TemplateId = "welcome",
-    Body = "Welcome to MessageBridge!",
-    LanguageCode = "en-US",
-};
-
-Console.WriteLine("Publishing WhatsApp message...");
-var whatsappResult = await publisher.PublishWhatsAppMessageAsync(whatsappRequest);
-if (whatsappResult.IsSuccess)
-{
-    Console.WriteLine($"✓ WhatsApp message published: MessageId={whatsappResult.Value.MessageId}");
+    if (args[0] == "--direct")
+    {
+        var result = await provider.GetRequiredService<IMessageBridgePublisher>()
+            .PublishWhatsAppMessageAsync(request, timeout.Token);
+        if (result.IsError)
+            return 2;
+    }
+    else
+    {
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
+        var writer = scope.ServiceProvider.GetRequiredService<IMessageBridgeOutboxWriter>();
+        if ((await writer.EnqueueWhatsAppAsync(request, timeout.Token)).IsError)
+            return 2;
+        await db.SaveChangesAsync(timeout.Token);
+        var dispatcher = scope.ServiceProvider.GetServices<IHostedService>()
+            .OfType<MessageBridgeOutboxDispatcherHostedService<SampleDbContext>>().Single();
+        await dispatcher.StartAsync(timeout.Token);
+        try
+        {
+            while (!await db.MessageBridgeOutbox.AnyAsync(x => x.PublishedAtUtc != null, timeout.Token))
+                await Task.Delay(100, timeout.Token);
+        }
+        finally
+        {
+            await dispatcher.StopAsync(CancellationToken.None);
+        }
+    }
+    Console.WriteLine("RabbitMQ confirmed the command. Check worker evidence for the provider outcome.");
+    return 0;
 }
-else
+finally
 {
-    Console.WriteLine($"✗ WhatsApp publish failed: {string.Join(", ", whatsappResult.Errors)}");
+    await bus.StopAsync();
 }
-
-var emailRequest = new SendEmailConfirmationRequest
-{
-    TenantId = "sample-tenant",
-    Email = "user@example.com",
-    ConfirmationCode = "123456",
-};
-
-Console.WriteLine("Publishing email confirmation...");
-var emailResult = await publisher.PublishEmailConfirmationAsync(emailRequest);
-if (emailResult.IsSuccess)
-{
-    Console.WriteLine($"✓ Email confirmation published: MessageId={emailResult.Value.MessageId}");
-}
-else
-{
-    Console.WriteLine($"✗ Email publish failed: {string.Join(", ", emailResult.Errors)}");
-}
-
-Console.WriteLine("\n--- Outbox Sample ---");
-var outboxServices = new ServiceCollection();
-outboxServices.AddLogging(cfg => cfg.AddConsole());
-outboxServices.AddMassTransit(bus => bus.UsingInMemory());
-outboxServices.AddDbContext<SampleDbContext>(opts => opts.UseInMemoryDatabase("samples"));
-outboxServices.AddMessageBridgePublisher(opts =>
-{
-    opts.DefaultTenantId = "sample-tenant";
-    opts.ExchangeName = "messagebridge.commands";
-    opts.WhatsAppRoutingKey = "whatsapp.send";
-    opts.EmailRoutingKey = "email.confirmation";
-});
-outboxServices.AddMessageBridgeOutboxPublisher<SampleDbContext>(opts =>
-{
-    opts.BatchSize = 100;
-    opts.PollIntervalMilliseconds = 5000;
-    opts.CleanupEnabled = true;
-});
-
-var outboxProvider = outboxServices.BuildServiceProvider();
-
-Console.WriteLine("✓ Outbox publisher configured (uses sample DbContext with in-memory database)");
-Console.WriteLine("  - Batch size: 100");
-Console.WriteLine("  - Poll interval: 5000ms");
-Console.WriteLine("  - Cleanup enabled: true");

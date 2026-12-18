@@ -399,8 +399,8 @@ public sealed class ObservabilityRegistrationTests
 
     private sealed class ReadyWhatsAppMessageSender : IWhatsAppMessageSender
     {
-        public Task<ErrorOr<Success>> SendAsync(WhatsAppMessage message, string tenantId) =>
-            Task.FromResult<ErrorOr<Success>>(new Success());
+        public Task<WhatsAppReceipt> SendAsync(WhatsAppMessage message, string tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new WhatsAppReceipt(WhatsAppOutcome.Simulated));
     }
 
     private sealed class ReadyEmailConfirmationMessageSender : IEmailConfirmationSender

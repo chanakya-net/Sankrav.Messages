@@ -8,6 +8,7 @@ public sealed class MessageBridgeDbContext(DbContextOptions<MessageBridgeDbConte
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        WhatsAppDispatch.Configure(modelBuilder);
         modelBuilder.ApplyConfiguration(new MessageProcessingRecordConfiguration());
     }
 }

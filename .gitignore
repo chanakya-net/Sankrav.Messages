@@ -430,3 +430,8 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# Local runtime secrets
+.env
+.env.*
+!.env.example

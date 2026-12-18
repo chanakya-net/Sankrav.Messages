@@ -67,6 +67,9 @@ internal sealed class OutboxDispatchScenario : IAsyncDisposable
 
     public OutboxTestDbContext CreateDbContext() => _contextFactory.CreateDbContext();
 
+    public MessageBridgeOutboxDispatcherHostedService<OutboxTestDbContext> CreateCompetingDispatcher() =>
+        CreateDispatcher(_contextFactory, Transport);
+
     public async Task StartDispatcherAsync()
     {
         await _dispatcher.StartAsync(CancellationToken.None);
@@ -183,7 +186,7 @@ internal sealed class OutboxDispatchScenario : IAsyncDisposable
             await bus.StartAsync(cancellation.Token);
             var probe = await RabbitMqEnvelopeProbe.CreateAsync(
                 rabbitMqConnectionString,
-                GetEnvelopeExchangeName(bus));
+                "probe-send-whats-app-message");
             var realTransport = provider.GetRequiredService<IMessageBridgePublisherTransport>();
             var transport = new GatedPublishTransport(realTransport, failFirst);
             return new OutboxDispatchScenario(
@@ -238,23 +241,10 @@ internal sealed class OutboxDispatchScenario : IAsyncDisposable
         services.AddMessageBridgePublisher(options =>
         {
             options.DefaultTenantId = "integration";
+            options.EnvironmentPrefix = "probe";
             options.AllowedTenantIds = ["integration"];
         });
         return services.BuildServiceProvider();
-    }
-
-    private static string GetEnvelopeExchangeName(IBus bus)
-    {
-        var envelopeType = typeof(IMessageBridgePublisherTransport).Assembly.GetType(
-            "MessageBridge.Publisher.Internal." +
-            "MassTransitMessageBridgeTransport+MessageBridgePayloadEnvelope",
-            throwOnError: true)!;
-        if (!bus.Topology.TryGetPublishAddress(envelopeType, out var publishAddress))
-        {
-            throw new InvalidOperationException("MassTransit did not provide the outbox envelope address.");
-        }
-
-        return Uri.UnescapeDataString(publishAddress.Segments[^1].TrimEnd('/'));
     }
 
     private static MessageBridgeOutboxDispatcherHostedService<OutboxTestDbContext> CreateDispatcher(

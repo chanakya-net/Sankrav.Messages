@@ -1,19 +1,59 @@
+using System.Text.Json;
+using ErrorOr;
+using MessageBridge.Publisher.Requests;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
 namespace MessageBridge.Publisher.EntityFrameworkCore.Outbox;
 
-public sealed class MessageBridgeOutboxWriter : IMessageBridgeOutboxWriter
+public sealed class MessageBridgeOutboxWriter(DbContext context) : IMessageBridgeOutboxWriter
 {
-    private readonly DbContext _context;
+    private readonly DirectMessageBridgePublisher? _publisher;
+    private readonly IDataProtectionProvider? _protection;
 
-    public MessageBridgeOutboxWriter(DbContext context)
+    internal MessageBridgeOutboxWriter(DbContext context, DirectMessageBridgePublisher publisher,
+        IDataProtectionProvider protection) : this(context)
     {
-        _context = context;
+        _publisher = publisher;
+        _protection = protection;
     }
 
-    public async Task WriteAsync(MessageBridgeOutboxMessage message, CancellationToken cancellationToken = default)
+    internal static IDataProtector Protector(IDataProtectionProvider provider, MessageBridgeOutboxMessage row) =>
+        provider.CreateProtector("MessageBridge.Outbox.v1", row.Id, row.Headers);
+
+    public async Task<ErrorOr<MessageBridgePublisherResult>> EnqueueWhatsAppAsync(
+        SendWhatsAppMessageRequest request, CancellationToken cancellationToken = default)
     {
-        _context.Set<MessageBridgeOutboxMessage>().Add(message);
-        await Task.CompletedTask;
+        if (_publisher is null || _protection is null)
+            throw new InvalidOperationException("Resolve the typed outbox writer through AddMessageBridgeOutboxPublisher.");
+        if (string.IsNullOrWhiteSpace(request?.MessageId))
+            return Error.Validation("publisher.id", "Supply a stable business message ID for the outbox.");
+
+        var prepared = await _publisher.PrepareWhatsAppAsync(request, cancellationToken);
+        if (prepared.IsError)
+            return prepared.Errors;
+
+        var envelope = prepared.Value;
+        var row = new MessageBridgeOutboxMessage
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            MessageId = envelope.MessageId,
+            CorrelationId = envelope.CorrelationId,
+            ExchangeName = envelope.ExchangeName,
+            RoutingKey = envelope.RoutingKey,
+            Headers = JsonSerializer.Serialize(envelope.Headers),
+            CreatedAtUtc = DateTime.UtcNow,
+            ProtectionVersion = 1
+        };
+        row.Payload = Protector(_protection, row).Protect(envelope.Payload);
+        await WriteAsync(row, cancellationToken);
+        return new MessageBridgePublisherResult(row.MessageId, row.CorrelationId, envelope.Headers["x-tenant-id"]);
+    }
+
+    public Task WriteAsync(MessageBridgeOutboxMessage message, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        context.Set<MessageBridgeOutboxMessage>().Add(message);
+        return Task.CompletedTask;
     }
 }

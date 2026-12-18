@@ -1,5 +1,7 @@
 # Package Publishing
 
+Release matching contracts, publisher and outbox versions together. Use the [compatibility matrix](phase-1.md#release-compatibility) and verify v1 decoding before upgrading a dispatcher.
+
 MessageBridge NuGet packages are published through a dedicated workflow, not through the normal CI pipeline.
 
 ## Published packages

@@ -21,6 +21,9 @@ public sealed class MessageBridgeOutboxMessageConfiguration : IEntityTypeConfigu
         builder.Property(x => x.CreatedAtUtc).IsRequired();
         builder.Property(x => x.PublishedAtUtc);
 
+        builder.Property(x => x.LeaseId).IsConcurrencyToken();
+        builder.Property(x => x.PublishedAtUtc).IsConcurrencyToken();
+        builder.HasIndex(x => new { x.PublishedAtUtc, x.NextAttemptUtc, x.LeaseUntilUtc });
         builder.HasIndex(x => x.MessageId).IsUnique();
         builder.HasIndex(x => new { x.PublishedAtUtc, x.CreatedAtUtc });
         builder.HasIndex(x => x.CreatedAtUtc);

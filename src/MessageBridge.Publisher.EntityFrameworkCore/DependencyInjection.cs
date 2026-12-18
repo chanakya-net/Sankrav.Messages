@@ -13,7 +13,7 @@ public static class DependencyInjection
         Action<MessageBridgeOutboxOptions> configure)
         where TContext : DbContext
     {
-        AddCoreServices(services, configure);
+        AddCoreServices<TContext>(services, configure);
 
         services.AddHostedService<MessageBridgeOutboxDispatcherHostedService<TContext>>();
         services.AddHostedService<MessageBridgeOutboxCleanupHostedService<TContext>>();
@@ -26,7 +26,7 @@ public static class DependencyInjection
         Action<MessageBridgeOutboxOptions> configure)
         where TContext : DbContext
     {
-        AddCoreServices(services, configure);
+        AddCoreServices<TContext>(services, configure);
         services.AddHostedService<MessageBridgeOutboxDispatcherHostedService<TContext>>();
         return services;
     }
@@ -36,16 +36,21 @@ public static class DependencyInjection
         Action<MessageBridgeOutboxOptions> configure)
         where TContext : DbContext
     {
-        AddCoreServices(services, configure);
+        AddCoreServices<TContext>(services, configure);
         services.AddHostedService<MessageBridgeOutboxCleanupHostedService<TContext>>();
         return services;
     }
 
-    private static void AddCoreServices(
+    private static void AddCoreServices<TContext>(
         IServiceCollection services,
         Action<MessageBridgeOutboxOptions> configure)
+        where TContext : DbContext
     {
-        services.TryAddScoped<IMessageBridgeOutboxWriter, MessageBridgeOutboxWriter>();
+        services.AddDataProtection();
+        services.TryAddScoped<IMessageBridgeOutboxWriter>(sp => new MessageBridgeOutboxWriter(
+            sp.GetRequiredService<TContext>(),
+            sp.GetRequiredService<DirectMessageBridgePublisher>(),
+            sp.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()));
         services.AddOptions<MessageBridgeOutboxOptions>()
             .Configure(configure)
             .ValidateDataAnnotations()

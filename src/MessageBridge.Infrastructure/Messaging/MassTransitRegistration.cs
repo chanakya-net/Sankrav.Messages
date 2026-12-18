@@ -1,3 +1,4 @@
+using MessageBridge.Contracts.V1;
 using MassTransit;
 using FluentValidation;
 using MessageBridge.Application.Messages;
@@ -71,6 +72,14 @@ public static class MassTransitRegistration
                         if (rabbitOpts.UseSsl)
                             h.UseSsl(s => s.Protocol = System.Security.Authentication.SslProtocols.Tls12);
                     });
+                }
+
+                if (!string.IsNullOrEmpty(topologyOptions.EnvironmentPrefix))
+                {
+                    cfg.Message<SendWhatsAppMessageCommand>(m =>
+                        m.SetEntityName(topologyOptions.ExchangeName(nameof(SendWhatsAppMessageCommand))));
+                    cfg.Message<SendEmailConfirmationCommand>(m =>
+                        m.SetEntityName(topologyOptions.ExchangeName(nameof(SendEmailConfirmationCommand))));
                 }
 
                 cfg.UseDelayedMessageScheduler();

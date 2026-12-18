@@ -1,13 +1,13 @@
 # Message Contracts
 
-Public contracts live in `MessageBridge.Contracts` and are defined with Protocol Buffers Edition 2024.
+Public contracts live in `MessageBridge.Contracts` and are defined with Protocol Buffers Edition 2023.
 
-## Edition 2024
+## Edition 2023
 
 Each contract file starts with:
 
 ```proto
-edition = "2024";
+edition = "2023";
 ```
 
 Current package and namespace:
@@ -61,7 +61,7 @@ Recommended meanings:
 - `tenant_id` scopes the message to a tenant
 - `recipient_phone_number` is the destination phone number
 - `template_name` identifies the provider template
-- `template_language` is the provider locale
+- `template_language` is the application locale, for example `en-US` mapped to `en_US` for Hello World
 - `template_parameters` carries optional template values
 - `correlation_id` ties the message to a request or workflow
 - `requested_at_utc` captures the publish time
@@ -90,13 +90,14 @@ Recommended meanings:
 
 ## RabbitMQ Topology
 
-The current topology uses a single command exchange:
+Both paths decode protobuf bytes with the known v1 parser and send typed commands using MassTransit JSON. The WhatsApp converter preserves the generated parameter map. The transport rejects unknown command metadata, inconsistent IDs, environment conflicts and mismatched routing keys.
 
-- Exchange: `messagebridge.commands`
-- WhatsApp routing key: `whatsapp.send`
-- Email routing key: `email.confirmation`
+| Command | Durable fanout exchange and same-name queue in Compose | AMQP routing key |
+| --- | --- | --- |
+| WhatsApp | `local-send-whats-app-message` | `whatsapp.send` |
+| Email | `local-send-email-confirmation` | `email.confirmation` |
 
-Queue naming is host-specific and may be prefixed by environment settings, so document queue names only when you are describing a particular deployment.
+The publisher sends directly to the endpoint exchange with mandatory routing and broker confirms. The fanout binding ignores the routing key. `messagebridge.commands` is logical envelope metadata. The environment prefix selects the physical endpoint. Separate environments should also have separate broker credentials and vhosts. Start the consumer first to establish bindings. An unroutable exchange leaves outbox work pending.
 
 ## Validation Checklist
 

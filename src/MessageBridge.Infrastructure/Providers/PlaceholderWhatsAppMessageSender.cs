@@ -1,4 +1,3 @@
-using ErrorOr;
 using MessageBridge.Application.Providers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -10,9 +9,9 @@ public sealed class PlaceholderWhatsAppMessageSender(
     ILogger<PlaceholderWhatsAppMessageSender> logger)
     : IWhatsAppMessageSender
 {
-    public Task<ErrorOr<Success>> SendAsync(
+    public Task<WhatsAppReceipt> SendAsync(
         WhatsAppMessage message,
-        string tenantId)
+        string tenantId, CancellationToken cancellationToken = default)
     {
         var metadata = options.Value.BuildWhatsAppMetadata(message, tenantId);
         using var _ = logger.BeginScope(metadata);
@@ -20,7 +19,7 @@ public sealed class PlaceholderWhatsAppMessageSender(
             "Simulated WhatsApp delivery acknowledgement for message {MessageId} through {Provider}; no provider delivery was attempted.",
             message.MessageId,
             metadata[RecipientMetadataKeys.ProviderKey]);
-        return Task.FromResult<ErrorOr<Success>>(new Success());
+        return Task.FromResult(new WhatsAppReceipt(WhatsAppOutcome.Simulated));
     }
 
     private static class RecipientMetadataKeys

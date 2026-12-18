@@ -8,23 +8,20 @@ namespace MessageBridge.Application.Handlers;
 public sealed class SendWhatsAppMessageHandler
 {
     private readonly IWhatsAppMessageSender _sender;
-    private readonly IMessageProcessingStore _store;
     private readonly ITenantConfigurationProvider _tenantConfigProvider;
     private readonly IProviderRateLimiter _rateLimiter;
 
     public SendWhatsAppMessageHandler(
         IWhatsAppMessageSender sender,
-        IMessageProcessingStore store,
         ITenantConfigurationProvider tenantConfigProvider,
         IProviderRateLimiter rateLimiter)
     {
         _sender = sender;
-        _store = store;
         _tenantConfigProvider = tenantConfigProvider;
         _rateLimiter = rateLimiter;
     }
 
-    public async Task<ErrorOr<Success>> Handle(SendWhatsAppMessage command)
+    public async Task<ErrorOr<Success>> Handle(SendWhatsAppMessage command, CancellationToken cancellationToken = default)
     {
         var tenantConfigResult = await _tenantConfigProvider.GetTenantConfigAsync(command.TenantId);
         if (tenantConfigResult.IsError)
@@ -43,14 +40,12 @@ public sealed class SendWhatsAppMessageHandler
             CorrelationId: command.CorrelationId,
             RequestedAtUtc: command.RequestedAtUtc);
 
-        var sendResult = await _sender.SendAsync(message, command.TenantId);
-        if (sendResult.IsError)
-            return sendResult.Errors;
-
-        var storeResult = await _store.RecordMessageSentAsync(command.MessageId, command.TenantId);
-        if (storeResult.IsError)
-            return storeResult.Errors;
-
-        return new Success();
+        var receipt = await _sender.SendAsync(message, command.TenantId, cancellationToken);
+        return receipt.Outcome switch
+        {
+            WhatsAppOutcome.Accepted or WhatsAppOutcome.Simulated => new Success(),
+            WhatsAppOutcome.Held => Error.Failure("WhatsApp.Held", "Operator review required."),
+            _ => Error.Validation(receipt.ErrorCode ?? "WhatsApp.Rejected", "WhatsApp request rejected.")
+        };
     }
 }

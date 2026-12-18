@@ -1,5 +1,7 @@
 # Deployment Guide
 
+Use [one-command Compose](local-development.md) for development. Review [Phase 1 provider settings and migration order](phase-1.md) before upgrading a worker. Existing diagnostic provider names cannot enable MetaTest. Leave production WhatsApp disabled.
+
 MessageBridge production platform uses OpenTofu for Azure Container Apps and
 GitHub Actions `delivery.yml` for application delivery. Do not use local Docker
 publication, direct Container Apps updates, or direct migration-job starts for

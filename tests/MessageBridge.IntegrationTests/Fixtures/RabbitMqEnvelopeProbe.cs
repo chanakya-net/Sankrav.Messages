@@ -32,8 +32,8 @@ internal sealed class RabbitMqEnvelopeProbe : IAsyncDisposable
             await channel.ExchangeDeclareAsync(
                 exchangeName,
                 ExchangeType.Fanout,
-                durable: false,
-                autoDelete: true);
+                durable: true,
+                autoDelete: false);
             await channel.QueueDeclareAsync(
                 queueName,
                 durable: false,
@@ -49,6 +49,9 @@ internal sealed class RabbitMqEnvelopeProbe : IAsyncDisposable
             throw;
         }
     }
+
+    public async Task UnbindAsync(string exchange) =>
+        await _channel.QueueUnbindAsync(_queueName, exchange, string.Empty);
 
     public async Task AssertNoMessagesAsync(string messageId)
     {
@@ -124,10 +127,11 @@ internal sealed class RabbitMqEnvelopeProbe : IAsyncDisposable
     {
         using var document = JsonDocument.Parse(body);
         var message = document.RootElement.GetProperty("message");
+        var headers = document.RootElement.GetProperty("headers");
         return new ProbedMessageBridgeEnvelope(
             message.GetProperty("messageId").GetString()!,
-            message.GetProperty("exchangeName").GetString()!,
-            message.GetProperty("routingKey").GetString()!);
+            headers.GetProperty("exchange").GetString()!,
+            headers.GetProperty("routing-key").GetString()!);
     }
 }
 

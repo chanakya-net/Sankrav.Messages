@@ -1,58 +1,15 @@
-# MessageBridge Sample Client
+# Local publisher sample
 
-Demonstrates both direct and outbox-based publishing patterns for MessageBridge.
+Start the [Compose stack](../../docs/local-development.md). In its default configuration the worker blocks external sends. The following commands use synthetic data and print only the broker acknowledgment.
 
-## Direct Publisher
-
-Publishes messages directly to the transport (MassTransit/AMQP):
-
-```csharp
-services.AddMessageBridgePublisher(opts =>
-{
-    opts.DefaultTenantId = "sample-tenant";
-    opts.ExchangeName = "messagebridge.commands";
-    opts.WhatsAppRoutingKey = "whatsapp.send";
-    opts.EmailRoutingKey = "email.confirmation";
-});
-
-var publisher = serviceProvider.GetRequiredService<IMessageBridgePublisher>();
-
-var result = await publisher.PublishWhatsAppMessageAsync(new SendWhatsAppMessageRequest
-{
-    TenantId = "sample-tenant",
-    PhoneNumber = "+1234567890",
-    TemplateId = "welcome",
-    Body = "Welcome to MessageBridge!",
-});
+```sh
+export BRIDGE_TEST_RECIPIENT=+14155552671
+BRIDGE_REQUEST_ID="$(uuidgen)" dotnet run --project samples/MessageBridge.SampleClient -- --direct
+BRIDGE_REQUEST_ID="$(uuidgen)" dotnet run --project samples/MessageBridge.SampleClient -- --outbox
 ```
 
-## Outbox Publisher
+The sample uses the local broker and prefix `local` by default. Override with `RABBITMQ_PORT`, `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD` and `BRIDGE_PREFIX` when needed. Each example creates a distinct business event. Retain the same ID for a retry. The optional `BRIDGE_CORRELATION_ID` links the request to its processing record.
 
-Stores messages in a database outbox table before dispatching. Ensures transactional consistency:
+The outbox sample uses EF in-memory storage for demonstration. Use a migrated transactional database for durable production writes. See the [publisher guide](../../docs/publisher.md) and [Phase 1 test restrictions](../../docs/phase-1.md).
 
-```csharp
-services.AddDbContext<SampleDbContext>(opts => 
-    opts.UseInMemoryDatabase("samples"));
-services.AddMessageBridgeOutboxPublisher<SampleDbContext>(opts =>
-{
-    opts.BatchSize = 100;
-    opts.PollIntervalMilliseconds = 5000;
-    opts.CleanupEnabled = true;
-});
-```
-
-Messages are written to the outbox during the same transaction as application state changes, then asynchronously dispatched.
-
-## Build
-
-```bash
-dotnet build samples/MessageBridge.SampleClient/MessageBridge.SampleClient.csproj
-```
-
-## Run
-
-```bash
-dotnet run --project samples/MessageBridge.SampleClient/MessageBridge.SampleClient.csproj
-```
-
-Configuration uses placeholders only — no real CloudAMQP credentials required.
+Append `--order-confirmation` after `--direct` or `--outbox` to select Meta's synthetic Jasper's Market order instead of Hello World. The sample uses John Doe, order 123456 and today's local date in US English. Each invocation can submit a separate message when connected to an authorized MetaTest worker.

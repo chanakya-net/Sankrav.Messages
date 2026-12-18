@@ -27,22 +27,36 @@ public sealed class MessageProcessingCoordinator(
         var messageId = ReadRequired(contract, "MessageId");
         var messageType = typeof(TContract).Name;
 
+        var metadata = new Dictionary<string, string?>
+        {
+            ["transport"] = "masstransit",
+            ["contract"] = messageType
+        };
+        if (command is MessageBridge.Application.Messages.SendWhatsAppMessage whatsapp)
+        {
+            metadata["application"] = "phase1-test";
+            metadata["tenant"] = whatsapp.TenantId;
+            metadata["correlation"] = whatsapp.CorrelationId;
+            if (context.Headers.TryGetHeader("x-traceparent", out var trace) && trace is string traceparent &&
+                System.Diagnostics.ActivityContext.TryParse(traceparent, null, out _))
+                metadata["traceparent"] = traceparent;
+        }
+
+        var payloadHash = ComputePayloadHash(contract);
         var createResult = await store.CreateAsync(
             new MessageBridge.Application.Persistence.CreateMessageProcessingRequest(
                 messageId,
                 messageType,
-                ComputePayloadHash(contract),
+                payloadHash,
                 "rabbitmq",
-                new Dictionary<string, string?>
-                {
-                    ["transport"] = "masstransit",
-                    ["contract"] = messageType
-                }),
+                metadata),
             cancellationToken);
 
         var isOwnRetryOrRedelivery = context.GetRetryAttempt() > 0 || context.GetRedeliveryCount() > 0;
         if (createResult.Outcome == MessageBridge.Application.Persistence.CreateMessageProcessingOutcome.Duplicate
-            && !isOwnRetryOrRedelivery)
+            && (!isOwnRetryOrRedelivery || createResult.Record.Status is ProcessingStatus.Completed
+                or ProcessingStatus.Rejected or ProcessingStatus.Abandoned ||
+                createResult.Record.PayloadHash != payloadHash))
         {
             return;
         }
@@ -74,6 +88,13 @@ public sealed class MessageProcessingCoordinator(
                 messageType,
                 ProcessingStatus.Completed,
                 cancellationToken: cancellationToken);
+            return;
+        }
+
+        if (result.FirstError.Code == "WhatsApp.Held")
+        {
+            await store.UpdateStatusAsync(messageId, messageType, ProcessingStatus.Failed,
+                "WhatsApp.Held", cancellationToken);
             return;
         }
 

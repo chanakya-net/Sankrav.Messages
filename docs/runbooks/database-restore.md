@@ -86,7 +86,7 @@ Plan phase: no mutations will be made.
 Expected `restore` output ends with:
 
 ```text
-Migration history verified: latest migration (20260706100312_InitialCreate) present.
+Migration history verified: latest migration (20261218075351_WhatsAppDispatchEvidence) present.
 Processing history verified: latest record timestamp: 2026-08-16T11:30:00Z.
 Verification complete.
 Elapsed time: 00h 0Xm 0Ys
@@ -143,7 +143,7 @@ delete`.
 | `plan`/`restore`/`verify`/`destroy` fails with a validation error (`MESSAGEBRIDGE_RESTORE_SERIAL`/`MESSAGEBRIDGE_RESTORE_POINTTIME` message) | Input format is wrong. | Fix the environment variable and re-run; no Azure calls were made. |
 | `point-in-time restore failed` | The Azure restore call itself failed (quota, permissions, invalid restore point). | Check the Azure CLI error, confirm the restore point is within the source server's retention window, retry. |
 | `Server did not reach Ready state after 60 attempts` | The new server is stuck provisioning. | Check the Azure portal/CLI for the temporary server's status; if stuck, delete it manually and retry. |
-| `migration history query failed` / `InitialCreate migration not found` | The restored schema does not match the expected EF Core migration baseline. | Treat as a **restore integrity failure** — see Recovery boundaries below. Do not assume the drill "passed." |
+| `migration history query failed` / `WhatsAppDispatchEvidence migration not found` | The restored schema does not match the expected EF Core migration baseline. | Treat as a **restore integrity failure** — see Recovery boundaries below. Do not assume the drill "passed." |
 | `processing history query failed` / `processing history timestamp is missing or invalid` | The processing table could not be read or has no valid newest-record timestamp. | Re-run `verify`; if it persists, escalate — the restored data may not be trustworthy. |
 | `temporary operator firewall rule cleanup failed` | Cleanup of the temporary server's firewall rule did not succeed. | Manually remove the rule from the restored server via `az postgres flexible-server firewall-rule delete` to avoid leaving temporary access open. |
 | `temporary server deletion failed` | `destroy` could not delete the temporary server. | Retry `destroy`; if it persists, delete the server manually via the Azure CLI/portal to avoid ongoing cost. |

@@ -207,23 +207,24 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
     /// <summary>Returns the depth of a queue with the exact topology name.</summary>
     public async Task<int> GetQueueDepthAsync(string queueName)
     {
-        var result = await _rabbitMq!.ExecAsync(["rabbitmqctl", "list_queues", "name", "messages"]);
-        if (result.ExitCode != 0)
+        using var deadline = new CancellationTokenSource(AssertionTimeout);
+        var factory = new RabbitMQ.Client.ConnectionFactory
         {
-            throw new InvalidOperationException(
-                $"Could not read RabbitMQ queue depth: {result.Stderr}");
-        }
-
-        foreach (var line in result.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            Uri = new Uri(GetRabbitMqConnectionString()),
+            AutomaticRecoveryEnabled = false
+        };
+        await using var connection = await factory.CreateConnectionAsync(deadline.Token);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: deadline.Token);
+        try
         {
-            var columns = line.Split('\t', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (columns.Length == 2 && columns[0] == queueName)
-            {
-                return int.TryParse(columns[1], out var depth) ? depth : 0;
-            }
+            var queue = await channel.QueueDeclarePassiveAsync(queueName, deadline.Token);
+            return checked((int)queue.MessageCount);
         }
-
-        return 0;
+        catch (RabbitMQ.Client.Exceptions.OperationInterruptedException e) when (e.ShutdownReason?.ReplyCode == 404)
+        {
+            // A fault queue is created only on the first fault. Never declare it from the test.
+            return 0;
+        }
     }
 
     /// <summary>RabbitMQ connection string with credentials redacted, safe for logging/reporting.</summary>
@@ -322,9 +323,10 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
     {
         using var cancellation = new CancellationTokenSource(ReadinessTimeout);
         using var httpClient = new HttpClient();
-        var plugin = await httpClient.GetByteArrayAsync(
-            DelayedExchangePluginUrl,
-            cancellation.Token);
+        var localPath = Environment.GetEnvironmentVariable("MESSAGEBRIDGE_RABBITMQ_PLUGIN");
+        var plugin = string.IsNullOrEmpty(localPath)
+            ? await httpClient.GetByteArrayAsync(DelayedExchangePluginUrl, cancellation.Token)
+            : await File.ReadAllBytesAsync(localPath, cancellation.Token);
         var expectedHash = Convert.FromHexString(DelayedExchangePluginSha256);
         var actualHash = SHA256.HashData(plugin);
 

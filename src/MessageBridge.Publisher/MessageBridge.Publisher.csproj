@@ -9,7 +9,7 @@
 
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
-    <PackageReference Include="MassTransit" />
+    <PackageReference Include="MassTransit.RabbitMQ" />
     <PackageReference Include="FluentValidation" />
     <PackageReference Include="ErrorOr" />
     <PackageReference Include="Google.Protobuf" />

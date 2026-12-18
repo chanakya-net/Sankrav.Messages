@@ -13,6 +13,35 @@ namespace MessageBridge.Publisher.Tests;
 public sealed class MessageBridgePublisherTests
 {
     [Fact]
+    public async Task OrderConfirmation_accepts_only_dated_test_orders_in_US_English()
+    {
+        var transport = new FakeTransport();
+        var publisher = BuildPublisher(transport, new MessageBridgePublisherOptions { DefaultTenantId = "tenant" });
+        var request = new SendWhatsAppMessageRequest
+        {
+            PhoneNumber = "+14155552671", TemplateId = "jaspers_market_order_confirmation_v1"
+        };
+        (await publisher.PublishWhatsAppMessageAsync(request)).IsError.Should().BeTrue();
+        request.TestOrderDeliveryDate = new DateOnly(2026, 12, 18);
+        request.Body = "free text";
+        (await publisher.PublishWhatsAppMessageAsync(request)).IsError.Should().BeTrue();
+        request.Body = "";
+        request.LanguageCode = "fr-FR";
+        (await publisher.PublishWhatsAppMessageAsync(request)).IsError.Should().BeTrue();
+        request.LanguageCode = "en-US";
+        request.TemplateId = "hello_world";
+        (await publisher.PublishWhatsAppMessageAsync(request)).IsError.Should().BeTrue();
+        transport.LastEnvelope.Should().BeNull();
+        request.TemplateId = "jaspers_market_order_confirmation_v1";
+        (await publisher.PublishWhatsAppMessageAsync(request)).IsError.Should().BeFalse();
+        var command = SendWhatsAppMessageCommand.Parser.ParseFrom(transport.LastEnvelope!.Payload);
+        command.TemplateParameters.Should().Equal(new Dictionary<string, string>
+        {
+            ["1"] = "John Doe", ["2"] = "123456", ["3"] = "Dec 18, 2026"
+        });
+    }
+
+    [Fact]
     public async Task PublishWhatsAppMessage_PublishesProtobufPayloadAndMetadata()
     {
         var fakeTransport = new FakeTransport();
