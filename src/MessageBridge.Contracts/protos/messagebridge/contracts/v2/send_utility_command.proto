@@ -1,0 +1,44 @@
+edition = "2023";
+
+package messagebridge.contracts.v2;
+
+option csharp_namespace = "MessageBridge.Contracts.V2";
+
+import "google/protobuf/timestamp.proto";
+
+message SendUtilityCommand {
+  string application_id = 1;
+  string tenant_id = 2;
+  string message_id = 3;
+  string correlation_id = 4;
+  string transaction_ref = 5;
+  string consent_ref = 6;
+  string phone_number = 7;
+  string template_id = 8;
+  string language_code = 9;
+  int32 template_revision = 10;
+  google.protobuf.Timestamp requested_at_utc = 11;
+  google.protobuf.Timestamp expires_at_utc = 12;
+  repeated ComponentValue header_parameters = 13;
+  repeated ComponentValue body_parameters = 14;
+  repeated ButtonValue buttons = 15;
+  Document document = 16;
+}
+
+message ComponentValue {
+  string name = 1;
+  string value = 2;
+}
+
+message ButtonValue {
+  int32 index = 1;
+  string type = 2;
+  string value = 3;
+}
+
+message Document {
+  string delivery_mode = 1;
+  string object_ref = 2;
+  string filename = 3;
+  string url = 4;
+}

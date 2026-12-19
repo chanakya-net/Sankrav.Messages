@@ -9,10 +9,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
+var utility = args is [_, "--utility"];
 var order = args is [_, "--order-confirmation"];
-if (args is not ["--direct" or "--outbox", ..] || (args.Length != 1 && !order))
+if (args is not ["--direct" or "--outbox", ..] || (args.Length != 1 && !order && !utility))
 {
-    Console.WriteLine("Choose --direct or --outbox, optionally followed by --order-confirmation. " +
+    Console.WriteLine("Choose --direct or --outbox, optionally followed by --order-confirmation or --utility. " +
         "Set BRIDGE_REQUEST_ID and BRIDGE_TEST_RECIPIENT.");
     return 1;
 }
@@ -39,8 +40,10 @@ try
 {
     if (args[0] == "--direct")
     {
-        var result = await provider.GetRequiredService<IMessageBridgePublisher>()
-            .PublishWhatsAppMessageAsync(request, timeout.Token);
+        var publisher = provider.GetRequiredService<IMessageBridgePublisher>();
+        var result = utility
+            ? await publisher.PublishUtilityAsync(SamplePublisher.Receipt(request), timeout.Token)
+            : await publisher.PublishWhatsAppMessageAsync(request, timeout.Token);
         if (result.IsError)
         {
             return 2;
@@ -48,7 +51,7 @@ try
     }
     else
     {
-        if (!await SamplePublisher.EnqueueAsync(provider, request, timeout.Token))
+        if (!await SamplePublisher.EnqueueAsync(provider, request, utility, timeout.Token))
         {
             return 2;
         }

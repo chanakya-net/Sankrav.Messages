@@ -1,4 +1,5 @@
 using MassTransit;
+using MessageBridge.Contracts.V2;
 using MessageBridge.Contracts.V1;
 using Microsoft.Extensions.Options;
 
@@ -12,10 +13,20 @@ internal sealed class MassTransitMessageBridgeTransport(
         var command = Decode(envelope, options.Value);
         return command switch
         {
+            SendUtilityCommand utility => SendUtilityAsync(utility, envelope, cancellationToken),
             SendWhatsAppMessageCommand whatsapp => SendAsync(whatsapp, "send-whats-app-message", envelope, cancellationToken),
             SendEmailConfirmationCommand email => SendAsync(email, "send-email-confirmation", envelope, cancellationToken),
             _ => throw new InvalidDataException("Unsupported command.")
         };
+    }
+
+    private Task SendUtilityAsync(SendUtilityCommand command, MessageBridgePublisherEnvelope envelope, CancellationToken token)
+    {
+        var settings = options.Value;
+        var secret = Environment.GetEnvironmentVariable(settings.UtilityKeyVariable)
+            ?? throw new InvalidDataException("Missing utility binding.");
+        var route = UtilityWire.Route(settings.UtilityApplication);
+        return SendAsync(UtilityWire.Seal(command, settings.EnvironmentPrefix + ":" + route, secret), route, envelope, token);
     }
 
     internal static Google.Protobuf.IMessage Decode(MessageBridgePublisherEnvelope envelope,
@@ -27,13 +38,22 @@ internal sealed class MassTransitMessageBridgeTransport(
             !headers.TryGetValue("MessageBridge-Command", out var name) ||
             (headers.TryGetValue("x-command-type", out var type) && type != name) ||
             (headers.TryGetValue("MessageBridge-MessageUrn", out var urn) &&
-                urn != $"urn:message:MessageBridge.Contracts.V1:{name}"))
+                urn != $"urn:message:MessageBridge.Contracts.{(name == nameof(SendUtilityCommand) ? "V2" : "V1")}:{name}"))
         {
             throw new InvalidDataException("Invalid command metadata.");
         }
 
         switch (name)
         {
+            case nameof(SendUtilityCommand) when envelope.RoutingKey == UtilityWire.Route(settings.UtilityApplication):
+                var utility = SendUtilityCommand.Parser.ParseFrom(envelope.Payload);
+                Validate(utility.MessageId, utility.CorrelationId, utility.TenantId);
+                if (utility.ApplicationId != settings.UtilityApplication || !UtilityWire.ValidApp(settings.UtilityApplication) ||
+                    settings.EnvironmentPrefix.Length == 0 || string.IsNullOrEmpty(settings.UtilityKeyVariable))
+                {
+                    throw new InvalidDataException("Invalid utility binding.");
+                }
+                return utility;
             case nameof(SendWhatsAppMessageCommand) when envelope.RoutingKey == settings.WhatsAppRoutingKey:
                 var whatsapp = SendWhatsAppMessageCommand.Parser.ParseFrom(envelope.Payload);
                 Validate(whatsapp.MessageId, whatsapp.CorrelationId, whatsapp.TenantId);

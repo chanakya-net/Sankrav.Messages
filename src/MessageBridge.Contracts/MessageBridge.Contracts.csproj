@@ -9,7 +9,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Protobuf Include="protos/messagebridge/contracts/v1/*.proto" GrpcServices="None" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <Protobuf Include="protos/messagebridge/contracts/*/*.proto" GrpcServices="None" />
   </ItemGroup>
 
   <ItemGroup>

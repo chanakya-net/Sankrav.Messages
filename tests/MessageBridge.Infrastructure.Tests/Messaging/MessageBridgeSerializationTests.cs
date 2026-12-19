@@ -10,9 +10,11 @@ namespace MessageBridge.Infrastructure.Tests.Messaging;
 public sealed class MessageBridgeSerializationTests
 {
     [Fact]
-    public void Registry_Contains_Both_Command_Descriptors()
+    public void Registry_Contains_Legacy_And_Utility_Descriptors()
     {
-        MessageBridgeCommandRegistry.All.Count.ShouldBe(2);
+        MessageBridgeCommandRegistry.All.Count.ShouldBe(3);
+        MessageBridgeCommandRegistry.GetRequired<Contracts.V2.SendUtilityCommand>()
+            .MessageUrn.ShouldBe("urn:message:MessageBridge.Contracts.V2:SendUtilityCommand");
         MessageBridgeCommandRegistry.GetRequired<SendWhatsAppMessageCommand>()
             .ContractType.ShouldBe(typeof(SendWhatsAppMessageCommand));
         MessageBridgeCommandRegistry.GetRequired<SendEmailConfirmationCommand>()

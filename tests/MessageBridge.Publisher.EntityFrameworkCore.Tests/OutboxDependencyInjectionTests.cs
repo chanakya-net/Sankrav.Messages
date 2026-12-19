@@ -96,12 +96,45 @@ public sealed class OutboxDependencyInjectionTests
             new MessageBridgeOutboxWriter(context).EnqueueWhatsAppAsync(request));
     }
 
+    [Fact]
+    public async Task Utility_writer_requires_typed_scope_and_protects_link()
+    {
+        await using var provider = CreateProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var writer = scope.ServiceProvider.GetRequiredService<IMessageBridgeOutboxWriter>();
+        var db = scope.ServiceProvider.GetRequiredService<TestDbContext>();
+        var request = new Contracts.V2.SendUtilityCommand
+        {
+            ApplicationId = "retail",
+            TemplateId = "invoice_ready",
+            ConsentRef = "demo",
+            TransactionRef = "sale",
+            PhoneNumber = "+12025550123",
+            LanguageCode = "en-US",
+            ExpiresAtUtc = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(DateTimeOffset.UtcNow.AddHours(1)),
+            Document = new Contracts.V2.Document { DeliveryMode = "SecureLink", Url = "https://retail.example.com/invoices/sample" }
+        };
+        (await writer.EnqueueUtilityAsync(request)).IsError.ShouldBeTrue();
+        request.MessageId = "test-order";
+        (await writer.EnqueueUtilityAsync(request)).IsError.ShouldBeFalse();
+        var row = db.ChangeTracker.Entries<MessageBridgeOutboxMessage>().Single().Entity;
+        row.ProtectionVersion.ShouldBe(1);
+        System.Text.Encoding.UTF8.GetString(row.Payload).ShouldNotContain(request.Document.Url);
+        await Should.ThrowAsync<InvalidOperationException>(() => new MessageBridgeOutboxWriter(db).EnqueueUtilityAsync(request));
+    }
+
     private static ServiceProvider CreateProvider()
     {
         var services = new ServiceCollection();
         services.AddDbContextFactory<TestDbContext>(options => options.UseInMemoryDatabase("typed-outbox"));
         services.AddMassTransit(bus => bus.UsingInMemory());
-        services.AddMessageBridgePublisher(o => o.DefaultTenantId = "test");
+        services.AddMessageBridgePublisher(o =>
+        {
+            o.DefaultTenantId = "test";
+            o.UtilityApplication = "retail";
+            o.UtilityKeyVariable = "MB_TEST";
+            o.EnvironmentPrefix = "local";
+        });
         services.AddMessageBridgeOutboxPublisher<TestDbContext>(_ => { });
         return services.BuildServiceProvider(validateScopes: true);
     }

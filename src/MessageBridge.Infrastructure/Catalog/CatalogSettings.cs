@@ -1,0 +1,125 @@
+using MessageBridge.Application.Templates;
+using MessageBridge.Infrastructure.Persistence;
+using MessageBridge.Infrastructure.Providers;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Configuration;
+
+namespace MessageBridge.Infrastructure.Catalog;
+
+public sealed class CatalogSettings
+{
+    public string Environment { get; set; } = "local";
+    public WhatsAppOptions Sender { get; set; } = new();
+    public string Scope => $"{Environment}:{Sender.Mode}:{Sender.WabaId}";
+    public string[] Locales { get; set; } = ["en-US", "en-GB"];
+    public int FreshMinutes { get; set; } = 60;
+    public int SyncMinutes { get; set; } = 15;
+    public int MaxBytes { get; set; } = 10 * 1024 * 1024;
+    public int Limit(string mime) => Math.Min(MaxBytes, (mime == "application/pdf" ? 10 : 5) * 1024 * 1024);
+    public string MetaAppId { get; set; } = "";
+    public Dictionary<string, Binding> Bindings { get; set; } = [];
+    public bool ProviderWrites { get; set; }
+    public bool Simulation => Sender.Mode == WhatsAppMode.Simulated;
+
+    public static CatalogSettings Load(IConfiguration config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        var settings = config.GetSection("Utility").Get<CatalogSettings>() ?? new();
+        settings.Sender = config.GetSection(WhatsAppOptions.SectionName).Get<WhatsAppOptions>() ?? new();
+        if (config.GetSection("Utility:Locales").Get<string[]>() is { Length: > 0 } locales)
+        {
+            settings.Locales = locales;
+        }
+        if (settings.SyncMinutes < 1 || settings.SyncMinutes >= settings.FreshMinutes ||
+            settings.FreshMinutes > 1440 || settings.MaxBytes <= 0)
+        {
+            throw new InvalidOperationException("Invalid utility freshness or size limits.");
+        }
+        return settings;
+    }
+}
+
+public sealed class Binding
+{
+    public string[] Tenants { get; set; } = [];
+    public string[] Prefixes { get; set; } = [];
+    public string KeyVariable { get; set; } = "";
+    public string ManifestKeyVariable { get; set; } = "";
+    public string RegistrationKeyVariable { get; set; } = "";
+    public string Container { get; set; } = "";
+    public string Prefix { get; set; } = "";
+    public string Policy { get; set; } = "Deny";
+}
+
+public sealed class CatalogError(int status, string code, object? details = null) : Exception(code)
+{
+    public int Status { get; } = status;
+    public object? Details { get; } = details;
+}
+
+public sealed record DraftEdit(Draft Draft, int Version = 0, string? Sample = null, string? Mime = null);
+public sealed record Decision(Guid Revision, string Variant, int Version, string Action, string Reason, DateTimeOffset? Effective);
+
+public sealed partial class TemplateCatalog(MessageBridgeDbContext db, CatalogSettings settings)
+{
+    public IQueryable<Revision> Revisions => db.Set<Revision>().Where(r => r.Scope == settings.Scope);
+    public IQueryable<Product> Products => db.Set<Product>().Where(p => p.Scope == settings.Scope && p.Enabled);
+    public IQueryable<Grant> Grants => db.Set<Grant>().Where(g => g.Scope == settings.Scope);
+    public IQueryable<AuditEntry> History => db.Set<AuditEntry>().Where(a => a.Scope == settings.Scope);
+    public IQueryable<CatalogOperation> Operations => db.Set<CatalogOperation>()
+        .Where(o => db.Set<Revision>().Any(r => r.Scope == settings.Scope && r.Id == o.RevisionId));
+
+    public async Task<Revision> FindAsync(Guid id) =>
+        await Revisions.SingleOrDefaultAsync(r => r.Id == id) ?? throw new CatalogError(404, "Unknown revision");
+
+    // Serialize short catalog changes with the dispatch cutoff. Never span provider or storage I/O.
+    public async Task<IDbContextTransaction> LockAsync()
+    {
+        var tx = await db.Database.BeginTransactionAsync();
+        if (db.Database.IsRelational())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({settings.Scope}, 0))");
+        }
+        return tx;
+    }
+
+    internal async Task CommitAsync(IDbContextTransaction tx)
+    {
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+    }
+
+    internal void Audit(Revision r, string actor, string action, string? reason = null, Grant? g = null, Guid? before = null)
+    {
+        db.Add(new AuditEntry
+        {
+            Scope = settings.Scope,
+            Actor = actor,
+            Action = action,
+            Reason = reason,
+            RevisionId = r.Id,
+            Version = g?.Version ?? r.Version,
+            ApplicationId = g?.ApplicationId,
+            Before = before,
+            After = g?.Current
+        });
+    }
+
+    private static void Reason(string reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 160 || reason.Contains("://", StringComparison.Ordinal) ||
+            reason.Any(char.IsControl))
+        {
+            throw new CatalogError(400, "Provide a short reason without links or customer details");
+        }
+    }
+
+    private static void Check(bool condition)
+    {
+        if (!condition)
+        {
+            throw new CatalogError(409, "Version or state changed. Reload and compare before retrying.");
+        }
+    }
+}

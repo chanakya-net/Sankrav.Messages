@@ -22,5 +22,6 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <EmbeddedResource Include="Utility/invoice.pdf" LogicalName="invoice.pdf" />
   </ItemGroup>
 </Project>

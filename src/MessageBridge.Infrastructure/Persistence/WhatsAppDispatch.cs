@@ -5,6 +5,17 @@ namespace MessageBridge.Infrastructure.Persistence;
 public sealed class WhatsAppDispatch
 {
     public Guid Id { get; set; }
+    public string? Scope { get; set; }
+    public Guid? GrantId { get; set; }
+    public int? GrantEpoch { get; set; }
+    public Guid? RevisionId { get; set; }
+    public string? Variant { get; set; }
+    public string? ObjectVersion { get; set; }
+    public string? RequestDigest { get; set; }
+    public string? Reason { get; set; }
+    public DateTimeOffset? PrepareUntil { get; set; }
+    public bool SimulatedHold { get; set; }
+    public int Conflicts { get; set; }
     public Guid ProcessingId { get; set; }
     public required string ApplicationId { get; set; }
     public required string TenantId { get; set; }
