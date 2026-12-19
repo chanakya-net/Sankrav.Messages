@@ -85,7 +85,10 @@ public sealed partial class MetaCloudApiSender(HttpClient client, IOptions<Whats
                 return new(definitive ? WhatsAppOutcome.Rejected : WhatsAppOutcome.Held,
                     definitive ? "WhatsApp.Rejected" : "WhatsApp.Ambiguous",
                     ProviderCode: code, ProviderSubcode: Number(error, "error_subcode"),
-                    TraceReference: SafeValue(error, "fbtrace_id"));
+                    TraceReference: SafeValue(error, "fbtrace_id"))
+                {
+                    RetryAfter = response.Headers.RetryAfter?.Date ?? DateTimeOffset.UtcNow + response.Headers.RetryAfter?.Delta
+                };
             }
             return new(WhatsAppOutcome.Held, "WhatsApp.Ambiguous");
         }

@@ -1,5 +1,7 @@
 # MessageBridge
 
+The [Phase 3 runbook](docs/phase-3.md) covers delivery history, signed callbacks, status publication and controlled test recovery.
+
 The [Phase 2 guide](docs/phase-2.md) covers the private local operator dashboard, shared utility templates, typed publisher, attachment registry, product links and rollback. See [local verification](docs/phase-2-verification.md) before enabling any test assets.
 
 WhatsApp and email confirmation messaging service built with .NET 10, RabbitMQ, and PostgreSQL.

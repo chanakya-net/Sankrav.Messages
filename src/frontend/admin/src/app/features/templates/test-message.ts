@@ -7,6 +7,7 @@ import { CatalogFacade } from './store/catalog.facade';
 
 interface Receipt {
   requestId: string;
+  dispatchId?: string;
   state: string;
 }
 
@@ -14,6 +15,15 @@ const descriptions: Record<string, string> = {
   Queued: 'RabbitMQ confirmed the request. Check status for the worker outcome.',
   Unconfirmed: 'Outcome unknown. Check status before considering another send.',
   Accepted: 'Meta accepted the request. Confirm delivery on the recipient’s phone.',
+  Delivered: 'WhatsApp confirmed delivery.',
+  Read: 'WhatsApp reported a read receipt.',
+  Sent: 'Sent. Delivery remains unconfirmed.',
+  Failed: 'Delivery failed. Review the timeline.',
+  Unknown: 'WhatsApp may have received this message. Do not resend.',
+  Unverified: 'Historical request. Submission could not be verified. Do not resend.',
+  Suppressed: 'Submission was blocked. Check the template, grant and sender policy.',
+  Expired: 'The request expired before submission.',
+  Pending: 'Waiting for processing. Check status again.',
   Held: 'Held for investigation. Do not resend.',
   Blocked: 'The request was blocked. Check the template, grant and test configuration.',
   Rejected: 'The provider rejected the request. Check the test setup.',
@@ -77,6 +87,10 @@ export class TestMessage {
         throw error;
       }
     });
+  }
+
+  timeline(event: Event, id: string): void {
+    (event.target as HTMLElement).dispatchEvent(new CustomEvent('timeline', { bubbles: true, detail: id }));
   }
 
   check(requestId: string): void {

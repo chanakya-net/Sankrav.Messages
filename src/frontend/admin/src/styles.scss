@@ -386,3 +386,33 @@ fieldset {
 [hidden] {
   display: none;
 }
+
+.delivery {
+  overflow-wrap: anywhere;
+}
+
+.delivery [hidden] {
+  display: none;
+}
+
+.delivery-row {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1fr auto;
+  gap: 1rem;
+  align-items: center;
+}
+
+.attempt {
+  padding-left: 1rem;
+  border-left: 3px solid var(--green);
+}
+
+nav.actions {
+  margin-bottom: 1.5rem;
+}
+
+@media (width <= 850px) {
+  .delivery-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

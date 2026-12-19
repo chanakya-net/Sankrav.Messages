@@ -30,8 +30,13 @@ internal static class Hosting
         builder.Services.AddDbContext<MessageBridgeDbContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()));
         builder.Services.AddScoped<TemplateCatalog>();
         builder.Services.AddScoped<OperatorAccess>();
+        builder.Services.AddScoped<DeliveryApi>();
         builder.Services.AddSingleton<PasswordHasher<OperatorAccount>>();
         TestMessages.Register(builder, settings);
+        if (TestMessages.Enabled(settings, config) && config.GetValue<bool>("Delivery:Resend"))
+        {
+            builder.Services.AddHostedService<LinkedPublisher>();
+        }
         Security(builder, config, settings);
         Services(builder);
     }

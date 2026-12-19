@@ -76,6 +76,13 @@ public sealed class MessageProcessingStore(MessageBridgeDbContext dbContext) : I
             item => item.MessageId == messageId && item.MessageType == messageType,
             cancellationToken);
 
+        if (status == ProcessingStatus.Failed && (record.Status is ProcessingStatus.Completed or ProcessingStatus.Rejected
+            or ProcessingStatus.Abandoned || await dbContext.Set<WhatsAppDispatch>().AnyAsync(d => d.ProcessingId == record.Id &&
+                (d.State == "Accepted" || d.State == "RetryScheduled" || (d.State == "Held" && failureReason != "WhatsApp.Held")),
+                cancellationToken)))
+        {
+            return ToSnapshot(record);
+        }
         record.Status = status;
         record.FailureReason = failureReason;
         record.UpdatedAt = DateTimeOffset.UtcNow;

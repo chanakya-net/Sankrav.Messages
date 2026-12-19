@@ -265,6 +265,10 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
         return PollUntilAsync(probe, AssertionTimeout, timeoutMessage ?? $"Condition was not met within {AssertionTimeout}.");
     }
 
+    // Pace synthetic publishing against a monotonic schedule. Never use pacing to wait for a system outcome.
+    internal static Task PaceAsync(TimeSpan elapsed, TimeSpan scheduled) =>
+        scheduled > elapsed ? Task.Delay(scheduled - elapsed) : Task.CompletedTask;
+
     /// <summary>Polls until a boolean assertion condition holds.</summary>
     public static async Task PollUntilAssertedAsync(
         Func<Task<bool>> probe,

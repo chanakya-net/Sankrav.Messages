@@ -208,12 +208,24 @@ public sealed class WhatsAppEvidenceTests(IntegrationEnvironmentFixture fixture)
         return attempt;
     }
 
-    private HostApplicationBuilder ConfigureHost(string connectionString, string prefix, string scenario, FixtureHandler http)
+    internal HostApplicationBuilder ConfigureHost(string connectionString, string prefix, string scenario, HttpMessageHandler http)
     {
         var config = IntegrationEnvironmentFixture.CreateDatabaseSettings(connectionString);
         config["RabbitMq:ConnectionString"] = fixture.GetRabbitMqConnectionString();
         config["MessageBridge:Topology:EnvironmentPrefix"] = prefix;
         config["MessageBridge:Tenants:AllowedTenantIds"] = "test";
+        if (scenario == "load")
+        {
+            config["MessageBridge:RateLimiting:WhatsAppPermitsPerWindow"] = "1200";
+            config["MessageBridge:WhatsApp:Mode"] = "MetaTest";
+            config["MessageBridge:WhatsApp:WabaId"] = "987654";
+            config["MessageBridge:WhatsApp:PhoneNumberId"] = "123456";
+            config["Delivery:Enabled"] = "true";
+            config["Delivery:Publish"] = "true";
+            config["Utility:Environment"] = prefix;
+            config["MessageBridge:WhatsApp:DigestKeyEnvironmentVariable"] = prefix + "_key";
+            config["Utility:Bindings:phase1-test:KeyVariable"] = prefix + "_route";
+        }
         var builder = Host.CreateApplicationBuilder();
         builder.Configuration.AddInMemoryCollection(config);
         var services = builder.Services;

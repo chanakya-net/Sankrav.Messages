@@ -99,6 +99,7 @@ public static class ObservabilityRegistration
 
     private static void AddMetrics(MeterProviderBuilder metrics, ObservabilityOptions options)
     {
+        metrics.AddMeter("MessageBridge.Delivery");
         metrics.AddRuntimeInstrumentation();
         metrics.AddAspNetCoreInstrumentation();
         if (string.IsNullOrWhiteSpace(options.OtlpEndpoint))

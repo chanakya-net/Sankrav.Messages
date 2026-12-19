@@ -10,6 +10,7 @@
     <Project Path="src/MessageBridge.Infrastructure/MessageBridge.Infrastructure.csproj" />
     <Project Path="src/MessageBridge.Publisher.EntityFrameworkCore/MessageBridge.Publisher.EntityFrameworkCore.csproj" />
     <Project Path="src/MessageBridge.Publisher/MessageBridge.Publisher.csproj" />
+    <Project Path="src/MessageBridge.Webhooks/MessageBridge.Webhooks.csproj" />
     <Project Path="src/MessageBridge.Worker/MessageBridge.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">

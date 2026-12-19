@@ -92,7 +92,17 @@ public sealed class ProcessingStoreTests
         var options = Options.Create(new MessageProcessingHistoryOptions { RecoveryEnabled = enabled });
         using var service = new StaleProcessingRecoveryService(_factory, options);
         await service.StartAsync(CancellationToken.None);
-        await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (enabled && before != expected)
+        {
+            await using var poll = _factory.CreateDbContext();
+            if ((await poll.MessageProcessingRecords.SingleAsync(r => r.MessageId == "old", deadline.Token)).Status == expected)
+            {
+                break;
+            }
+            await Task.Delay(10, deadline.Token);
+        }
+        await service.StopAsync(deadline.Token);
         await using var check = _factory.CreateDbContext();
         var rows = await check.MessageProcessingRecords.ToDictionaryAsync(x => x.MessageId);
         rows["old"].Status.ShouldBe(expected);
@@ -184,6 +194,39 @@ public sealed class ProcessingStoreTests
         {
             var error = new PostgresException("constraint", "ERROR", "ERROR", state);
             throw new DbUpdateException("Insert failed", error, eventData.Context!.ChangeTracker.Entries().ToList());
+        }
+    }
+
+    [Fact]
+    public async Task Cleanup_recovers_after_a_transient_database_failure()
+    {
+        var factory = new FlakyFactory(_factory);
+        var options = Options.Create(new MessageProcessingHistoryOptions { CleanupEnabled = true, CleanupIntervalMilliseconds = 20 });
+        using var service = new ProcessingHistoryCleanupService(factory, options, new TestEnvironment("Production"));
+        await service.StartAsync(default);
+        try
+        {
+            await factory.Recovered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            await service.StopAsync(default);
+        }
+    }
+
+    private sealed class FlakyFactory(HistoryFactory inner) : IDbContextFactory<MessageBridgeDbContext>
+    {
+        private int _calls;
+        public TaskCompletionSource Recovered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public MessageBridgeDbContext CreateDbContext()
+        {
+            if (Interlocked.Increment(ref _calls) == 1)
+            {
+                throw new TimeoutException();
+            }
+            Recovered.TrySetResult();
+            return inner.CreateDbContext();
         }
     }
 

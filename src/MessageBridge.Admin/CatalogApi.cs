@@ -21,6 +21,7 @@ internal static class CatalogApi
         app.MapPost("/product/files", RegisterAsync);
         var api = app.MapGroup("/v1").AddEndpointFilter(AccessRoutes.Protect);
         TestMessages.Map(api);
+        DeliveryApi.Map(api);
         MapReads(api);
         MapWrites(api);
     }

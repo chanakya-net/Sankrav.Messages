@@ -27,12 +27,36 @@ x-test: &test
   MB_META_TOKEN: ${MB_META_TOKEN:?Missing temporary token}
   MB_META_DIGEST: ${MB_META_DIGEST:?Missing digest key}
   MB_META_ROUTE: ${MB_META_ROUTE:?Missing test route key}
+  Delivery__Enabled: "true"
+  Delivery__Callbacks: ${MB_CALLBACKS:-false}
   Utility__Environment: metatest
   Utility__Bindings__metatest__KeyVariable: MB_META_ROUTE
   Utility__Bindings__metatest__Tenants__0: test-shop
   Utility__Bindings__metatest__Policy: Allow
 
 services:
+  webhooks:
+    profiles: [callbacks]
+    build:
+      context: .
+      dockerfile: src/MessageBridge.Webhooks/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *database
+      ASPNETCORE_HTTPS_PORTS: ""
+      ASPNETCORE_HTTP_PORTS: "8080;8091"
+      Webhook__LocalHttp: "true"
+      Utility__Environment: metatest
+      MessageBridge__WhatsApp__Mode: MetaTest
+      MessageBridge__WhatsApp__WabaId: ${MB_META_WABA_ID}
+      MessageBridge__WhatsApp__PhoneNumberId: ${MB_META_PHONE_ID}
+      Webhook__Secret: ${MB_WEBHOOK_SECRET:-}
+      Webhook__Token: ${MB_WEBHOOK_TOKEN:-}
+    ports:
+      - "127.0.0.1:5189:8080"
+      - "127.0.0.1:5190:8091"
   postgres:
     extends: { file: docker-compose.yml, service: postgres }
     ports: !reset []
@@ -58,8 +82,11 @@ services:
     extends: { file: docker-compose.yml, service: worker }
     ports: !override
       - "127.0.0.1:${MB_META_WORKER_PORT:-5281}:8080"
+    volumes:
+      - worker-keys:/worker-keys
     environment:
       <<: *test
+      Delivery__KeyDirectory: /worker-keys
       MessageBridge__Tenants__AllowedTenantIds: test-shop
       Utility__Bindings__metatest__Container: ${MB_META_BLOB_CONTAINER:-}
       Utility__Bindings__metatest__Prefix: ${MB_META_BLOB_PREFIX:-}
@@ -74,6 +101,7 @@ services:
       - "127.0.0.1:${MB_META_ADMIN_PORT:-5188}:8443"
     environment:
       <<: *test
+      Delivery__Resend: ${MB_ENABLE_RESEND:-false}
       Admin__TestMessages: "true"
       Admin__TestLinkPrefix: ${MB_META_LINK_PREFIX:-}
       Admin__TestFiles__Attachment: ${MB_META_TEST_PDF:-}
@@ -87,3 +115,4 @@ volumes:
   db:
   broker:
   admin-local:
+  worker-keys:

@@ -125,6 +125,13 @@ public sealed partial class TemplateCatalog
     public async Task<CatalogOperation> QueueAsync(Guid id, int version, bool submit, string actor)
     {
         await using var tx = await LockAsync();
+        var operation = await QueueLockedAsync(id, version, submit, actor);
+        await CommitAsync(tx);
+        return operation;
+    }
+
+    private async Task<CatalogOperation> QueueLockedAsync(Guid id, int version, bool submit, string actor)
+    {
         var r = await FindAsync(id);
         var active = await Operations.OrderBy(o => o.Created).FirstOrDefaultAsync(o => o.RevisionId == id &&
             ((submit && o.Kind == "Create") || (o.State != "Done" && o.State != "Stopped")));
@@ -153,7 +160,6 @@ public sealed partial class TemplateCatalog
         var op = new CatalogOperation { RevisionId = id, Kind = submit ? "Create" : "Sync" };
         db.Add(op);
         Audit(r, actor, op.Kind);
-        await CommitAsync(tx);
         return op;
     }
 }

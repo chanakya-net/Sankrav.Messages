@@ -44,6 +44,8 @@ public sealed class Binding
 {
     public string[] Tenants { get; set; } = [];
     public string[] Prefixes { get; set; } = [];
+    public int KeyVersion { get; set; } = 1;
+    public Dictionary<int, string> PreviousKeyVariables { get; set; } = [];
     public string KeyVariable { get; set; } = "";
     public string ManifestKeyVariable { get; set; } = "";
     public string RegistrationKeyVariable { get; set; } = "";

@@ -63,7 +63,7 @@ public sealed partial class TemplateCatalog
         }
     }
 
-    public async Task<bool> ProcessAsync(CatalogClient client, CancellationToken token)
+    public async Task<bool> ProcessAsync(CatalogClient client, CancellationToken token, bool syncOnly = false)
     {
         ArgumentNullException.ThrowIfNull(client);
         var now = DateTimeOffset.UtcNow;
@@ -72,7 +72,8 @@ public sealed partial class TemplateCatalog
         bool create;
         await using (var tx = await LockAsync())
         {
-            var due = await Operations.Where(o => o.State != "Done" && o.State != "Stopped" && o.Due <= now)
+            var due = await Operations.Where(o => !syncOnly || o.Kind == "Sync")
+                .Where(o => o.State != "Done" && o.State != "Stopped" && o.Due <= now)
                 .OrderBy(o => o.Due).FirstOrDefaultAsync(token);
             if (due == null)
             {
@@ -165,12 +166,54 @@ public sealed partial class TemplateCatalog
         Audit(target, "provider", target.Status, refusal);
     }
 
+    private async Task ScheduleRefreshAsync(DeliveryItem change, DateTimeOffset now)
+    {
+        var revisions = await Revisions.AsNoTracking().Where(r => r.ProviderId == change.ProviderId && r.Stop == null)
+            .ToListAsync();
+        var matches = revisions.Where(r => change.TemplateLocale == null || r.Draft.ProviderLocale == change.TemplateLocale)
+            .ToArray();
+        var revision = matches.Length == 1 ? matches[0] : null;
+        if (revision != null)
+        {
+            try
+            {
+                var operation = await QueueLockedAsync(revision.Id, revision.Version, false, "system");
+                if (operation.State == "Running" || operation.Kind != "Sync")
+                {
+                    // The active fetch may have taken its snapshot before this notification.
+                    change.Due = now.AddSeconds(10);
+                    return;
+                }
+            }
+            catch (CatalogError e) when (e.Status == 409)
+            {
+                change.Due = now.AddMinutes(1);
+                return;
+            }
+        }
+        change.Match = revision == null ? "Quarantined" : "Scheduled";
+    }
+
     internal async Task ScheduleAsync()
     {
         var now = DateTimeOffset.UtcNow;
         var cutoff = now.AddMinutes(-settings.SyncMinutes);
+        var refresh = db.Set<DeliveryItem>().Where(i => i.Scope == settings.Scope && i.Match == "Refresh" && i.Due <= now);
+        var changes = await refresh.OrderBy(i => i.Received).Select(i => i.Id).Take(25).ToListAsync();
+        foreach (var change in changes)
+        {
+            await using var tx = await LockAsync();
+            // Both hosts use the catalog lock. Recheck eligibility after waiting for the other host.
+            var item = await refresh.SingleOrDefaultAsync(i => i.Id == change);
+            if (item != null)
+            {
+                await ScheduleRefreshAsync(item, now);
+                await CommitAsync(tx);
+            }
+        }
         var pending = Operations.Where(x => x.State != "Done" && x.State != "Stopped").Select(o => o.RevisionId);
-        var due = await Revisions.Where(r => r.Stop == null && r.ProviderId != null && r.Observed <= cutoff &&
+        var due = await Revisions.Where(r => r.Stop == null && r.ProviderId != null && r.Status != "Submitting" &&
+            r.Status != "Draft" && r.Observed <= cutoff &&
             r.NextSync <= now && !pending.Contains(r.Id)).OrderBy(r => r.Observed).AsNoTracking().Take(25).ToListAsync();
         foreach (var r in due)
         {

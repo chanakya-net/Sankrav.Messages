@@ -14,6 +14,26 @@ if (args is ["--check-ready"])
 
 var builder = WebApplication.CreateBuilder(args);
 
+if (args is ["reconcile", "--rebuild", "--dry-run" or "--apply"])
+{
+    await Reconcile.RunAsync(builder.Configuration, args[2] == "--dry-run", rebuild: true);
+    return;
+}
+if (args is ["reconcile", "--preview", var reference] && Guid.TryParse(reference, out var id))
+{
+    await Reconcile.RunAsync(builder.Configuration, true, id);
+    return;
+}
+if (args is ["reconcile", "--dry-run"] or ["reconcile", "--apply"])
+{
+    await Reconcile.RunAsync(builder.Configuration, args[1] == "--dry-run");
+    return;
+}
+if (args is ["reconcile", ..])
+{
+    throw new ArgumentException("Specify reconcile --dry-run, --preview DISPATCH_ID or --apply.");
+}
+
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddMessageBridgeObservability(builder.Configuration);
 builder.Services.AddWolverine(opts =>

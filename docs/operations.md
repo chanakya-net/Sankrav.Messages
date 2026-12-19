@@ -1,5 +1,7 @@
 # Operations Guide
 
+The [Phase 3 runbook](phase-3.md) covers delivery history, signed callbacks, status publication and controlled test recovery.
+
 ## Phase 2 triage
 
 Use [the utility runbook](phase-2.md) for local account recovery, key handling, operator actions, media cleanup and rollback. Monitor the last successful approval observation, operations in Uncertain, expired preparation leases, media in Cleanup or NoReceipt, and attempts in Held. Compare attempt counts separately from dispatch counts. A sibling grant withdrawal has no effect on other applications. Investigate a blocked scheduled change before publishing another revision. Do not log message bodies, product destinations, attachment filenames, raw broker data or access tokens.

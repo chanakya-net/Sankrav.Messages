@@ -26,7 +26,7 @@ Open [MetaTest templates](https://localhost:5188/templates) using the local self
 ## Send and check status
 
 1. On Templates, choose **Send Test Message** for the built-in `hello_world` greeting. Check the masked recipient and confirm **Send once**. The server supplies the destination. Each new confirmation can send a real message.
-2. Use **Check status** to refresh the same request without sending again. Queued means the broker accepted the request. Accepted means the provider accepted it. Confirm delivery on the test phone. This setup does not collect delivery webhooks. For Held or Unconfirmed, keep the request ID and investigate before starting a new send.
+2. Use **Check status** to refresh the same request without sending again. Queued means the broker accepted the request. Accepted means the provider accepted it. Confirm delivery on the test phone. The optional [callback profile](phase-3.md#local-webhook-service) adds delivery evidence. Use View timeline to inspect it. For Held or Unconfirmed, keep the request ID and investigate before starting a new send.
 3. To test a utility template, use synthetic examples only. Refresh provider status and publish the approved UTILITY revision to `metatest`. Open that revision in the editor and confirm the test send. The worker uses the `test-shop` tenant.
 
 Submitting templates to Meta is a separate action. It is off by default. To enable it, set `MB_META_TEMPLATE_WRITES=true` and rerun startup. The greeting needs no template submission.

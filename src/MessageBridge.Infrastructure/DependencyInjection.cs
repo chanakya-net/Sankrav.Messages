@@ -9,6 +9,7 @@ using MessageBridge.Infrastructure.Persistence;
 using MessageBridge.Infrastructure.Providers;
 using MessageBridge.Infrastructure.RateLimiting;
 using MessageBridge.Infrastructure.Tenancy;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -55,7 +56,11 @@ public static class DependencyInjection
             .ValidateDataAnnotations()
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<ProviderOptions>, ProviderOptionsValidator>();
-        services.AddDataProtection();
+        var protection = services.AddDataProtection().SetApplicationName("MessageBridge.Worker");
+        if (configuration["Delivery:KeyDirectory"] is { Length: > 0 } directory)
+        {
+            protection.PersistKeysToFileSystem(new DirectoryInfo(directory));
+        }
         services.AddOptions<WhatsAppOptions>().Bind(configuration.GetSection(WhatsAppOptions.SectionName))
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<WhatsAppOptions>, WhatsAppOptionsValidator>();
@@ -68,6 +73,11 @@ public static class DependencyInjection
         services.AddSingleton<Func<MetaCloudApiSender>>(sp => sp.GetRequiredService<MetaCloudApiSender>);
         services.AddSingleton<IWhatsAppMessageSender, DurableWhatsAppSender>();
         services.AddHostedService<WhatsAppRecoveryService>();
+        if (configuration.GetValue<bool>("Delivery:Enabled"))
+        {
+            services.AddHostedService<Delivery.DeliveryWorker>();
+            services.AddHostedService<Delivery.TemplateRefreshWorker>();
+        }
         services.AddSingleton<IEmailConfirmationSender, PlaceholderEmailConfirmationSender>();
 
         return services;
