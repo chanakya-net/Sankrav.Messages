@@ -15,6 +15,12 @@ public interface IContactPublisher
 // Publish only to a pre-provisioned exchange. A product principal has no topology permissions.
 internal sealed class RestrictedProducer(IOptions<MessageBridgePublisherOptions> options) : IContactPublisher, IDisposable
 {
+    private readonly Func<ConnectionFactory, CancellationToken, Task<IConnection>> _connect =
+        static (factory, token) => factory.CreateConnectionAsync(token);
+
+    internal RestrictedProducer(IOptions<MessageBridgePublisherOptions> options,
+        Func<ConnectionFactory, CancellationToken, Task<IConnection>> connect) : this(options) => _connect = connect;
+
     private readonly SemaphoreSlim _gate = new(1);
     private IConnection? _connection;
 
@@ -46,7 +52,7 @@ internal sealed class RestrictedProducer(IOptions<MessageBridgePublisherOptions>
                 var uri = Environment.GetEnvironmentVariable(options.Value.UtilityConnectionVariable)
                     ?? throw new InvalidOperationException("Missing restricted producer connection");
                 var factory = new ConnectionFactory { Uri = new Uri(uri), AutomaticRecoveryEnabled = false };
-                _connection = await factory.CreateConnectionAsync(token);
+                _connection = await _connect(factory, token);
             }
             return _connection;
         }

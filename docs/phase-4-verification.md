@@ -10,7 +10,12 @@ Run in a clean checkout with the [integration prerequisites](testing.md). Point 
 
 ```sh
 export DOTNET_ENVIRONMENT=Test
-dotnet test MessageBridge.UnitTests.slnf -c Release
+dotnet tool restore
+dotnet build MessageBridge.UnitTests.slnf -c Release
+unit=$(mktemp -d)
+dotnet test MessageBridge.UnitTests.slnf -c Release --no-build --settings tests/coverlet.runsettings --collect:"XPlat Code Coverage" --results-directory "$unit"
+dotnet tool run reportgenerator "-reports:$unit/**/coverage.cobertura.xml" "-targetdir:$unit/report" -reporttypes:XmlSummary
+bash eng/verify-coverage.sh --validate-unit "$unit/report"
 dotnet test tests/MessageBridge.IntegrationTests -c Release --logger trx
 dotnet ef migrations has-pending-model-changes --project src/MessageBridge.Infrastructure --configuration Release --no-build
 base=$(mktemp -d)
@@ -24,7 +29,8 @@ git diff --check
 
 | Check | Result |
 |---|---|
-| Release unit tests | 672 passed across eight projects. No failures or skips. |
+| Release unit tests | 721 passed across eight projects. No failures or skips. |
+| Unit coverage | The standalone unit report passed the existing thresholds with 95.1% line coverage and 92.1% branch coverage. Infrastructure reached 94.1% line coverage and Publisher reached 98.4%. Build before collecting coverage and keep the binaries unchanged throughout the run. |
 | Release integration tests | 166 distinct cases passed across two runs. The four migration image cases passed before the disposable broker stalled during user creation. All 162 other cases passed on a fresh broker with the same Release binaries, including both hosted products and all six attachment cases. |
 | Migration compatibility | Linux amd64 and arm64 images applied the schema and both rejected invalid credentials. EF reported no pending model changes. |
 | Contract and source checks | Buf lint, Buf breaking against the base archive, shell syntax for the producer permission script and Git whitespace checks passed. |
@@ -60,6 +66,10 @@ An early emulated amd64 migration run stalled on the ARM host. The migration tes
 | Timing and retry | Preparation recovery, expiry review, retry eligibility, retry scheduling and history cleanup use PostgreSQL time. `GovernanceTestsRecovery` restores a legacy request with its matching revision digest and blocks a mismatched revision before another provider call. |
 | Budget verification | `GovernanceTestsReview` adds an uncovered attempt before, inside and after the allocation. A later charge takes the balance negative. Repeated verification retains the ledger mismatch with one freeze posting. `GovernanceTestsFinance` replays a credit using the equivalent India time offset and verifies one posting. |
 | Operator and product APIs | `BudgetTests` checks anonymous, authenticated and disabled operator audit entries for rotation. It verifies the projected next eligibility time and the pre-projection states for preparation, suppression, uncertain submission and expiry. |
+
+## Unit coverage follow-up
+
+The first PR run passed the tests and failed the standalone coverage check. The unit suite now exercises scoped permissions, opt-out renewal, pricing, ledger settlement, queue decisions, worker recovery, webhook parsing, migration receipts, restricted routing and metric labels. Unit tests use an in-memory transaction lifetime and a substitute RabbitMQ connection. The integration suite remains responsible for PostgreSQL locking and rollback, actual broker permissions and mandatory returns.
 
 ## Payload retention and status query checks
 
