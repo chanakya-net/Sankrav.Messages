@@ -49,3 +49,12 @@ in the test environment. These checks preceded the quality refactor. They establ
 The current CI pipeline runs offline provider fixtures and has no promotion or deployment step.
 
 See the [deployment and recovery runbook](phase-1.md).
+
+### Build-only verification on 19 December
+
+The local Release build completed without warnings or errors. Running `bash eng/verify-coverage.sh`
+with Docker and the cached RabbitMQ plugin passed 411 unit tests and 65 integration tests with no skips.
+Unit coverage reached 97.0% of lines and 91.6% of branches. Combined coverage reached 99.0% of lines
+and 95.8% of branches. Each of the seven production projects exceeded 93% line coverage in both reports.
+The worker and migration image contracts passed locally for Linux AMD64 and ARM64.
+No live Meta requests or deployments were part of this run.

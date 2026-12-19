@@ -132,9 +132,11 @@ public sealed class WhatsAppEvidenceTests(IntegrationEnvironmentFixture fixture)
         Environment.SetEnvironmentVariable(prefix, new string('a', 40));
         Environment.SetEnvironmentVariable(prefix + "_key", new string('b', 40));
         using var host = builder.Build();
+        var started = false;
         try
         {
             await host.StartAsync();
+            started = true;
             var request = new SendWhatsAppMessageRequest
             {
                 PhoneNumber = scenario == "unlisted" ? "+14155552672" : "+14155552671",
@@ -154,7 +156,10 @@ public sealed class WhatsAppEvidenceTests(IntegrationEnvironmentFixture fixture)
         {
             Environment.SetEnvironmentVariable(prefix, null);
             Environment.SetEnvironmentVariable(prefix + "_key", null);
-            await host.StopAsync();
+            if (started)
+            {
+                await host.StopAsync();
+            }
         }
     }
 

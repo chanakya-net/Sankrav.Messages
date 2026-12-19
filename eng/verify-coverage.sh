@@ -73,7 +73,7 @@ else
 fi
 
 echo "Running integration tests with coverage..."
-dotnet test \
+DOTNET_ENVIRONMENT=Test dotnet test \
   tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj \
   --configuration Release \
   --settings tests/coverlet.runsettings \
