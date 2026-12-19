@@ -3,7 +3,7 @@ import { JsonPipe } from '@angular/common';
 import {
   afterRenderEffect, ChangeDetectionStrategy, Component, computed, inject, viewChild, viewChildren, type ElementRef
 } from '@angular/core';
-import { LucideSearch } from '@lucide/angular';
+import { LucideDownload, LucideSearch } from '@lucide/angular';
 import { Editor } from './editor/editor';
 import { variants } from './models';
 import { CatalogFacade } from './store/catalog.facade';
@@ -13,7 +13,7 @@ import { time } from '../../shared/time';
 @Component({
   selector: 'mb-templates',
   providers: [CatalogStore, CatalogFacade],
-  imports: [TestMessage, JsonPipe, LucideSearch, Editor],
+  imports: [TestMessage, JsonPipe, LucideSearch, LucideDownload, Editor],
   templateUrl: './templates.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

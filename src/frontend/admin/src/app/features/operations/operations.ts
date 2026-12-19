@@ -1,16 +1,38 @@
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, input, output, signal, untracked } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+  untracked,
+} from '@angular/core';
+import { LucideDownload, LucideRefreshCw, LucideSlidersHorizontal } from '@lucide/angular';
 import { SessionStore } from '../../core/session.store';
 import { time } from '../../shared/time';
-import { OperationsApi } from './operations-api';
-import { commitment, counts, money, type Detail, type Row } from './models';
+import { DailyActivityChart } from './charts/daily-activity-chart';
+import { OverviewCharts } from './charts/overview-charts';
 import { Finance } from './finance';
-
-import { daily, fetchReports, products, Reports } from './reports.store';
+import { commitment, counts, money, type Detail, type Row } from './models';
+import { OperationsApi } from './operations-api';
+import {
+  advancedFilterCount,
+  daily,
+  deliveryRate,
+  fetchReports,
+  products,
+  Reports,
+  summarizeOverview,
+  usedPercent,
+} from './reports.store';
 
 @Component({
   selector: 'mb-operations',
   providers: [OperationsApi, Reports],
-  imports: [Finance],
+  imports: [Finance, OverviewCharts, DailyActivityChart, LucideRefreshCw, LucideDownload, LucideSlidersHorizontal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './operations.html',
 })
@@ -25,8 +47,12 @@ export class Operations {
   readonly money = money;
   readonly time = time;
   readonly commitment = commitment;
+  readonly usedPercent = usedPercent;
+  readonly deliveryRate = deliveryRate;
   readonly failed = signal(false);
   readonly loading = signal(false);
+  readonly moreFilters = signal(false);
+  readonly expandedProduct = signal('');
   readonly detail = signal<Detail | null>(null);
   readonly selected = signal('');
   readonly filters = signal<Record<string, string>>({});
@@ -34,8 +60,10 @@ export class Operations {
   readonly page = signal(0);
   readonly usage = computed(() => this.data().usage?.rows ?? []);
   readonly days = computed(() => daily(this.usage()));
-  readonly maximum = computed(() => Math.max(1, ...this.days().map(x => Math.max(x.requested, x.delivered))));
   readonly products = computed(() => products(this.data().registry, this.filters()['application'], this.usage()));
+  readonly summary = computed(() => summarizeOverview(this.usage(), this.products() ?? []));
+  readonly advancedCount = computed(() => advancedFilterCount(this.filters()));
+
   private serial = 0;
   private selection = '';
 
@@ -45,7 +73,9 @@ export class Operations {
       untracked(() => void this.load());
     });
     const timer = setInterval(() => {
-      if (!document.hidden && !this.loading() && !this.session.pending() && this.page() === 0 && !this.detail()) void this.load(true);
+      if (!document.hidden && !this.loading() && !this.session.pending() && this.page() === 0 && !this.detail()) {
+        void this.load(true);
+      }
     }, 40000);
     inject(DestroyRef).onDestroy(() => {
       this.serial++;

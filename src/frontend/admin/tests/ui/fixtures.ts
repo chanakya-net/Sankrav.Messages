@@ -50,10 +50,14 @@ async function handle(route: Route, failures: string[]): Promise<void> {
   const url = new URL(route.request().url());
   const key = url.pathname;
   if (url.origin === 'https://admin.test') {
-    if (['/', '/templates', '/sign-in'].includes(key)) {
+    if (['/', '/templates', '/sign-in', '/overview', '/applications', '/usage', '/budgets', '/exceptions'].includes(key)) {
       return route.fulfill({ path: join(root, 'index.html'), headers: { 'Content-Security-Policy': policy } });
     }
-    if (/^\/(main|styles)-[\w-]+\.(js|css)$/.test(key)) return route.fulfill({ path: join(root, key) });
+    const asset = /^\/((main|styles|chunk)-[\w-]+\.(js|css)|sankrav-theme-startup\.v1\.js|manifest\.webmanifest)$/;
+    const media = /^\/(favicon[\w-]*\.(svg|ico|png)|(fonts|brand|icons)\/[\w.-]+)$/;
+    if (asset.test(key) || media.test(key)) {
+      return route.fulfill({ path: join(root, key) });
+    }
     if (key === '/v1/session/activity') return route.fulfill({ status: 204 });
     if (route.request().method() === 'GET' && Object.hasOwn(responses, key)) return route.fulfill({ json: responses[key] });
   }

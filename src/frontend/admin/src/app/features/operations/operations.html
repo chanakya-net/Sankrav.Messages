@@ -1,150 +1,419 @@
 <section class="stack operations">
   @let registry = data().registry;
-  @if (failed()) { <p role="alert">Refresh failed. Data may be stale. <button (click)="load()">Try again</button></p> }
-  @if (loading()) { <p role="status">Refreshing…</p> }
-  @if (screen() === 'overview' || screen() === 'usage') {
-    <div class="row">
-      <div><span class="eye">WhatsApp · Asia/Kolkata</span><h1>{{ screen() === 'overview' ? 'Overview' : 'Usage and history' }}</h1></div>
-      <button (click)="load()">Refresh</button>
+  @let usageReport = data().usage;
+  @if (failed()) {
+    <div class="alert" role="alert">
+      <span>Refresh failed. Data may be stale.</span>
+      <button type="button" (click)="load()">Try again</button>
     </div>
-    <form #query class="panel stack" (submit)="$event.preventDefault(); apply(query)">
-      <div class="filters">
-        <label>Application<select name="application" [value]="filters()['application'] ?? ''">
-          <option value="">All products</option>
-          @for (product of registry?.products; track product.applicationId) {
-            <option [value]="product.applicationId">{{ product.applicationId }}</option>
-          }
-        </select></label>
-        <label>Merchant<input name="tenant" [value]="filters()['tenant'] ?? ''"></label>
-        <label>From<input type="date" name="from" [value]="filters()['from'] ?? ''"></label>
-        <label>Through<input type="date" name="to" [value]="filters()['to'] ?? ''"></label>
-        <label>Time basis<select name="events" [value]="filters()['events'] ?? ''">
-          <option value="">Submission</option><option value="true">Event</option>
-        </select></label>
-        <label>Sort by submission<select name="order" [value]="filters()['order'] ?? ''">
-          <option value="">Newest</option><option value="asc">Oldest</option>
-        </select></label>
+  }
+  @if (loading()) { <p class="muted" role="status">Refreshing…</p> }
+
+  @if (screen() === 'overview' || screen() === 'usage') {
+    <div class="mb-page-header">
+      <div class="mb-page-header__copy">
+        <h1>{{ screen() === 'overview' ? 'Overview' : 'Usage and history' }}</h1>
+        @if (usageReport?.metadata; as meta) {
+          <p class="mb-page-header__meta sk-num">
+            <span>{{ meta.filters.from }} to {{ meta.filters.to }}</span>
+            <span>, Snapshot {{ meta.generation }}</span>
+            <span> ({{ meta.generation ? time(meta.asOf) : 'No published generation' }})</span>
+            @if (meta.stale) { <strong class="danger"> Stale, refresh required</strong> }
+          </p>
+        } @else {
+          <p class="mb-page-header__meta">WhatsApp utility telemetry in Asia/Kolkata business time</p>
+        }
       </div>
-      <div class="fields">
-        @for (name of ['revision','market','status','correlation']; track name) {
+      <div class="actions">
+        @if (usageReport) {
+          <button type="button" (click)="export()" [disabled]="session.pending() || loading()">
+            <svg lucideDownload [size]="15" aria-hidden="true" />
+            <span>Export CSV</span>
+          </button>
+        }
+        <button type="button" (click)="load()">
+          <svg lucideRefreshCw [size]="15" aria-hidden="true" />
+          <span>Refresh</span>
+        </button>
+      </div>
+    </div>
+
+    <form #query class="mb-toolbar" (submit)="$event.preventDefault(); apply(query)">
+      <div class="mb-toolbar__row">
+        <label class="mb-toolbar__field">Application
+          <select name="application" [value]="filters()['application'] ?? ''">
+            <option value="">All products</option>
+            @for (product of registry?.products; track product.applicationId) {
+              <option [value]="product.applicationId">{{ product.applicationId }}</option>
+            }
+          </select>
+        </label>
+        <label class="mb-toolbar__field">From
+          <input type="date" name="from" [value]="filters()['from'] ?? ''">
+        </label>
+        <label class="mb-toolbar__field">Through
+          <input type="date" name="to" [value]="filters()['to'] ?? ''">
+        </label>
+        <div class="mb-toolbar__actions">
+          <button
+            type="button"
+            class="ghost"
+            [attr.aria-expanded]="moreFilters()"
+            (click)="moreFilters.set(!moreFilters())"
+          >
+            <svg lucideSlidersHorizontal [size]="15" aria-hidden="true" />
+            <span>More filters{{ advancedCount() ? ' (' + advancedCount() + ')' : '' }}</span>
+          </button>
+          <button type="submit" class="primary">Apply filters</button>
+        </div>
+      </div>
+
+      <div class="mb-toolbar__more" [hidden]="!moreFilters()">
+        <label>Merchant<input name="tenant" [value]="filters()['tenant'] ?? ''"></label>
+        <label>Time basis
+          <select name="events" [value]="filters()['events'] ?? ''">
+            <option value="">Submission</option>
+            <option value="true">Event</option>
+          </select>
+        </label>
+        <label>Sort by submission
+          <select name="order" [value]="filters()['order'] ?? ''">
+            <option value="">Newest</option>
+            <option value="asc">Oldest</option>
+          </select>
+        </label>
+        @for (name of ['revision', 'market', 'status', 'correlation']; track name) {
           <label><span class="capitalize">{{ name }}</span><input [name]="name" [value]="filters()[name] ?? ''"></label>
         }
-        <button type="submit" class="primary">Apply filters</button>
       </div>
     </form>
-    @if (data().usage; as usageReport) {
-      @let meta = usageReport.metadata;
-      <div class="row">
-        <div>{{ meta.filters.from }} – {{ meta.filters.to }} · Snapshot {{ meta.generation }} ·
-          {{ meta.generation ? time(meta.asOf) : 'No published generation' }}
-          @if (meta.stale) { <strong class="danger">Stale · refresh required</strong> }
-        </div>
-        <button (click)="export()" [disabled]="session.pending() || loading()">Export CSV</button>
-      </div>
+
+    @if (usageReport) {
       @if (screen() === 'overview') {
-        <small>Full-period balances as of {{ time(registry?.asOf) }} · INR</small>
-        <div class="grid">
-          @for (product of products(); track product.applicationId) {
-            <article class="stack panel">
-              <div class="row"><h2>{{ product.applicationId }}</h2>
-                <span class="pill">{{ !product.enabled ? 'Disabled' : product.frozen ? 'Finance hold' : 'Registered' }}</span>
-              </div>
-              <div class="fields">
-                @for (key of counts; track key) {
-                  <div><small class="capitalize">{{ key }}</small><h3>{{ product.stats[key] }}</h3></div>
-                }
-              </div>
-              @if (product.balance; as b) {
-                <div>{{ money(b.available) }} remaining of {{ money(b.limit) }} · {{ commitment(b) }}</div>
-                <div>Settled {{ money(b.settled) }} · Held {{ money(b.held) }}</div>
-                <progress [value]="b.threshold" max="100" aria-label="Last budget threshold"></progress>
-                @if (b.threshold || b.paused || b.freeze) {
-                  <strong>{{ b.freeze || (b.paused ? 'Paused' : b.threshold === 100 ? 'Exhausted' : 'Low funds') }}</strong>
-                }
-              } @else { <p>No current allocation</p> }
-              <div class="actions">
-                <button (click)="drill(product.applicationId, 'usage')">View {{ product.applicationId }} usage</button>
-                <button (click)="drill(product.applicationId, 'budgets')">Manage budget</button>
-              </div>
-            </article>
-          } @empty { <p>No registered applications match.</p> }
-        </div>
-      } @else if (data().messages; as messages) {
-        <div class="panel stack">
-          <h2>Daily activity</h2>
-          @for (d of days(); track d.day) {
-            <div class="fields">
-              <strong>{{ d.day }}</strong>
-              <label>{{ d.requested }} requested <progress [max]="maximum()" [value]="d.requested"></progress></label>
-              <label>{{ d.delivered }} delivered <progress [max]="maximum()" [value]="d.delivered"></progress></label>
-              <span>{{ d.read }} read · {{ d.blocked }} blocked · {{ d.failed }} failed</span>
-            </div>
-          } @empty { <p>No activity for this selection.</p> }
-        </div>
-        <div class="panel stack">
-          <h2>Message history</h2>
-          <table>
-            <thead><tr><th>Business date</th><th>Product and merchant</th><th>Correlation</th><th>Outcome</th><th>INR</th></tr></thead>
-            <tbody>
-              @for (row of messages.rows; track row.dispatch + row.day) {
-                <tr>
-                  <td data-label="Day">{{ row.day }}</td>
-                  <td data-label="Merchant">{{ row.application }} · {{ row.tenant }}<br>{{ row.revision }} · {{ row.market }}</td>
-                  <td data-label="Correlation"><button class="link" (click)="inspect(row)">{{ row.correlation || row.dispatch }}</button></td>
-                  <td data-label="Outcome">{{ row.processing }} → {{ row.status }} {{ row.reason }}
-                    @if (row.conflict) { <strong class="danger">Conflicting evidence</strong> }
-                  </td>
-                  <td data-label="Costs">{{ row.unpriced ? 'Unpriced' : money(row.estimate) + ' estimated' }}
-                    <br>{{ money(row.settled) }} settled · {{ money(row.held) }} held</td>
-                </tr>
-                @if (selected() === row.dispatch + row.day && detail(); as item) {
-                  <tr><td colspan="5"><section class="stack">
-                    <div class="row"><strong>Destination {{ item.destination }} · {{ row.dispatch }}</strong>
-                      <button (click)="detail.set(null)">Close detail</button></div>
-                    <p>Submitted {{ time(row.submitted) }} · Recovery {{ item.recovery || 'None' }}</p>
-                    @for (a of item.attempts; track a.number) {
-                      <div>Attempt {{ a.number }} · {{ time(a.startedAt) }} · {{ a.result }} {{ a.errorCode }} · {{ a.reference }}
-                        @if (a.price; as rate) {
-                          <p>{{ rate.market }} {{ rate.category }} · {{ rate.tier }} · {{ rate.source }} {{ rate.version }}
-                            · {{ rate.currency }} {{ rate.ceiling }}</p>
-                        }
-                        @for (h of a.coverage; track h.period) { <p>{{ h.outcome || 'Held' }} {{ money(h.amount) }} · {{ h.period }}</p> }
-                        @for (e of a.postings; track e.id) { <small>Posting {{ e.id }} · {{ money(e.settledDelta) }} </small> }
-                      </div>
-                    } @empty { <p>No submission attempts.</p> }
-                    @for (e of item.evidence; track $index) {
-                      <p>{{ e.kind }} {{ e.code }} · {{ time(e.providerTime) }} · Received {{ time(e.received) }}
-                        · Billable {{ e.billable ?? 'unknown' }}</p>
-                    }
-                  </section></td></tr>
-                }
-              }
-            </tbody>
-          </table>
-          <div class="actions">
-            <button [disabled]="!page() || loading()" (click)="load(false, page() - 1)">Previous page</button>
-            Page {{ page() + 1 }}
-            <button [disabled]="!messages.next || loading()" (click)="load(false, page() + 1)">Next page</button>
+        @let kpi = summary();
+        <div class="mb-metric-strip">
+          <div class="mb-metric mb-metric--good">
+            <span class="mb-metric__label">Delivery rate</span>
+            <span class="mb-metric__value">{{ kpi.rate }}%</span>
+            <span class="mb-metric__sub">{{ kpi.delivered }} of {{ kpi.requested }} requested</span>
+          </div>
+          <div class="mb-metric">
+            <span class="mb-metric__label">Read by recipients</span>
+            <span class="mb-metric__value">{{ kpi.read }}</span>
+            <span class="mb-metric__sub">{{ kpi.readRate }}% of delivered</span>
+          </div>
+          <div class="mb-metric" [class.mb-metric--danger]="kpi.issues > 0">
+            <span class="mb-metric__label">Failed and blocked</span>
+            <span class="mb-metric__value">{{ kpi.issues }}</span>
+            <span class="mb-metric__sub">{{ kpi.issues ? 'Review in exceptions' : 'No delivery failures' }}</span>
+          </div>
+          <div class="mb-metric mb-metric--accent">
+            <span class="mb-metric__label">Available INR budget</span>
+            <span class="mb-metric__value">{{ money(kpi.available) }}</span>
+            <span class="mb-metric__sub">of {{ money(kpi.limit) }} across {{ kpi.fundedCount }} products</span>
           </div>
         </div>
+
+        @defer (on immediate) {
+          <mb-overview-charts [products]="products() ?? []" />
+        } @placeholder {
+          <div class="panel mb-chart-empty">Loading charts…</div>
+        }
+
+        <section class="panel stack">
+          <div class="panel__head">
+            <div>
+              <h2>Applications</h2>
+              <p class="panel__sub">Full-period INR balances as of {{ time(registry?.asOf) }}</p>
+            </div>
+          </div>
+
+          @if ((products() ?? []).length) {
+            <div class="mb-table-wrap">
+              <table class="mb-apps-table">
+                <thead>
+                  <tr>
+                    <th>Application</th>
+                    <th>Delivered</th>
+                    <th>Read</th>
+                    <th>Attention</th>
+                    <th>INR budget</th>
+                    <th class="mb-col-actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (product of products(); track product.applicationId) {
+                    @let issues = product.stats.failed + product.stats.blocked;
+                    <tr>
+                      <td data-label="Application">
+                        <div class="mb-app-cell">
+                          <strong>{{ product.applicationId }}</strong>
+                          <span
+                            class="pill"
+                            [class.good]="product.enabled && !product.frozen"
+                            [class.bad]="product.frozen"
+                            [class.warn]="!product.enabled"
+                          >{{ !product.enabled ? 'Disabled' : product.frozen ? 'Finance hold' : 'Registered' }}</span>
+                        </div>
+                      </td>
+                      <td data-label="Delivered" class="sk-num">
+                        <strong>{{ product.stats.delivered }} / {{ product.stats.requested }}</strong>
+                        <br><small>{{ deliveryRate(product.stats.delivered, product.stats.requested) }}% rate</small>
+                      </td>
+                      <td data-label="Read" class="sk-num">
+                        <strong>{{ product.stats.read }}</strong>
+                        <br><small>{{ deliveryRate(product.stats.read, product.stats.delivered) }}% of delivered</small>
+                      </td>
+                      <td data-label="Attention" class="sk-num">
+                        @if (issues > 0) {
+                          <strong class="danger">{{ product.stats.failed }} failed, {{ product.stats.blocked }} blocked</strong>
+                        } @else {
+                          <span class="muted">None</span>
+                        }
+                        @if (product.stats.pending > 0) {
+                          <br><small>{{ product.stats.pending }} pending</small>
+                        }
+                      </td>
+                      <td data-label="INR budget" class="sk-num">
+                        @if (product.balance; as b) {
+                          @let pct = usedPercent(b);
+                          <div class="mb-budget-cell">
+                            <div>
+                              <strong>{{ money(b.available) }}</strong>&nbsp;<small>of {{ money(b.limit) }}</small>
+                            </div>
+                            <div
+                              class="mb-meter"
+                              role="progressbar"
+                              [attr.aria-valuenow]="pct"
+                              aria-valuemin="0"
+                              aria-valuemax="100"
+                              aria-label="Budget commitment"
+                            >
+                              <div
+                                class="mb-meter__fill"
+                                [class.mb-meter__fill--danger]="b.threshold === 100 || !!b.freeze"
+                                [class.mb-meter__fill--warn]="b.threshold > 0 && b.threshold < 100"
+                                [style.width.%]="pct"
+                              ></div>
+                            </div>
+                            <div class="actions">
+                              <small>{{ commitment(b) }}</small>
+                              @if (b.threshold || b.paused || b.freeze) {
+                                <span
+                                  class="pill"
+                                  [class.bad]="b.threshold === 100 || !!b.freeze"
+                                  [class.warn]="b.paused || b.threshold < 100"
+                                >{{ b.freeze || (b.paused ? 'Paused' : b.threshold === 100 ? 'Exhausted' : 'Low funds') }}</span>
+                              }
+                            </div>
+                          </div>
+                        } @else {
+                          <span class="muted">No allocation</span>
+                        }
+                      </td>
+                      <td data-label="Actions" class="mb-col-actions">
+                        <div class="mb-row-actions">
+                          <button type="button" class="mb-btn-sm" (click)="drill(product.applicationId, 'usage')">
+                            View {{ product.applicationId }} usage
+                          </button>
+                          <button type="button" class="mb-btn-sm" (click)="drill(product.applicationId, 'budgets')">
+                            Manage budget
+                          </button>
+                          <button
+                            type="button"
+                            class="ghost mb-btn-sm"
+                            [attr.aria-expanded]="expandedProduct() === product.applicationId"
+                            (click)="expandedProduct.set(expandedProduct() === product.applicationId ? '' : product.applicationId)"
+                          >
+                            {{ expandedProduct() === product.applicationId ? 'Hide' : 'Details' }}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                    @if (expandedProduct() === product.applicationId) {
+                      <tr class="mb-detail-row">
+                        <td colspan="6">
+                          <div class="stack">
+                            <div class="mb-counters-inline">
+                              @for (key of counts; track key) {
+                                <span class="mb-counters-inline__item">
+                                  <span class="muted capitalize">{{ key }}</span>
+                                  <strong>{{ product.stats[key] }}</strong>
+                                </span>
+                              }
+                            </div>
+                            @if (product.balance; as b) {
+                              <small>Settled {{ money(b.settled) }}, Held {{ money(b.held) }}, Available {{ money(b.available) }}</small>
+                            }
+                          </div>
+                        </td>
+                      </tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="mb-empty-state">No registered applications match.</div>
+          }
+        </section>
+      } @else if (data().messages; as messages) {
+        @defer (on immediate) {
+          <mb-daily-activity-chart [days]="days()" />
+        } @placeholder {
+          <div class="panel mb-chart-empty">Loading daily activity chart…</div>
+        }
+
+        <section class="panel stack">
+          <div class="panel__head">
+            <div>
+              <h2>Message history</h2>
+              <p class="panel__sub">Select a correlation ID to inspect attempts, rate cards, and provider evidence</p>
+            </div>
+          </div>
+
+          @if (messages.rows.length) {
+            <div class="mb-table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Business date</th>
+                    <th>Product and merchant</th>
+                    <th>Correlation</th>
+                    <th>Outcome</th>
+                    <th>INR</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of messages.rows; track row.dispatch + row.day) {
+                    <tr>
+                      <td data-label="Day" class="sk-num">{{ row.day }}</td>
+                      <td data-label="Merchant">
+                        <strong>{{ row.application }}</strong> ({{ row.tenant }})
+                        <br><small>{{ row.revision }} in {{ row.market }}</small>
+                      </td>
+                      <td data-label="Correlation">
+                        <button type="button" class="link" (click)="inspect(row)">{{ row.correlation || row.dispatch }}</button>
+                      </td>
+                      <td data-label="Outcome">
+                        <span
+                          class="pill"
+                          [class.good]="row.status === 'Delivered' || row.status === 'Read'"
+                          [class.bad]="row.status === 'Failed' || row.status === 'Blocked'"
+                          [class.warn]="row.status === 'Unknown' || row.status === 'Pending'"
+                        >{{ row.status }}</span>
+                        <br><small>{{ row.processing }} {{ row.reason }}</small>
+                        @if (row.conflict) { <br><strong class="danger">Conflicting evidence</strong> }
+                      </td>
+                      <td data-label="Costs" class="sk-num">
+                        <strong>{{ row.unpriced ? 'Unpriced' : money(row.estimate) + ' estimated' }}</strong>
+                        <br><small>{{ money(row.settled) }} settled, {{ money(row.held) }} held</small>
+                      </td>
+                    </tr>
+                    @if (selected() === row.dispatch + row.day && detail(); as item) {
+                      <tr class="mb-detail-row">
+                        <td colspan="5">
+                          <section class="stack">
+                            <div class="row">
+                              <div>
+                                <strong>Destination {{ item.destination }}</strong>
+                                <small> ({{ row.dispatch }})</small>
+                              </div>
+                              <button type="button" (click)="detail.set(null)">Close detail</button>
+                            </div>
+                            <p class="muted">Submitted {{ time(row.submitted) }}, Recovery {{ item.recovery || 'None' }}</p>
+                            @for (a of item.attempts; track a.number) {
+                              <div class="attempt stack">
+                                <div class="row">
+                                  <strong>Attempt {{ a.number }} ({{ a.result }} {{ a.errorCode }})</strong>
+                                  <small>{{ time(a.startedAt) }}</small>
+                                </div>
+                                @if (a.reference) { <small>Reference {{ a.reference }}</small> }
+                                @if (a.price; as rate) {
+                                  <p>{{ rate.market }} {{ rate.category }}, {{ rate.tier }} ({{ rate.source }} {{ rate.version }}: {{ rate.currency }} {{ rate.ceiling }})</p>
+                                }
+                                @for (h of a.coverage; track h.period) {
+                                  <p>{{ h.outcome || 'Held' }} {{ money(h.amount) }} for period {{ h.period }}</p>
+                                }
+                                @for (e of a.postings; track e.id) {
+                                  <small>Posting #{{ e.id }} ({{ money(e.settledDelta) }})</small>
+                                }
+                              </div>
+                            } @empty { <p class="muted">No submission attempts.</p> }
+                            @for (e of item.evidence; track $index) {
+                              <p>{{ e.kind }} {{ e.code }} at {{ time(e.providerTime) }} (Received {{ time(e.received) }}, Billable {{ e.billable ?? 'unknown' }})</p>
+                            }
+                          </section>
+                        </td>
+                      </tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="mb-empty-state">No message records match the current filters.</div>
+          }
+
+          <div class="mb-pagination">
+            <span>Page {{ page() + 1 }}</span>
+            <div class="actions">
+              <button type="button" [disabled]="!page() || loading()" (click)="load(false, page() - 1)">Previous page</button>
+              <button type="button" [disabled]="!messages.next || loading()" (click)="load(false, page() + 1)">Next page</button>
+            </div>
+          </div>
+        </section>
       }
     }
   } @else if (registry && (screen() === 'applications' || screen() === 'budgets')) {
-    <mb-finance [registry]="registry" [applications]="screen() === 'applications'" [initial]="filters()['application'] ?? ''"
-      (refresh)="load($event === 'afterWrite')" />
+    <mb-finance
+      [registry]="registry"
+      [applications]="screen() === 'applications'"
+      [initial]="filters()['application'] ?? ''"
+      (refresh)="load($event === 'afterWrite')"
+    />
   } @else if (data().audit; as audit) {
-    <details class="panel">
+    <details class="panel stack">
       <summary>Operator audit, consent and template alerts</summary>
-      <h2>Paused templates</h2>
-      @for (r of audit.paused; track $index) { <p>{{ r.key }} v{{ r.number }} · {{ r.stop || r.status }}</p> } @empty { None }
-      <h2>Consent activity</h2>
-      @for (a of audit.contacts; track $index) {
-        <p>{{ time(a.recorded) }} · {{ a.app || 'Sender' }} {{ a.tenant }} {{ a.purpose }} · {{ a.kind }} · Until {{ time(a.until) }}</p>
-      } @empty { None }
-      <h2>Reviews</h2>
-      @for (r of audit.reviews; track $index) { <p>{{ time(r.at) }} · {{ r.actor }} · {{ r.dispatchId }} · {{ r.action }}</p> }
-      <h2>Operator activity</h2>
-      @for (a of audit.history; track $index) { <p>{{ time(a.at) }} · {{ a.actor }} · {{ a.applicationId }} {{ a.action }} · {{ a.reason }}</p> }
+      <div class="stack">
+        <div>
+          <h2>Paused templates</h2>
+          @for (r of audit.paused; track $index) {
+            <div class="mb-list-row">
+              <strong>{{ r.key }} v{{ r.number }}</strong>
+              <span class="pill warn">{{ r.stop || r.status }}</span>
+            </div>
+          } @empty { <p class="muted">None</p> }
+        </div>
+        <div>
+          <h2>Consent activity</h2>
+          @for (a of audit.contacts; track $index) {
+            <div class="mb-list-row">
+              <span><strong>{{ a.app || 'Sender' }}</strong> ({{ a.tenant }}) {{ a.purpose }}</span>
+              <span class="pill">{{ a.kind }}</span>
+              <small>{{ time(a.recorded) }} until {{ time(a.until) }}</small>
+            </div>
+          } @empty { <p class="muted">None</p> }
+        </div>
+        <div>
+          <h2>Reviews</h2>
+          @for (r of audit.reviews; track $index) {
+            <div class="mb-list-row">
+              <span><strong>{{ r.action }}</strong> by {{ r.actor }}</span>
+              <small>{{ r.dispatchId }} at {{ time(r.at) }}</small>
+            </div>
+          } @empty { <p class="muted">None</p> }
+        </div>
+        <div>
+          <h2>Operator activity</h2>
+          @for (a of audit.history; track $index) {
+            <div class="mb-list-row">
+              <span><strong>{{ a.applicationId }}</strong> {{ a.action }} by {{ a.actor }}</span>
+              <small>{{ a.reason }} ({{ time(a.at) }})</small>
+            </div>
+          } @empty { <p class="muted">None</p> }
+        </div>
+      </div>
     </details>
   }
 </section>

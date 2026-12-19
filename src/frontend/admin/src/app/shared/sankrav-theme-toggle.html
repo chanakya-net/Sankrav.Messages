@@ -1,0 +1,101 @@
+<button
+  #trigger
+  type="button"
+  class="ghost icon-btn"
+  aria-haspopup="dialog"
+  [attr.aria-expanded]="open()"
+  aria-label="Appearance settings"
+  title="Appearance settings"
+  (click)="toggle()"
+>
+  @if (theme.preference() === 'system') {
+    <svg lucideMonitor [size]="18" aria-hidden="true" />
+  } @else if (theme.preference() === 'dark') {
+    <svg lucideMoon [size]="18" aria-hidden="true" />
+  } @else {
+    <svg lucideSun [size]="18" aria-hidden="true" />
+  }
+</button>
+
+@if (open()) {
+  <div class="sk-theme-popover" role="dialog" aria-label="Appearance settings">
+    <div class="sk-theme-field">
+      <span class="sk-theme-field__label">Theme mode</span>
+      <div class="sk-segmented" role="group" aria-label="Theme mode">
+        @for (item of modes; track item.value) {
+          <button
+            type="button"
+            class="sk-segmented__item"
+            [attr.aria-pressed]="theme.preference() === item.value"
+            (click)="theme.setPreference(item.value)"
+          >
+            @if (item.value === 'light') {
+              <svg lucideSun [size]="14" aria-hidden="true" />
+            } @else if (item.value === 'dark') {
+              <svg lucideMoon [size]="14" aria-hidden="true" />
+            } @else {
+              <svg lucideMonitor [size]="14" aria-hidden="true" />
+            }
+            <span>{{ item.label }}</span>
+          </button>
+        }
+      </div>
+    </div>
+
+    <div class="sk-theme-field">
+      <div class="sk-theme-field__header">
+        <span class="sk-theme-field__label">Color palette</span>
+        <span class="sk-theme-field__value">{{ activePaletteName() }}</span>
+      </div>
+      <!-- eslint-disable-next-line @angular-eslint/template/interactive-supports-focus -->
+      <div
+        brnToggleGroup
+        type="single"
+        [nullable]="false"
+        [value]="theme.palette()"
+        class="sk-palette-bar"
+        aria-label="Color palette"
+        (keydown)="onPaletteKeydown($event)"
+        (valueChange)="onPaletteChange($event)"
+      >
+        @for (swatch of swatches(); track swatch.id) {
+          <button
+            brnToggleGroupItem
+            type="button"
+            class="sk-palette-bar__item"
+            [value]="swatch.id"
+            [attr.aria-label]="swatch.name"
+            [attr.title]="swatch.name"
+          >
+            <span
+              class="sk-palette-bar__swatch"
+              [style.--sk-swatch-primary]="swatch.primary"
+              [style.--sk-swatch-canvas]="swatch.canvas"
+              [style.--sk-swatch-border]="swatch.border"
+              aria-hidden="true"
+            >
+              @if (theme.palette() === swatch.id) {
+                <svg viewBox="0 0 16 16" width="11" height="11" fill="none" aria-hidden="true">
+                  <path
+                    d="M3.25 8.25 6.5 11.5 12.75 4.75"
+                    [attr.stroke]="swatch.primary"
+                    stroke-width="4.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    d="M3.25 8.25 6.5 11.5 12.75 4.75"
+                    [attr.stroke]="swatch.check"
+                    stroke-width="2.35"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              }
+            </span>
+          </button>
+        }
+      </div>
+    </div>
+  </div>
+}

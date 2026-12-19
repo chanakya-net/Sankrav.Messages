@@ -1,0 +1,47 @@
+<div class="mb-charts-grid">
+  <section class="panel stack">
+    <div class="panel__head">
+      <div>
+        <h2>Delivery outcomes</h2>
+        <p class="panel__sub">Messages by application or pipeline stage</p>
+      </div>
+      <div class="sk-segmented" role="group" aria-label="Outcome chart view">
+        <button
+          type="button"
+          class="sk-segmented__item"
+          [attr.aria-pressed]="outcomeMode() === 'products'"
+          (click)="outcomeMode.set('products')"
+        >By product</button>
+        <button
+          type="button"
+          class="sk-segmented__item"
+          [attr.aria-pressed]="outcomeMode() === 'funnel'"
+          (click)="outcomeMode.set('funnel')"
+        >Pipeline</button>
+      </div>
+    </div>
+    @if (hasProducts()) {
+      <div class="mb-chart-box">
+        <canvas #outcomesCanvas role="img" aria-label="Message delivery outcomes chart"></canvas>
+      </div>
+    } @else {
+      <div class="mb-chart-empty">No application usage data available for this period.</div>
+    }
+  </section>
+
+  <section class="panel stack">
+    <div class="panel__head">
+      <div>
+        <h2>Budget allocation by product</h2>
+        <p class="panel__sub">Settled, held, and available INR funds</p>
+      </div>
+    </div>
+    @if (hasBudgets()) {
+      <div class="mb-chart-box">
+        <canvas #budgetsCanvas role="img" aria-label="Budget allocation by product chart"></canvas>
+      </div>
+    } @else {
+      <div class="mb-chart-empty">No active INR allocations configured for the selected applications.</div>
+    }
+  </section>
+</div>

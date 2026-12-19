@@ -1,53 +1,134 @@
-<header>
-  <div class="bar">
-    <div class="brand"><span class="mark">M</span> MessageBridge</div>
-    <div class="actions">
-      @if (state.label()) { <span class="pill">{{ state.label() }}</span> }
-      @if (state.account(); as account) {
-        <span>{{ account.login }}</span>
-        <button [disabled]="state.pending()" (click)="session.signOut()">Sign out</button>
-      }
+@if (state.account(); as account) {
+  <div class="mb-app-shell">
+    <aside class="mb-sidebar" aria-label="Workspace navigation">
+      <div class="mb-sidebar__brand">
+        <img
+          class="mb-brand-logo"
+          [src]="theme.isDark() ? '/brand/logo-on-dark.svg' : '/brand/logo.svg'"
+          alt="Sankrav Messages"
+        />
+      </div>
+      <nav class="mb-sidebar__nav" aria-label="Administration">
+        @for (item of choices; track item[0]) {
+          <button
+            type="button"
+            class="mb-nav-item"
+            [class.primary]="section() === item[0]"
+            [attr.aria-current]="section() === item[0] ? 'page' : null"
+            (click)="navigate(item[0])"
+          >
+            @switch (item[0]) {
+              @case ('overview') { <svg class="mb-nav-item__icon" lucideLayoutDashboard [size]="17" aria-hidden="true" /> }
+              @case ('applications') { <svg class="mb-nav-item__icon" lucideBoxes [size]="17" aria-hidden="true" /> }
+              @case ('templates') { <svg class="mb-nav-item__icon" lucideFileText [size]="17" aria-hidden="true" /> }
+              @case ('usage') { <svg class="mb-nav-item__icon" lucideActivity [size]="17" aria-hidden="true" /> }
+              @case ('budgets') { <svg class="mb-nav-item__icon" lucideWallet [size]="17" aria-hidden="true" /> }
+              @default { <svg class="mb-nav-item__icon" lucideShieldAlert [size]="17" aria-hidden="true" /> }
+            }
+            <span>{{ item[1] }}</span>
+          </button>
+        }
+      </nav>
+    </aside>
+
+    <div class="mb-shell-body">
+      <header class="mb-topbar">
+        <div class="mb-topbar__inner">
+          <div class="mb-topbar__brand-mobile">
+            <img
+              class="mb-brand-logo mb-brand-logo--mobile"
+              [src]="theme.isDark() ? '/brand/logo-on-dark.svg' : '/brand/logo.svg'"
+              alt="Sankrav Messages"
+            />
+          </div>
+          <div class="mb-topbar__actions">
+            @if (state.label()) { <span class="pill accent">{{ state.label() }}</span> }
+            <span class="mb-account-chip">
+              <svg lucideUser [size]="14" aria-hidden="true" />
+              <span>{{ account.login }}</span>
+            </span>
+            <mb-theme-toggle />
+            <button type="button" [disabled]="state.pending()" (click)="session.signOut()">
+              <svg lucideLogOut [size]="15" aria-hidden="true" />
+              <span>Sign out</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="mb-main">
+        @if (state.error()) {
+          <div #alert class="alert" role="alert" tabindex="-1">
+            <span>{{ state.error() }}</span>
+            @for (issue of state.issues(); track $index) {
+              <button type="button" (click)="focus(issue.field)">{{ issue.field }} · {{ issue.message }}</button>
+            }
+            @if (state.retry()) { <button type="button" (click)="reload()">Reload saved state</button> }
+          </div>
+        }
+        <div class="notice" role="status">{{ state.notice() }}</div>
+        <div class="activity-notice" id="activity-notice" role="status">{{ state.activity() }}</div>
+
+        @for (user of [account]; track user) {
+          @switch (section()) {
+            @case ('history') { <mb-delivery [initial]="initial()" /> }
+            @case ('templates') { <div (timeline)="timeline($event)"><mb-templates /></div> }
+            @default {
+              <mb-operations [screen]="section()" (open)="navigate($event)" />
+              @if (section() === 'exceptions') { <mb-delivery [exceptions]="true" /> }
+              @if (section() === 'usage') {
+                <details class="stack">
+                  <summary>Delivery review and repair</summary>
+                  <mb-delivery />
+                </details>
+              }
+            }
+          }
+        }
+      </main>
     </div>
   </div>
-</header>
-<main>
-  @if (state.error()) {
-    <div #alert class="alert" role="alert" tabindex="-1">
-      {{ state.error() }}
-      @for (issue of state.issues(); track $index) {
-        <button (click)="focus(issue.field)">{{ issue.field }} · {{ issue.message }}</button>
-      }
-      @if (state.retry()) { <button (click)="reload()">Reload saved state</button> }
-    </div>
-  }
-  <div class="notice" role="status">{{ state.notice() }}</div>
-  <div class="activity-notice" id="activity-notice" role="status">{{ state.activity() }}</div>
-  @if (state.account(); as account) {
-    <nav class="actions" aria-label="Administration">
-      @for (item of choices; track item[0]) {
-        <button [class.primary]="section() === item[0]" [attr.aria-current]="section() === item[0] ? 'page' : null"
-          (click)="navigate(item[0])">{{ item[1] }}</button>
-      }
-    </nav>
-    @for (user of [account]; track user) {
-      @switch (section()) {
-        @case ('history') { <mb-delivery [initial]="initial()" /> }
-        @case ('templates') { <div (timeline)="timeline($event)"><mb-templates /></div> }
-        @default {
-          <mb-operations [screen]="section()" (open)="navigate($event)" />
-          @if (section() === 'exceptions') { <mb-delivery [exceptions]="true" /> }
-          @if (section() === 'usage') { <details><summary>Delivery review and repair</summary><mb-delivery /></details> }
+} @else {
+  <div class="mb-auth-shell">
+    <header class="mb-auth-header">
+      <div class="row">
+        <img
+          class="mb-brand-logo"
+          [src]="theme.isDark() ? '/brand/logo-on-dark.svg' : '/brand/logo.svg'"
+          alt="Sankrav Messages"
+        />
+      </div>
+      <div class="actions">
+        @if (state.label()) { <span class="pill accent">{{ state.label() }}</span> }
+        <mb-theme-toggle />
+      </div>
+    </header>
+    <main class="mb-auth-main">
+      <div class="mb-auth-stack">
+        @if (state.error()) {
+          <div #alert class="alert" role="alert" tabindex="-1">
+            <span>{{ state.error() }}</span>
+            @if (state.retry()) { <button type="button" (click)="reload()">Reload saved state</button> }
+          </div>
         }
-      }
-    }
-  } @else if (state.retryLogout()) {
-    <button (click)="session.signOut()">Retry sign-out</button>
-  } @else if (state.environment()) {
-    <mb-sign-in />
-  } @else if (!state.error()) {
-    <p role="status">Checking access…</p>
-  }
-</main>
+        <div class="notice" role="status">{{ state.notice() }}</div>
+        <div class="activity-notice" id="activity-notice" role="status">{{ state.activity() }}</div>
+        @if (state.retryLogout()) {
+          <div class="panel stack">
+            <h1>Sign-out interrupted</h1>
+            <p class="muted">Complete sign-out to clear this operator session.</p>
+            <div><button type="button" class="primary" (click)="session.signOut()">Retry sign-out</button></div>
+          </div>
+        } @else if (state.environment()) {
+          <mb-sign-in />
+        } @else if (!state.error()) {
+          <p class="muted" role="status">Checking access…</p>
+        }
+      </div>
+    </main>
+  </div>
+}
+
 @if (dialog.question(); as question) {
   <dialog #modal aria-labelledby="dialog-title" (cancel)="dialog.close()">
     <section class="stack">
@@ -55,7 +136,7 @@
       <p>{{ question.description }}</p>
       <div class="actions">
         @for (choice of question.choices; track choice) {
-          <button [class.primary]="$index > 0" (click)="dialog.close($index)">{{ choice }}</button>
+          <button type="button" [class.primary]="$index > 0" (click)="dialog.close($index)">{{ choice }}</button>
         }
       </div>
     </section>

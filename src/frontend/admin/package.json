@@ -7,19 +7,20 @@
     "test:ui": "tsc -p tsconfig.browser.json && playwright test"
   },
   "dependencies": {
+    "@angular/cdk": "^22.3.4",
     "@angular/common": "^22.3.4",
     "@angular/compiler": "^22.3.4",
     "@angular/core": "^22.3.4",
     "@angular/forms": "^22.3.4",
     "@angular/platform-browser": "^22.3.4",
-    "@angular/cdk": "^22.3.4",
     "@lucide/angular": "^1.84.0",
     "@ngrx/signals": "^22.0.1",
     "@spartan-ng/brain": "^1.11.0",
     "@tailwindcss/postcss": "^4.3.5",
-    "tailwindcss": "^4.3.5",
+    "chart.js": "^4.6.2",
     "postcss": "^8.5.8",
     "rxjs": "~7.8.0",
+    "tailwindcss": "^4.3.5",
     "tslib": "^2.9.1"
   },
   "devDependencies": {

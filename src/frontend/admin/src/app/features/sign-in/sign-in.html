@@ -1,6 +1,11 @@
 <form class="panel stack login" (submit)="$event.preventDefault(); session.signIn(account.value, password.value)">
-  <span class="eye">Operator access</span>
-  <h1>Sign in to manage templates</h1>
+  <div class="stack">
+    <div class="mb-login-mark">
+      <img src="/favicon.svg" alt="" width="40" height="40" />
+    </div>
+    <h1>Sign in to manage templates</h1>
+    <p class="login__lead">Operator access for Sankrav Messages.</p>
+  </div>
   <label>Account<input #account required autocomplete="username" name="account"></label>
   <label>Password<input #password required autocomplete="current-password" type="password" name="password"></label>
   <button brnButton type="submit" class="primary" [disabled]="session.state.pending()">Sign in</button>

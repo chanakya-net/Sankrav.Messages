@@ -48,7 +48,7 @@
             @for (variant of variants; track variant) { <option [value]="variant">{{ variant }}</option> }
           </select></label>
         </div>
-        <small>Provider locale · {{ d.locale.replace('-', '_') }} · {{ d.variant }}</small>
+        <small>Provider locale {{ d.locale.replace('-', '_') }} ({{ d.variant }})</small>
         <label>Variables<select id="style" [(ngModel)]="d.named">
           <option [ngValue]="true">Named</option><option [ngValue]="false">Numbered</option>
         </select></label>
@@ -68,7 +68,7 @@
         <label>Body · up to 1,024 characters<textarea #body maxlength="1024" id="body" [(ngModel)]="d.body"
           [attr.aria-invalid]="!!warning" [attr.aria-describedby]="warning ? 'body-warning' : null"
           [placeholder]="'Sankrav · {{merchant}} received your payment of {{amount}} today.'"></textarea></label>
-        @if (warning) { <small id="body-warning" class="warn" role="status">{{ warning }}</small> }
+        @if (warning) { <small id="body-warning" class="mb-warn-box" role="status">{{ warning }}</small> }
         <div class="actions">
           <button type="button" id="insert" (click)="insert(body)">+ Insert variable</button>
           <small ngNonBindable>Use {{merchant}} or {{1}} in display order.</small>

@@ -48,3 +48,24 @@ test('session expiry clears the protected draft and returns to login', async ({ 
   await expect(page.locator('#preview')).toHaveCount(0);
   await expect(page.getByText('Private unsaved content')).toHaveCount(0);
 });
+
+test('browser refresh preserves the active section and back returns to previous section', async ({ page }) => {
+  await page.route('**/v1/applications/*/budget', route => route.fulfill({
+    json: { period: null, nextReset: null, pricingUnavailable: 0, rates: [], oldestReservations: [] },
+  }));
+  await page.route('**/v1/statements', route => route.fulfill({ json: [] }));
+  await page.goto('/templates');
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  await expect(page).toHaveURL('/overview');
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL('/overview');
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await page.getByRole('button', { name: 'Budgets and reconciliation', exact: true }).click();
+  await expect(page).toHaveURL('/budgets');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Budgets and reconciliation' })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL('/overview');
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+});
