@@ -25,13 +25,20 @@ public sealed class MessageBridgeOutboxWriter(DbContext context) : IMessageBridg
         SendWhatsAppMessageRequest request, CancellationToken cancellationToken = default)
     {
         if (_publisher is null || _protection is null)
+        {
             throw new InvalidOperationException("Resolve the typed outbox writer through AddMessageBridgeOutboxPublisher.");
+        }
+
         if (string.IsNullOrWhiteSpace(request?.MessageId))
+        {
             return Error.Validation("publisher.id", "Supply a stable business message ID for the outbox.");
+        }
 
         var prepared = await _publisher.PrepareWhatsAppAsync(request, cancellationToken);
         if (prepared.IsError)
+        {
             return prepared.Errors;
+        }
 
         var envelope = prepared.Value;
         var row = new MessageBridgeOutboxMessage

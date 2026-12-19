@@ -17,6 +17,7 @@ public sealed class ProcessingHistoryCleanupService : BackgroundService
         IOptions<MessageProcessingHistoryOptions> options,
         IHostEnvironment environment)
     {
+        ArgumentNullException.ThrowIfNull(options);
         _contextFactory = contextFactory;
         _options = options.Value;
         _environment = environment;

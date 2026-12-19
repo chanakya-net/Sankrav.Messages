@@ -1,3 +1,5 @@
+> **Historical reference.** The current pipeline only builds and validates. Release, infrastructure and deployment workflows mentioned here have been removed.
+
 # Package Publishing
 
 Release matching contracts, publisher and outbox versions together. Use the [compatibility matrix](phase-1.md#release-compatibility) and verify v1 decoding before upgrading a dispatcher.

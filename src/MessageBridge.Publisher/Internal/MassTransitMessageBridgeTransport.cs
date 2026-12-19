@@ -28,7 +28,9 @@ internal sealed class MassTransitMessageBridgeTransport(
             (headers.TryGetValue("x-command-type", out var type) && type != name) ||
             (headers.TryGetValue("MessageBridge-MessageUrn", out var urn) &&
                 urn != $"urn:message:MessageBridge.Contracts.V1:{name}"))
+        {
             throw new InvalidDataException("Invalid command metadata.");
+        }
 
         switch (name)
         {
@@ -52,7 +54,9 @@ internal sealed class MassTransitMessageBridgeTransport(
             if (id != envelope.MessageId || correlation != envelope.CorrelationId ||
                 (headers.TryGetValue("x-tenant-id", out var expected) && tenant != expected) ||
                 (settings.AllowedTenantIds.Count > 0 && !settings.AllowedTenantIds.Contains(tenant)))
+            {
                 throw new InvalidDataException("Command identity mismatch.");
+            }
         }
     }
 
@@ -74,13 +78,21 @@ internal sealed class MassTransitMessageBridgeTransport(
             context.Headers.Set("message-id", envelope.MessageId);
             context.Headers.Set("correlation-id", envelope.CorrelationId);
             if (Guid.TryParse(envelope.CorrelationId, out var correlation))
+            {
                 context.CorrelationId = correlation;
+            }
+
             if (Guid.TryParse(envelope.MessageId, out var id))
+            {
                 context.MessageId = id;
+            }
+
             foreach (var key in ForwardedHeaders)
             {
                 if (envelope.Headers.TryGetValue(key, out var value))
+                {
                     context.Headers.Set(key, value);
+                }
             }
         }, cancellationToken);
     }

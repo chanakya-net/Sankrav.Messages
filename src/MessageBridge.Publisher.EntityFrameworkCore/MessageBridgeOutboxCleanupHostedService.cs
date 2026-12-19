@@ -16,6 +16,7 @@ public sealed class MessageBridgeOutboxCleanupHostedService<TContext> : Backgrou
         IDbContextFactory<TContext> contextFactory,
         IOptions<MessageBridgeOutboxOptions> options)
     {
+        ArgumentNullException.ThrowIfNull(options);
         _contextFactory = contextFactory;
         _options = options.Value;
         _interval = TimeSpan.FromMilliseconds(_options.CleanupIntervalMilliseconds);

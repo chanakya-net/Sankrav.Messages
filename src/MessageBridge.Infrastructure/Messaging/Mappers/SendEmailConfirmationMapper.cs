@@ -8,6 +8,7 @@ public static class SendEmailConfirmationMapper
 {
     public static SendEmailConfirmation ToApplicationCommand(this SendEmailConfirmationCommand contract)
     {
+        ArgumentNullException.ThrowIfNull(contract);
         return new SendEmailConfirmation(
             MessageId: contract.MessageId,
             TenantId: contract.TenantId,

@@ -24,18 +24,25 @@ public sealed class DurableWhatsAppSenderTests
         await using var db = factory.CreateDbContext();
         db.Add(new MessageProcessingRecord
         {
-            MessageId = id, MessageType = nameof(SendWhatsAppMessageCommand),
-            ApplicationId = "test", TenantId = "tenant"
+            MessageId = id,
+            MessageType = nameof(SendWhatsAppMessageCommand),
+            ApplicationId = "test",
+            TenantId = "tenant"
         });
         await db.SaveChangesAsync();
         var settings = Options.Create(new WhatsAppOptions
         {
-            Mode = mode, PhoneNumberId = "123456", AllowedTestSenderId = "123456", WabaId = "654321",
-            GraphVersion = "v25.0", TokenEnvironmentVariable = id, DigestKeyEnvironmentVariable = id + "_key",
+            Mode = mode,
+            PhoneNumberId = "123456",
+            AllowedTestSenderId = "123456",
+            WabaId = "654321",
+            GraphVersion = "v25.0",
+            TokenEnvironmentVariable = id,
+            DigestKeyEnvironmentVariable = id + "_key",
             AllowedTestRecipient = "+14155552671"
         });
         var request = new WhatsAppMessage(id, "+14155552671", "hello_world", "en-US", null, null, DateTimeOffset.UtcNow);
-        var handler = new InspectClaim(db);
+        using var handler = new InspectClaim(db);
         using var client = new HttpClient(handler);
         DurableWhatsAppSender Create() => new(factory, new EphemeralDataProtectionProvider(), settings,
             () => new MetaCloudApiSender(client, settings));

@@ -1,4 +1,4 @@
-﻿namespace MessageBridge.Application;
+namespace MessageBridge.Application;
 
 public class Class1
 {

@@ -38,3 +38,5 @@ docs/
 .codegraph/
 .idea/
 .DS_Store
+
+**/node_modules/

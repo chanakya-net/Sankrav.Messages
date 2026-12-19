@@ -13,12 +13,17 @@ public sealed class PlaceholderWhatsAppMessageSender(
         WhatsAppMessage message,
         string tenantId, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(message);
         var metadata = options.Value.BuildWhatsAppMetadata(message, tenantId);
         using var _ = logger.BeginScope(metadata);
-        logger.LogInformation(
-            "Simulated WhatsApp delivery acknowledgement for message {MessageId} through {Provider}; no provider delivery was attempted.",
-            message.MessageId,
-            metadata[RecipientMetadataKeys.ProviderKey]);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
+                "Simulated WhatsApp delivery acknowledgement for message {MessageId} through {Provider}; " +
+                "no provider delivery was attempted.",
+                message.MessageId,
+                metadata[RecipientMetadataKeys.ProviderKey]);
+        }
         return Task.FromResult(new WhatsAppReceipt(WhatsAppOutcome.Simulated));
     }
 

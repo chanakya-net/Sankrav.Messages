@@ -78,7 +78,9 @@ internal sealed class OutboxTestDbContextFactory(string connectionString)
 
     public OutboxTestDbContext CreateDbContext() => new(_options);
 
-    public ValueTask<OutboxTestDbContext> CreateDbContextAsync(
-        CancellationToken cancellationToken = default) =>
-        ValueTask.FromResult(CreateDbContext());
+    public Task<OutboxTestDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(CreateDbContext());
+    }
 }

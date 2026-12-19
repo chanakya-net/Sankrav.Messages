@@ -26,6 +26,7 @@ public sealed class SendWhatsAppMessageConsumer : IConsumer<SendWhatsAppMessageC
 
     public async Task Consume(ConsumeContext<SendWhatsAppMessageCommand> context)
     {
+        ArgumentNullException.ThrowIfNull(context);
         using var _ = _logger.BeginScope(ConsumerLifecycleMetadata.ForWhatsApp(context.Message));
 
         await _coordinator.ConsumeAsync(

@@ -88,9 +88,15 @@ public sealed class DatabaseOptionsTests
 
         switch (property)
         {
-            case "Host": options.Host = value!; break;
-            case "Database": options.Database = value!; break;
-            case "Username": options.Username = value!; break;
+            case "Host":
+                options.Host = value!;
+                break;
+            case "Database":
+                options.Database = value!;
+                break;
+            case "Username":
+                options.Username = value!;
+                break;
         }
 
         var validation = new DatabaseOptionsValidator().Validate(null, options);

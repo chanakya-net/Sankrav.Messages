@@ -16,7 +16,9 @@ internal sealed class RabbitMqValidateOptions : IValidateOptions<RabbitMqOptions
     {
         var result = _validator.Validate(options);
         if (result.IsValid)
+        {
             return ValidateOptionsResult.Success;
+        }
 
         var failures = result.Errors.Select(e => e.ErrorMessage);
         return ValidateOptionsResult.Fail(failures);

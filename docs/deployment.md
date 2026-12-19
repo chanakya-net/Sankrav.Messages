@@ -1,3 +1,5 @@
+> **Historical reference.** The current pipeline only builds and validates. Release, infrastructure and deployment workflows mentioned here have been removed.
+
 # Deployment Guide
 
 Use [one-command Compose](local-development.md) for development. Review [Phase 1 provider settings and migration order](phase-1.md) before upgrading a worker. Existing diagnostic provider names cannot enable MetaTest. Leave production WhatsApp disabled.

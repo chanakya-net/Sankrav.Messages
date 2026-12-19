@@ -37,6 +37,8 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
     private PostgreSqlContainer? _postgres;
     private RabbitMqContainer? _rabbitMq;
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
     public async Task InitializeAsync()
     {
         try
@@ -250,18 +252,25 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
     /// <summary>Polls until the environment is ready, bounded by the 120-second readiness ceiling.</summary>
     public static Task<T> PollUntilReadyAsync<T>(Func<Task<T?>> probe, string? timeoutMessage = null)
         where T : class
-        => PollUntilAsync(probe, ReadinessTimeout, timeoutMessage ?? $"Condition was not ready within {ReadinessTimeout}.");
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        return PollUntilAsync(probe, ReadinessTimeout, timeoutMessage ?? $"Condition was not ready within {ReadinessTimeout}.");
+    }
 
     /// <summary>Polls until an assertion condition holds, bounded by the 30-second assertion ceiling.</summary>
     public static Task<T> PollUntilAssertedAsync<T>(Func<Task<T?>> probe, string? timeoutMessage = null)
         where T : class
-        => PollUntilAsync(probe, AssertionTimeout, timeoutMessage ?? $"Condition was not met within {AssertionTimeout}.");
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        return PollUntilAsync(probe, AssertionTimeout, timeoutMessage ?? $"Condition was not met within {AssertionTimeout}.");
+    }
 
     /// <summary>Polls until a boolean assertion condition holds.</summary>
     public static async Task PollUntilAssertedAsync(
         Func<Task<bool>> probe,
         string? timeoutMessage = null)
     {
+        ArgumentNullException.ThrowIfNull(probe);
         await PollUntilAsync(
             async () => await probe() ? BooleanProbeResult.Instance : null,
             AssertionTimeout,
@@ -274,6 +283,7 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
         TimeSpan observationWindow,
         string failureMessage)
     {
+        ArgumentNullException.ThrowIfNull(probe);
         var deadline = DateTimeOffset.UtcNow.Add(observationWindow);
         while (DateTimeOffset.UtcNow < deadline)
         {
@@ -350,11 +360,13 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
     private static async Task CaptureAndDisposeAsync(
         IContainer container,
         string containerName,
         Func<string> getConnectionString,
-        ICollection<string> failures)
+        List<string> failures)
     {
         var captureFailure = await ContainerLogCapture.CaptureAsync(
             container,
@@ -375,6 +387,8 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
     private static async Task TryDisposeAsync(MessageBridgeDbContext dbContext)
     {
         try
@@ -387,6 +401,8 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
     private async Task TryDropDatabaseAsync(string databaseName)
     {
         try

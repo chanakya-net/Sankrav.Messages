@@ -26,7 +26,7 @@ public sealed class StaleProcessingRecoveryTests(IntegrationEnvironmentFixture f
             BuildMessage("wamid.done", ProcessingStatus.Completed, now.AddHours(-2), now.AddHours(-2), now.AddHours(-2)));
         await scenario.DbContext.SaveChangesAsync();
 
-        var recovery = new StaleProcessingRecoveryService(
+        using var recovery = new StaleProcessingRecoveryService(
             new TestStaleProcessingDbContextFactory(options),
             Options.Create(new MessageProcessingHistoryOptions
             {
@@ -67,7 +67,7 @@ public sealed class StaleProcessingRecoveryTests(IntegrationEnvironmentFixture f
             BuildMessage("wamid.disabled", ProcessingStatus.Processing, now.AddHours(-1), now.AddHours(-1)));
         await scenario.DbContext.SaveChangesAsync();
 
-        var recovery = new StaleProcessingRecoveryService(
+        using var recovery = new StaleProcessingRecoveryService(
             new TestStaleProcessingDbContextFactory(options),
             Options.Create(new MessageProcessingHistoryOptions { RecoveryEnabled = false }));
         try
@@ -143,6 +143,9 @@ internal sealed class TestStaleProcessingDbContextFactory(
 {
     public MessageBridgeDbContext CreateDbContext() => new(options);
 
-    public ValueTask<MessageBridgeDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-        new(CreateDbContext());
+    public Task<MessageBridgeDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(CreateDbContext());
+    }
 }

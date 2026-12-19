@@ -10,9 +10,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
-COMBINED_LINE_THRESHOLD = 85.0
-COMBINED_BRANCH_THRESHOLD = 80.0
-PROJECT_LINE_THRESHOLD = 80.0
+COMBINED_LINE_THRESHOLD = 93.0
+COMBINED_BRANCH_THRESHOLD = 90.0
+PROJECT_LINE_THRESHOLD = 93.0
 BRANCH_COUNTS = re.compile(r"\((\d+)\s*/\s*(\d+)\)")
 
 
@@ -127,7 +127,9 @@ def load_coverage(input_path: Path) -> Coverage:
     return combined
 
 
-def validate(coverage: Coverage) -> tuple[bool, list[str]]:
+def validate(coverage: Coverage, merged: bool = False) -> tuple[bool, list[str]]:
+    project_floor = PROJECT_LINE_THRESHOLD
+    branch_floor = 93.0 if merged else COMBINED_BRANCH_THRESHOLD
     messages = [
         "Combined line: "
         f"{percentage(coverage.combined.covered_lines, coverage.combined.valid_lines):.1f}% "
@@ -136,15 +138,15 @@ def validate(coverage: Coverage) -> tuple[bool, list[str]]:
         "Combined branch: "
         f"{percentage(coverage.combined.covered_branches, coverage.combined.valid_branches):.1f}% "
         f"({coverage.combined.covered_branches}/{coverage.combined.valid_branches}), "
-        f"threshold {COMBINED_BRANCH_THRESHOLD:.1f}%",
+        f"threshold {branch_floor:.1f}%",
     ]
     failures: list[str] = []
     combined_line = percentage(coverage.combined.covered_lines, coverage.combined.valid_lines)
     combined_branch = percentage(coverage.combined.covered_branches, coverage.combined.valid_branches)
     if combined_line < COMBINED_LINE_THRESHOLD:
         failures.append(f"Combined line {combined_line:.1f}% below {COMBINED_LINE_THRESHOLD:.1f}%")
-    if combined_branch < COMBINED_BRANCH_THRESHOLD:
-        failures.append(f"Combined branch {combined_branch:.1f}% below {COMBINED_BRANCH_THRESHOLD:.1f}%")
+    if combined_branch < branch_floor:
+        failures.append(f"Combined branch {combined_branch:.1f}% below {branch_floor:.1f}%")
 
     for project in sorted(coverage.projects):
         counts = coverage.projects[project]
@@ -154,20 +156,21 @@ def validate(coverage: Coverage) -> tuple[bool, list[str]]:
         project_line = percentage(counts.covered_lines, counts.valid_lines)
         messages.append(
             f"Project {project} line: {project_line:.1f}% "
-            f"({counts.covered_lines}/{counts.valid_lines}), threshold {PROJECT_LINE_THRESHOLD:.1f}%"
+            f"({counts.covered_lines}/{counts.valid_lines}), threshold {project_floor:.1f}%"
         )
-        if project_line < PROJECT_LINE_THRESHOLD:
-            failures.append(f"Project {project} line {project_line:.1f}% below {PROJECT_LINE_THRESHOLD:.1f}%")
+        if project_line < project_floor:
+            failures.append(f"Project {project} line {project_line:.1f}% below {project_floor:.1f}%")
     return not failures, messages + [f"FAIL: {failure}" for failure in failures]
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        print(f"Usage: {Path(argv[0]).name} <cobertura-directory-or-summary>", file=sys.stderr)
+    merged = len(argv) == 3 and argv[2] == "--merged"
+    if len(argv) != 2 and not merged:
+        print(f"Usage: {Path(argv[0]).name} <cobertura-directory-or-summary> [--merged]", file=sys.stderr)
         return 2
     try:
         coverage = load_coverage(Path(argv[1]))
-        passed, messages = validate(coverage)
+        passed, messages = validate(coverage, merged)
     except (OSError, ET.ParseError, ValueError) as error:
         print(f"Coverage validation error: {error}", file=sys.stderr)
         return 2

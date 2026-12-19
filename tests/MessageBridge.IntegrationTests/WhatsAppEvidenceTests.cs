@@ -28,38 +28,9 @@ public sealed class WhatsAppEvidenceTests(IntegrationEnvironmentFixture fixture)
         await using var database = await MigratedDatabaseScenario.CreateAsync(fixture);
         var db = database.DbContext;
         var now = DateTimeOffset.UtcNow;
-        var record = new MessageProcessingRecord
-        {
-            Id = Guid.NewGuid(), TenantId = "test", ApplicationId = "phase1-test",
-            MessageId = "interrupted", MessageType = "SendWhatsAppMessageCommand",
-            Status = MessageBridge.Domain.Processing.ProcessingStatus.Processing,
-            CreatedAt = now.AddHours(-2), UpdatedAt = now.AddHours(-2)
-        };
-        var dispatch = new WhatsAppDispatch
-        {
-            Id = Guid.NewGuid(), ProcessingId = record.Id, TenantId = "test", ApplicationId = "phase1-test",
-            TransactionReference = record.MessageId, DestinationDigest = "withheld",
-            TemplateRevision = "hello_world:1", Locale = "en-US", Policy = "MetaTest", ExpiresAt = now.AddHours(22)
-        };
-        db.Add(record);
-        db.Add(dispatch);
-        db.Add(new WhatsAppAttempt
-        {
-            DispatchId = dispatch.Id, Number = 1, CallbackReference = Guid.NewGuid(),
-            SenderId = "123456", StartedAt = now.AddHours(-2), LeaseUntil = now.AddHours(-1)
-        });
-        await db.SaveChangesAsync();
-
-        var builder = Host.CreateApplicationBuilder();
-        var config = IntegrationEnvironmentFixture.CreateDatabaseSettings(db.Database.GetConnectionString()!);
-        config["RabbitMq:ConnectionString"] = fixture.GetRabbitMqConnectionString();
-        config["MessageBridge:Topology:EnvironmentPrefix"] = IntegrationEnvironmentFixture.CreateUniqueTopologyPrefix();
-        config["MessageBridge:Tenants:AllowedTenantIds"] = "test";
-        builder.Configuration.AddInMemoryCollection(config);
-        builder.Services.AddInfrastructure(builder.Configuration);
-        builder.Services.AddWolverine(o => o.Discovery.IncludeAssembly(typeof(SendWhatsAppMessageHandler).Assembly));
-        var http = new FixtureHandler("accept");
-        builder.Services.AddHttpClient<MetaCloudApiSender>().ConfigurePrimaryHttpMessageHandler(() => http);
+        var record = await SeedInterruptedAttemptAsync(db, now);
+        using var http = new FixtureHandler("accept");
+        var builder = CreateRecoveryHost(db, http);
         using var host = builder.Build();
         await host.StartAsync();
         try
@@ -79,6 +50,61 @@ public sealed class WhatsAppEvidenceTests(IntegrationEnvironmentFixture fixture)
         }
     }
 
+    private HostApplicationBuilder CreateRecoveryHost(MessageBridgeDbContext db, FixtureHandler http)
+    {
+        var builder = Host.CreateApplicationBuilder();
+        var config = IntegrationEnvironmentFixture.CreateDatabaseSettings(db.Database.GetConnectionString()!);
+        config["RabbitMq:ConnectionString"] = fixture.GetRabbitMqConnectionString();
+        config["MessageBridge:Topology:EnvironmentPrefix"] = IntegrationEnvironmentFixture.CreateUniqueTopologyPrefix();
+        config["MessageBridge:Tenants:AllowedTenantIds"] = "test";
+        builder.Configuration.AddInMemoryCollection(config);
+        builder.Services.AddInfrastructure(builder.Configuration);
+        builder.Services.AddWolverine(o => o.Discovery.IncludeAssembly(typeof(SendWhatsAppMessageHandler).Assembly));
+        builder.Services.AddHttpClient<MetaCloudApiSender>().ConfigurePrimaryHttpMessageHandler(() => http);
+        return builder;
+    }
+
+    private static async Task<MessageProcessingRecord> SeedInterruptedAttemptAsync(MessageBridgeDbContext db, DateTimeOffset now)
+    {
+        var record = new MessageProcessingRecord
+        {
+            Id = Guid.NewGuid(),
+            TenantId = "test",
+            ApplicationId = "phase1-test",
+            MessageId = "interrupted",
+            MessageType = "SendWhatsAppMessageCommand",
+            Status = MessageBridge.Domain.Processing.ProcessingStatus.Processing,
+            CreatedAt = now.AddHours(-2),
+            UpdatedAt = now.AddHours(-2)
+        };
+        var dispatch = new WhatsAppDispatch
+        {
+            Id = Guid.NewGuid(),
+            ProcessingId = record.Id,
+            TenantId = "test",
+            ApplicationId = "phase1-test",
+            TransactionReference = record.MessageId,
+            DestinationDigest = "withheld",
+            TemplateRevision = "hello_world:1",
+            Locale = "en-US",
+            Policy = "MetaTest",
+            ExpiresAt = now.AddHours(22)
+        };
+        db.Add(record);
+        db.Add(dispatch);
+        db.Add(new WhatsAppAttempt
+        {
+            DispatchId = dispatch.Id,
+            Number = 1,
+            CallbackReference = Guid.NewGuid(),
+            SenderId = "123456",
+            StartedAt = now.AddHours(-2),
+            LeaseUntil = now.AddHours(-1)
+        });
+        await db.SaveChangesAsync();
+        return record;
+    }
+
     [Theory]
     [InlineData("order", "Accepted", null)]
     [InlineData("accept", "Accepted", null)]
@@ -94,19 +120,98 @@ public sealed class WhatsAppEvidenceTests(IntegrationEnvironmentFixture fixture)
         await using var database = await MigratedDatabaseScenario.CreateAsync(fixture);
         var db = database.DbContext;
         if (scenario == "write")
+        {
             await db.Database.ExecuteSqlRawAsync("""
                 ALTER TABLE whatsapp_attempt ADD CONSTRAINT fail_receipt CHECK ("ProviderId" IS NULL)
                 """);
+        }
 
         var prefix = IntegrationEnvironmentFixture.CreateUniqueTopologyPrefix();
-        var config = IntegrationEnvironmentFixture.CreateDatabaseSettings(db.Database.GetConnectionString()!);
+        using var http = new FixtureHandler(scenario);
+        var builder = ConfigureHost(db.Database.GetConnectionString()!, prefix, scenario, http);
+        Environment.SetEnvironmentVariable(prefix, new string('a', 40));
+        Environment.SetEnvironmentVariable(prefix + "_key", new string('b', 40));
+        using var host = builder.Build();
+        try
+        {
+            await host.StartAsync();
+            var request = new SendWhatsAppMessageRequest
+            {
+                PhoneNumber = scenario == "unlisted" ? "+14155552672" : "+14155552671",
+                MessageId = Guid.NewGuid().ToString("N"),
+                TemplateId = scenario == "order" ? "jaspers_market_order_confirmation_v1" : "hello_world",
+                TestOrderDeliveryDate = scenario == "order" ? new DateOnly(2026, 12, 18) : null
+            };
+            var publisher = host.Services.GetRequiredService<IMessageBridgePublisher>();
+            (await publisher.PublishWhatsAppMessageAsync(request)).IsError.Should().BeFalse();
+            await IntegrationEnvironmentFixture.PollUntilAssertedAsync(() =>
+                db.MessageProcessingRecords.AnyAsync(r => r.ProcessedAt != null));
+            var attempt = await AssertOutcomeAsync(db, scenario, outcome, code);
+
+            await AssertReplayAsync(host, request, outcome, http, scenario, attempt);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(prefix, null);
+            Environment.SetEnvironmentVariable(prefix + "_key", null);
+            await host.StopAsync();
+        }
+    }
+
+    private static async Task AssertReplayAsync(
+        IHost host, SendWhatsAppMessageRequest request, string outcome, FixtureHandler http, string scenario, WhatsAppAttempt attempt)
+    {
+        // Exercise the durable guard even if a redelivery bypasses consumer deduplication.
+        var sender = host.Services.GetRequiredService<IWhatsAppMessageSender>();
+        ArgumentNullException.ThrowIfNull(request.MessageId);
+        var replay = await sender.SendAsync(new WhatsAppMessage(request.MessageId, request.PhoneNumber,
+            request.TemplateId, "en-US", request.TestOrderDeliveryDate is { } date
+                ? MessageBridge.Contracts.V1.OrderConfirmationTestTemplate.Parameters(date) : null,
+            null, DateTimeOffset.UtcNow), "test");
+        replay.Outcome.ToString().Should().Be(outcome);
+        http.Count.Should().Be(scenario is "disabled" or "simulated" or "unlisted" ? 0 : 1);
+        if (http.Count == 1)
+        {
+            http.Callback.Should().Be(attempt.CallbackReference.ToString("N"));
+        }
+    }
+
+    private static async Task<WhatsAppAttempt> AssertOutcomeAsync(
+        MessageBridgeDbContext db, string scenario, string outcome, string? code)
+    {
+        var attempt = await db.Set<WhatsAppAttempt>().AsNoTracking().SingleAsync();
+        attempt.Result.Should().Be(outcome);
+        attempt.ErrorCode.Should().Be(code);
+        (await db.Set<WhatsAppDispatch>().SingleAsync()).State.Should().Be(outcome);
+        if (scenario is "accept" or "order")
+        {
+            attempt.ProviderId.Should().Be("opaque-id");
+            attempt.ProviderStatus.Should().Be("held_for_quality_assessment");
+            attempt.AcceptedAt.Should().NotBeNull();
+        }
+        else
+        {
+            attempt.ProviderId.Should().BeNull();
+            attempt.AcceptedAt.Should().BeNull();
+        }
+        if (scenario == "reject")
+        {
+            attempt.ProviderCode.Should().Be(131030);
+            attempt.ProviderSubcode.Should().Be(2);
+            attempt.TraceReference.Should().Be("safe-trace");
+        }
+        return attempt;
+    }
+
+    private HostApplicationBuilder ConfigureHost(string connectionString, string prefix, string scenario, FixtureHandler http)
+    {
+        var config = IntegrationEnvironmentFixture.CreateDatabaseSettings(connectionString);
         config["RabbitMq:ConnectionString"] = fixture.GetRabbitMqConnectionString();
         config["MessageBridge:Topology:EnvironmentPrefix"] = prefix;
         config["MessageBridge:Tenants:AllowedTenantIds"] = "test";
         var builder = Host.CreateApplicationBuilder();
         builder.Configuration.AddInMemoryCollection(config);
         var services = builder.Services;
-        var http = new FixtureHandler(scenario);
         services.AddInfrastructure(builder.Configuration);
         services.AddHttpClient<MetaCloudApiSender>().ConfigurePrimaryHttpMessageHandler(() => http);
         services.Configure<MassTransitHostOptions>(o => o.WaitUntilStarted = true);
@@ -128,62 +233,7 @@ public sealed class WhatsAppEvidenceTests(IntegrationEnvironmentFixture fixture)
             o.AllowedTestRecipient = "+14155552671";
         });
 
-        Environment.SetEnvironmentVariable(prefix, new string('a', 40));
-        Environment.SetEnvironmentVariable(prefix + "_key", new string('b', 40));
-        using var host = builder.Build();
-        try
-        {
-            await host.StartAsync();
-            var request = new SendWhatsAppMessageRequest
-            {
-                PhoneNumber = scenario == "unlisted" ? "+14155552672" : "+14155552671",
-                MessageId = Guid.NewGuid().ToString("N"),
-                TemplateId = scenario == "order" ? "jaspers_market_order_confirmation_v1" : "hello_world",
-                TestOrderDeliveryDate = scenario == "order" ? new DateOnly(2026, 12, 18) : null
-            };
-            var publisher = host.Services.GetRequiredService<IMessageBridgePublisher>();
-            (await publisher.PublishWhatsAppMessageAsync(request)).IsError.Should().BeFalse();
-            await IntegrationEnvironmentFixture.PollUntilAssertedAsync(() =>
-                db.MessageProcessingRecords.AnyAsync(r => r.ProcessedAt != null));
-            var attempt = await db.Set<WhatsAppAttempt>().AsNoTracking().SingleAsync();
-            attempt.Result.Should().Be(outcome);
-            attempt.ErrorCode.Should().Be(code);
-            (await db.Set<WhatsAppDispatch>().SingleAsync()).State.Should().Be(outcome);
-            if (scenario is "accept" or "order")
-            {
-                attempt.ProviderId.Should().Be("opaque-id");
-                attempt.ProviderStatus.Should().Be("held_for_quality_assessment");
-                attempt.AcceptedAt.Should().NotBeNull();
-            }
-            else
-            {
-                attempt.ProviderId.Should().BeNull();
-                attempt.AcceptedAt.Should().BeNull();
-            }
-            if (scenario == "reject")
-            {
-                attempt.ProviderCode.Should().Be(131030);
-                attempt.ProviderSubcode.Should().Be(2);
-                attempt.TraceReference.Should().Be("safe-trace");
-            }
-
-            // Exercise the durable guard even if a redelivery bypasses consumer deduplication.
-            var sender = host.Services.GetRequiredService<IWhatsAppMessageSender>();
-            var replay = await sender.SendAsync(new WhatsAppMessage(request.MessageId, request.PhoneNumber,
-                request.TemplateId, "en-US", request.TestOrderDeliveryDate is { } date
-                    ? MessageBridge.Contracts.V1.OrderConfirmationTestTemplate.Parameters(date) : null,
-                null, DateTimeOffset.UtcNow), "test");
-            replay.Outcome.ToString().Should().Be(outcome);
-            http.Count.Should().Be(scenario is "disabled" or "simulated" or "unlisted" ? 0 : 1);
-            if (http.Count == 1)
-                http.Callback.Should().Be(attempt.CallbackReference.ToString("N"));
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(prefix, null);
-            Environment.SetEnvironmentVariable(prefix + "_key", null);
-            await host.StopAsync();
-        }
+        return builder;
     }
 
     private sealed class FixtureHandler(string scenario) : HttpMessageHandler
@@ -221,7 +271,9 @@ public sealed class WhatsAppEvidenceTests(IntegrationEnvironmentFixture fixture)
             }
             Callback = root.GetProperty("biz_opaque_callback_data").GetString();
             if (scenario == "timeout")
+            {
                 throw new TaskCanceledException();
+            }
 
             var body = scenario switch
             {

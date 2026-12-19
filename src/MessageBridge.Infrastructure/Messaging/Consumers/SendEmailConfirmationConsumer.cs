@@ -26,6 +26,7 @@ public sealed class SendEmailConfirmationConsumer : IConsumer<SendEmailConfirmat
 
     public async Task Consume(ConsumeContext<SendEmailConfirmationCommand> context)
     {
+        ArgumentNullException.ThrowIfNull(context);
         using var _ = _logger.BeginScope(ConsumerLifecycleMetadata.ForEmailConfirmation(context.Message));
 
         await _coordinator.ConsumeAsync(

@@ -31,5 +31,3 @@ app.Services.ValidateWorkerRuntimeDependencies();
 app.MapMessageBridgeHealthAndMetrics();
 
 app.Run();
-
-public partial class Program;

@@ -24,6 +24,12 @@ dotnet test MessageBridge.UnitTests.slnf -c Release
 dotnet test tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj -c Release
 ```
 
+### Build and quality checks
+
+Pull requests and pushes to main run read-only validation. CI builds the solution, samples, packages
+and container images, tests the code, measures coverage and scans images. It publishes no releases
+and deploys to no environments. Historical infrastructure and runbooks remain for reference.
+
 See [**Testing Guide**](docs/testing.md) for complete instructions, coverage validation, single-test filters, and CI behavior.
 
 ### Local Development Setup
@@ -80,7 +86,7 @@ Check [worker readiness](http://127.0.0.1:5280/health/ready). The migration job 
 - **[Publisher Guide](docs/publisher.md)** — Direct & outbox modes, registration, usage examples
 - **[Sample Client](samples/MessageBridge.SampleClient/README.md)** — Complete working example (direct & outbox)
 - **[Operations](docs/operations.md)** — Health checks, retries, error queues, idempotency, cleanup
-- **[Deployment](docs/deployment.md)** — Container configuration, CloudAMQP setup, secrets, production decisions
+- **[Archived deployment notes](docs/deployment.md)** — Container configuration, CloudAMQP setup, secrets, production decisions
 
 ## Publishing Messages
 
@@ -155,7 +161,7 @@ WhatsApp supports Disabled, Simulated and allowlisted MetaTest modes. MetaLive r
 - **Credential rotation** → update secrets in your provider; running instances must restart to pick up new values
 - **No credential logging** — the framework never logs connection strings, tokens, or sensitive payload data
 
-See [Deployment](docs/deployment.md) for secrets configuration in production.
+The [deployment notes](docs/deployment.md) describe the previous production configuration.
 
 ## Project Structure
 

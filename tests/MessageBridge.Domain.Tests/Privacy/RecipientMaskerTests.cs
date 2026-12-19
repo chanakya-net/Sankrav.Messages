@@ -1,4 +1,4 @@
-﻿namespace MessageBridge.Domain.Tests.Privacy;
+namespace MessageBridge.Domain.Tests.Privacy;
 
 [Trait("Category", "Unit")]
 public class RecipientMaskerTests

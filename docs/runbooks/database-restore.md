@@ -1,3 +1,5 @@
+> **Historical reference.** The current pipeline only builds and validates. Release, infrastructure and deployment workflows mentioned here have been removed.
+
 # Database Restore Drill
 
 This runbook covers the quarterly PostgreSQL point-in-time restore drill: a

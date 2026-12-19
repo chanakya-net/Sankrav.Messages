@@ -28,7 +28,7 @@ using Xunit;
 namespace MessageBridge.Worker.Tests;
 
 [Trait("Category", "Unit")]
-public sealed class ObservabilityRegistrationTests
+public sealed partial class ObservabilityRegistrationTests
 {
     [Fact]
     public void Options_Bind_And_Validate()
@@ -74,10 +74,12 @@ public sealed class ObservabilityRegistrationTests
             invalidProvider.GetRequiredService<IOptions<ObservabilityOptions>>().Value);
     }
 
-    [Fact]
-    public void Registers_OpenTelemetry_Providers()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("http://127.0.0.1:4318")]
+    public void Registers_OpenTelemetry_Providers(string? endpoint)
     {
-        using var provider = CreateServices(new Dictionary<string, string?>());
+        using var provider = CreateServices(new Dictionary<string, string?> { ["Observability:OtlpEndpoint"] = endpoint });
 
         provider.GetService<TracerProvider>().ShouldNotBeNull();
         provider.GetService<MeterProvider>().ShouldNotBeNull();
@@ -395,111 +397,5 @@ public sealed class ObservabilityRegistrationTests
         services.AddSingleton<IMessageProcessingStore, ReadyMessageProcessingStore>();
         services.AddSingleton<ITenantConfigurationProvider, ReadyTenantConfigurationProvider>();
         services.AddSingleton<IProviderRateLimiter, ReadyProviderRateLimiter>();
-    }
-
-    private sealed class ReadyWhatsAppMessageSender : IWhatsAppMessageSender
-    {
-        public Task<WhatsAppReceipt> SendAsync(WhatsAppMessage message, string tenantId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new WhatsAppReceipt(WhatsAppOutcome.Simulated));
-    }
-
-    private sealed class ReadyEmailConfirmationMessageSender : IEmailConfirmationSender
-    {
-        public Task<ErrorOr<Success>> SendAsync(EmailConfirmation email, string tenantId) =>
-            Task.FromResult<ErrorOr<Success>>(new Success());
-    }
-
-    private sealed class ReadyMessageProcessingStore : IMessageProcessingStore
-    {
-        public Task<ErrorOr<Success>> RecordMessageSentAsync(string messageId, string tenantId) =>
-            Task.FromResult<ErrorOr<Success>>(new Success());
-    }
-
-    private sealed class ReadyReadinessProbe : IRabbitMqReadinessProbe, IPostgresReadinessProbe
-    {
-        public Task<bool> IsReadyAsync(CancellationToken cancellationToken) => Task.FromResult(true);
-    }
-
-    private sealed class ControllableRabbitProbe : IRabbitMqReadinessProbe
-    {
-        public bool Result { get; init; }
-        public Exception? Exception { get; init; }
-        public CancellationToken CancellationToken { get; private set; }
-
-        public Task<bool> IsReadyAsync(CancellationToken cancellationToken)
-        {
-            CancellationToken = cancellationToken;
-            if (Exception is not null)
-                throw Exception;
-
-            return Task.FromResult(Result);
-        }
-    }
-
-    private sealed class ControllablePostgresProbe : IPostgresReadinessProbe
-    {
-        public bool Result { get; init; }
-        public Exception? Exception { get; init; }
-        public CancellationToken CancellationToken { get; private set; }
-
-        public Task<bool> IsReadyAsync(CancellationToken cancellationToken)
-        {
-            CancellationToken = cancellationToken;
-            if (Exception is not null)
-                throw Exception;
-
-            return Task.FromResult(Result);
-        }
-    }
-
-    private sealed class ReadyTenantConfigurationProvider : ITenantConfigurationProvider
-    {
-        public Task<ErrorOr<TenantConfiguration>> GetTenantConfigAsync(string tenantId) =>
-            Task.FromResult<ErrorOr<TenantConfiguration>>(new TenantConfiguration(tenantId, true));
-    }
-
-    private sealed class ReadyProviderRateLimiter : IProviderRateLimiter
-    {
-        public Task<ErrorOr<Success>> CheckRateLimitAsync(string tenantId, string providerType) =>
-            Task.FromResult<ErrorOr<Success>>(new Success());
-    }
-
-    private sealed class ObservabilityTestHost : IAsyncDisposable
-    {
-        private readonly WebApplication _app;
-
-        private ObservabilityTestHost(WebApplication app)
-        {
-            _app = app;
-            Client = app.GetTestClient();
-        }
-
-        public HttpClient Client { get; }
-
-        public IServiceProvider Services => _app.Services;
-
-        public static async Task<ObservabilityTestHost> StartAsync(
-            IReadOnlyDictionary<string, string?> values,
-            Action<IServiceCollection> configureServices)
-        {
-            var builder = WebApplication.CreateBuilder();
-            builder.WebHost.UseTestServer();
-            builder.Configuration.AddInMemoryCollection(values);
-
-            builder.Services.AddMessageBridgeObservability(builder.Configuration);
-            configureServices(builder.Services);
-
-            var app = builder.Build();
-            app.MapMessageBridgeHealthAndMetrics();
-            await app.StartAsync();
-
-            return new ObservabilityTestHost(app);
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            Client.Dispose();
-            await _app.DisposeAsync();
-        }
     }
 }

@@ -79,7 +79,7 @@ public sealed class DatabaseIdentityBootstrapTests(IntegrationEnvironmentFixture
         await using var scenario = await IdentityBootstrapScenario.CreateMigratedAsync(_fixture);
         var production = await scenario.CreateEmptyTargetAsync();
 
-        await Should.ThrowAsync<PostgresException>(() => scenario.VerifyAsync(production));
+        await Should.ThrowAsync<PostgresException>(() => IdentityBootstrapScenario.VerifyAsync(production));
         await scenario.ApplyAsync();
         var runtimeIdentifier = await scenario.GetRoleIdentifierAsync(
             scenario.Development.RuntimeRole);
@@ -90,11 +90,11 @@ public sealed class DatabaseIdentityBootstrapTests(IntegrationEnvironmentFixture
             .ShouldBe(runtimeIdentifier);
         (await scenario.GetRoleIdentifierAsync(scenario.Development.MigratorRole))
             .ShouldBe(migratorIdentifier);
-        await scenario.ApplyAsync(production);
-        await scenario.VerifyAsync(scenario.Development);
-        await scenario.VerifyAsync(production);
+        await IdentityBootstrapScenario.ApplyAsync(production);
+        await IdentityBootstrapScenario.VerifyAsync(scenario.Development);
+        await IdentityBootstrapScenario.VerifyAsync(production);
 
-        await using var productionRuntime = await scenario.OpenRuntimeConnectionAsync(production);
+        await using var productionRuntime = await IdentityBootstrapScenario.OpenRuntimeConnectionAsync(production);
         productionRuntime.State.ShouldBe(System.Data.ConnectionState.Open);
 
         var exception = await Should.ThrowAsync<PostgresException>(() =>
@@ -106,11 +106,11 @@ public sealed class DatabaseIdentityBootstrapTests(IntegrationEnvironmentFixture
         exception.SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
 
         exception = await Should.ThrowAsync<PostgresException>(() =>
-            scenario.OpenProductionRuntimeConnectionToAsync(production, scenario.Development));
+            IdentityBootstrapScenario.OpenProductionRuntimeConnectionToAsync(production, scenario.Development));
         exception.SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
 
         exception = await Should.ThrowAsync<PostgresException>(() =>
-            scenario.OpenProductionMigratorConnectionToAsync(production, scenario.Development));
+            IdentityBootstrapScenario.OpenProductionMigratorConnectionToAsync(production, scenario.Development));
         exception.SqlState.ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
     }
 

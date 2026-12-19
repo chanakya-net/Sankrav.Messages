@@ -22,6 +22,8 @@ public sealed class MessageProcessingCoordinator(
         CancellationToken cancellationToken)
         where TContract : class, Google.Protobuf.IMessage
     {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(validator);
         ArgumentNullException.ThrowIfNull(command);
         var contract = context.Message;
         var messageId = ReadRequired(contract, "MessageId");
@@ -39,7 +41,9 @@ public sealed class MessageProcessingCoordinator(
             metadata["correlation"] = whatsapp.CorrelationId;
             if (context.Headers.TryGetHeader("x-traceparent", out var trace) && trace is string traceparent &&
                 System.Diagnostics.ActivityContext.TryParse(traceparent, null, out _))
+            {
                 metadata["traceparent"] = traceparent;
+            }
         }
 
         var payloadHash = ComputePayloadHash(contract);
@@ -80,6 +84,13 @@ public sealed class MessageProcessingCoordinator(
             ProcessingStatus.Processing,
             cancellationToken: cancellationToken);
 
+        await DispatchAsync(command, messageId, messageType, cancellationToken);
+    }
+
+    private async Task DispatchAsync<TCommand>(
+        TCommand command, string messageId, string messageType, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
         var result = await messageBus.InvokeAsync<ErrorOr<Success>>(command, cancellationToken);
         if (!result.IsError)
         {
@@ -117,6 +128,7 @@ public sealed class MessageProcessingCoordinator(
         CancellationToken cancellationToken)
         where TContract : class
     {
+        ArgumentNullException.ThrowIfNull(fault);
         var messageId = ReadRequired(fault.Message, "MessageId");
 
         return store.UpdateStatusAsync(

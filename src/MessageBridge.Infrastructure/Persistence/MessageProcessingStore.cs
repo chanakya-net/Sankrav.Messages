@@ -12,6 +12,7 @@ public sealed class MessageProcessingStore(MessageBridgeDbContext dbContext) : I
         CreateMessageProcessingRequest request,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
         var now = DateTimeOffset.UtcNow;
         var record = new MessageProcessingRecord
         {

@@ -13,6 +13,7 @@ public static class ConsumerLifecycleMetadata
 
     public static IReadOnlyDictionary<string, object?> ForWhatsApp(SendWhatsAppMessageCommand message)
     {
+        ArgumentNullException.ThrowIfNull(message);
         return new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             [MessageIdKey] = message.MessageId,
@@ -25,6 +26,7 @@ public static class ConsumerLifecycleMetadata
 
     public static IReadOnlyDictionary<string, object?> ForEmailConfirmation(SendEmailConfirmationCommand message)
     {
+        ArgumentNullException.ThrowIfNull(message);
         return new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             [MessageIdKey] = message.MessageId,

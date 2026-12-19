@@ -34,7 +34,9 @@ internal sealed class DirectMessageBridgePublisher : IMessageBridgePublisher
     {
         var result = await PrepareWhatsAppAsync(request, cancellationToken);
         if (result.IsError)
+        {
             return result.Errors;
+        }
 
         var envelope = result.Value;
         await _transport.PublishAsync(envelope, cancellationToken);
@@ -45,7 +47,9 @@ internal sealed class DirectMessageBridgePublisher : IMessageBridgePublisher
         SendWhatsAppMessageRequest request, CancellationToken cancellationToken)
     {
         if (request is null)
+        {
             return Error.Validation("publisher.request", "Request cannot be null.");
+        }
 
         var normalized = NormalizeWhatsApp(request);
         if (normalized.IsError)
@@ -93,9 +97,7 @@ internal sealed class DirectMessageBridgePublisher : IMessageBridgePublisher
             "SendEmailConfirmationCommand",
             "urn:message:MessageBridge.Contracts.V1:SendEmailConfirmationCommand",
             MessageBridgePayloadSerializer.SerializeEmail(normalized.Value.Request),
-            normalized.Value.MessageId,
-            normalized.Value.CorrelationId,
-            normalized.Value.TenantId);
+            normalized.Value);
 
         await _transport.PublishAsync(envelope, cancellationToken);
         return new MessageBridgePublisherResult(normalized.Value.MessageId, normalized.Value.CorrelationId, normalized.Value.TenantId);
@@ -104,25 +106,14 @@ internal sealed class DirectMessageBridgePublisher : IMessageBridgePublisher
     private static Error[] ValidationErrors(FluentValidation.Results.ValidationResult validation) =>
         [.. validation.Errors.Select(error => Error.Validation(error.PropertyName ?? "PublisherRequest", error.ErrorMessage))];
 
-    private MessageBridgePublisherEnvelope BuildEnvelope(
+    private MessageBridgePublisherEnvelope BuildEnvelope<T>(
         string routingKey,
         string commandName,
         string messageUrn,
         byte[] payload,
-        NormalizedRequest<SendWhatsAppMessageRequest> normalized)
+        NormalizedRequest<T> normalized)
     {
-        return BuildEnvelope(routingKey, commandName, messageUrn, payload, normalized.MessageId, normalized.CorrelationId, normalized.TenantId);
-    }
-
-    private MessageBridgePublisherEnvelope BuildEnvelope(
-        string routingKey,
-        string commandName,
-        string messageUrn,
-        byte[] payload,
-        string messageId,
-        string correlationId,
-        string tenantId)
-    {
+        var (tenantId, messageId, correlationId, _) = normalized;
         return new MessageBridgePublisherEnvelope(
             _options.ExchangeName,
             routingKey,

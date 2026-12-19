@@ -1,4 +1,4 @@
-﻿namespace MessageBridge.Domain.Tests;
+namespace MessageBridge.Domain.Tests;
 
 [Trait("Category", "Unit")]
 public class ProjectStructureTests

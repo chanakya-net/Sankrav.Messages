@@ -4,18 +4,17 @@ using Npgsql;
 
 namespace MessageBridge.IntegrationTests.Fixtures;
 
-internal static class ContainerLogSanitizer
+internal static partial class ContainerLogSanitizer
 {
     private const string CredentialMarker = "[REDACTED_CREDENTIAL]";
     private const string UriUserInfoMarker = "${scheme}[REDACTED_URI_USERINFO]@";
 
-    private static readonly Regex UriUserInfoRegex = new(
-        @"(?<scheme>\b[a-z][a-z0-9+.-]*://)[^/\s@]+@",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex UriUserInfoRegex = MatchUriUserInfo();
 
-    private static readonly Regex QuotedUserRegex = new(
+    [GeneratedRegex(
         """(?<prefix>\buser(?:name)?(?:\s+id)?\b\s*(?:[:=]\s*)?["'])(?<value>[^"'\r\n]+)(?<suffix>["'])""",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex QuotedUserRegex { get; }
 
     internal static string Sanitize(
         string? diagnostics,
@@ -86,4 +85,7 @@ internal static class ContainerLogSanitizer
             yield return builder.Password;
         }
     }
+
+    [GeneratedRegex(@"(?<scheme>\b[a-z][a-z0-9+.-]*://)[^/\s@]+@", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex MatchUriUserInfo();
 }

@@ -7,6 +7,7 @@ public sealed class MessageBridgeOutboxMessageConfiguration : IEntityTypeConfigu
 {
     public void Configure(EntityTypeBuilder<MessageBridgeOutboxMessage> builder)
     {
+        ArgumentNullException.ThrowIfNull(builder);
         builder.ToTable("MessageBridgeOutboxMessages");
 
         builder.HasKey(x => x.Id);

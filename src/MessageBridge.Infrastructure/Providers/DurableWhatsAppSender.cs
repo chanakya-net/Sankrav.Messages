@@ -20,6 +20,7 @@ public sealed class DurableWhatsAppSender(
     public async Task<WhatsAppReceipt> SendAsync(WhatsAppMessage message, string tenantId,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(message);
         var options = settings.Value;
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var processing = await db.MessageProcessingRecords.AsNoTracking().SingleAsync(r =>
@@ -28,34 +29,11 @@ public sealed class DurableWhatsAppSender(
         var existing = await db.Set<WhatsAppDispatch>().AsNoTracking()
             .SingleOrDefaultAsync(d => d.ProcessingId == processing.Id, cancellationToken);
         if (existing != null)
+        {
             return await ReadOutcomeAsync(db, existing.Id, cancellationToken);
+        }
 
-        var now = DateTimeOffset.UtcNow;
-        var dispatch = new WhatsAppDispatch
-        {
-            Id = Guid.NewGuid(),
-            ProcessingId = processing.Id,
-            ApplicationId = processing.ApplicationId!,
-            TenantId = tenantId,
-            TransactionReference = message.MessageId,
-            DestinationDigest = options.Mode == WhatsAppMode.MetaTest
-                ? "v1:" + Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(options.DigestKey!),
-                    Encoding.UTF8.GetBytes(message.RecipientPhoneNumber)))
-                : "withheld",
-            TemplateRevision = message.TemplateName + ":1",
-            Locale = message.TemplateLanguage,
-            Policy = options.Mode.ToString(),
-            ExpiresAt = message.RequestedAtUtc.AddDays(1)
-        };
-        var attempt = new WhatsAppAttempt
-        {
-            DispatchId = dispatch.Id,
-            Number = 1,
-            CallbackReference = Guid.NewGuid(),
-            SenderId = options.PhoneNumberId,
-            StartedAt = now,
-            LeaseUntil = now.AddSeconds(options.TimeoutSeconds + 60)
-        };
+        var (dispatch, attempt) = CreateClaim(message, tenantId, processing, options);
         db.Add(dispatch);
         db.Add(attempt);
         ProtectedWhatsAppPayload? payload = null;
@@ -93,7 +71,9 @@ public sealed class DurableWhatsAppSender(
         attempt.ProviderSubcode = receipt.ProviderSubcode;
         attempt.TraceReference = receipt.TraceReference;
         if (payload != null)
+        {
             db.Remove(payload);
+        }
 
         // Finish recording the outcome even when the consumer was cancelled during HTTP.
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -109,6 +89,38 @@ public sealed class DurableWhatsAppSender(
             await HoldAsync(recovery, dispatch.Id, "WhatsApp.ReceiptWriteFailed", CancellationToken.None);
             return await ReadOutcomeAsync(recovery, dispatch.Id, CancellationToken.None);
         }
+    }
+
+    private static (WhatsAppDispatch, WhatsAppAttempt) CreateClaim(
+        WhatsAppMessage message, string tenantId, MessageProcessingRecord processing, WhatsAppOptions options)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var dispatch = new WhatsAppDispatch
+        {
+            Id = Guid.NewGuid(),
+            ProcessingId = processing.Id,
+            ApplicationId = processing.ApplicationId!,
+            TenantId = tenantId,
+            TransactionReference = message.MessageId,
+            DestinationDigest = options.Mode == WhatsAppMode.MetaTest
+                ? "v1:" + Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(options.DigestKey!),
+                    Encoding.UTF8.GetBytes(message.RecipientPhoneNumber)))
+                : "withheld",
+            TemplateRevision = message.TemplateName + ":1",
+            Locale = message.TemplateLanguage,
+            Policy = options.Mode.ToString(),
+            ExpiresAt = message.RequestedAtUtc.AddDays(1)
+        };
+        var attempt = new WhatsAppAttempt
+        {
+            DispatchId = dispatch.Id,
+            Number = 1,
+            CallbackReference = Guid.NewGuid(),
+            SenderId = options.PhoneNumberId,
+            StartedAt = now,
+            LeaseUntil = now.AddSeconds(options.TimeoutSeconds + 60)
+        };
+        return (dispatch, attempt);
     }
 
     private static async Task<WhatsAppReceipt> ReadOutcomeAsync(MessageBridgeDbContext db, Guid id, CancellationToken token)

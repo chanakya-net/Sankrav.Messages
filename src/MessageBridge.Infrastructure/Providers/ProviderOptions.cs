@@ -20,6 +20,7 @@ public sealed class ProviderOptions
         WhatsAppMessage message,
         string tenantId)
     {
+        ArgumentNullException.ThrowIfNull(message);
         var metadata = BuildMetadata(
             Provider: WhatsAppProviderName,
             MessageId: message.MessageId,
@@ -33,13 +34,16 @@ public sealed class ProviderOptions
 
     public IReadOnlyDictionary<string, string?> BuildEmailMetadata(
         EmailConfirmation email,
-        string tenantId) =>
-        BuildMetadata(
+        string tenantId)
+    {
+        ArgumentNullException.ThrowIfNull(email);
+        return BuildMetadata(
             Provider: EmailProviderName,
             MessageId: email.MessageId,
             TenantId: tenantId,
             TemplateName: "confirm-email",
             RecipientMasked: RecipientMasker.MaskEmailAddress(email.RecipientEmailAddress));
+    }
 
     private static Dictionary<string, string?> BuildMetadata(
         string Provider,
@@ -65,13 +69,18 @@ public sealed class ProviderOptionsValidator : IValidateOptions<ProviderOptions>
 {
     public ValidateOptionsResult Validate(string? name, ProviderOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
         var failures = new List<string>();
 
         if (string.IsNullOrWhiteSpace(options.WhatsAppProviderName))
+        {
             failures.Add($"{nameof(ProviderOptions.WhatsAppProviderName)} is required.");
+        }
 
         if (string.IsNullOrWhiteSpace(options.EmailProviderName))
+        {
             failures.Add($"{nameof(ProviderOptions.EmailProviderName)} is required.");
+        }
 
         return failures.Count is 0
             ? ValidateOptionsResult.Success

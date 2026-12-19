@@ -95,7 +95,12 @@ public sealed class InMemoryProviderRateLimiterTests
     [Fact]
     public async Task CheckRateLimitAsync_window_resets_after_configured_duration()
     {
-        var options = Options.Create(new ProviderRateLimitOptions { WhatsAppPermitsPerWindow = 1, EmailPermitsPerWindow = 1, WindowSizeSeconds = 1 });
+        var options = Options.Create(new ProviderRateLimitOptions
+        {
+            WhatsAppPermitsPerWindow = 1,
+            EmailPermitsPerWindow = 1,
+            WindowSizeSeconds = 1
+        });
         var limiter = new InMemoryProviderRateLimiter(options);
 
         var r1 = await limiter.CheckRateLimitAsync("tenant-1", "whatsapp");

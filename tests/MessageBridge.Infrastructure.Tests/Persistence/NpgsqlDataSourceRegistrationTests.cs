@@ -17,6 +17,14 @@ namespace MessageBridge.Infrastructure.Tests.Persistence;
 public sealed class NpgsqlDataSourceRegistrationTests
 {
     [Fact]
+    public void Invalid_configuration_fails_before_opening_a_connection()
+    {
+        var error = Should.Throw<Microsoft.Extensions.Options.OptionsValidationException>(
+            () => NpgsqlDataSourceFactory.Create(new DatabaseOptions()).Dispose());
+        error.Failures.ShouldContain("Host is required.");
+    }
+
+    [Fact]
     public async Task Entra_factory_uses_selected_identity_scope_and_refresh_policy()
     {
         var options = ValidEntraOptions();

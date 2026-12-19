@@ -20,14 +20,21 @@ public sealed class InMemoryProviderRateLimiter : IProviderRateLimiter
     public Task<ErrorOr<Success>> CheckRateLimitAsync(string tenantId, string providerType)
     {
         if (string.IsNullOrWhiteSpace(tenantId))
+        {
             return Task.FromResult<ErrorOr<Success>>(Error.Validation("TenantId.Required", "Tenant ID is required."));
+        }
 
         if (string.IsNullOrWhiteSpace(providerType))
+        {
             return Task.FromResult<ErrorOr<Success>>(Error.Validation("ProviderType.Required", "Provider type is required."));
+        }
 
         var normalizedProviderType = providerType.ToLowerInvariant();
         if (!IsValidChannel(normalizedProviderType))
-            return Task.FromResult<ErrorOr<Success>>(Error.Validation("ProviderType.Unsupported", $"Unsupported provider type: {providerType}"));
+        {
+            return Task.FromResult<ErrorOr<Success>>(Error.Validation(
+                "ProviderType.Unsupported", $"Unsupported provider type: {providerType}"));
+        }
 
         var key = BuildKey(tenantId, normalizedProviderType);
         var opts = _options.Value;

@@ -28,12 +28,18 @@ public sealed class WhatsAppCommandJsonConverter : JsonConverter<SendWhatsAppMes
             RequestedAtUtc = data.RequestedAtUtc
         };
         if (data.TemplateParameters is not null)
+        {
             command.TemplateParameters.Add(data.TemplateParameters);
+        }
+
         return command;
     }
 
-    public override void Write(Utf8JsonWriter writer, SendWhatsAppMessageCommand value, JsonSerializerOptions options) =>
+    public override void Write(Utf8JsonWriter writer, SendWhatsAppMessageCommand value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(value);
         JsonSerializer.Serialize(writer, new WireMessage(value.MessageId, value.TenantId, value.RecipientPhoneNumber,
             value.TemplateName, value.TemplateLanguage, new(value.TemplateParameters), value.CorrelationId,
             value.RequestedAtUtc), options);
+    }
 }

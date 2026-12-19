@@ -24,6 +24,7 @@ public sealed class MessageBridgeOutboxDispatcherHostedService<TContext> : Backg
         IOptions<MessageBridgeOutboxOptions> options,
         IDataProtectionProvider? protection = null)
     {
+        ArgumentNullException.ThrowIfNull(options);
         _contextFactory = contextFactory;
         _transport = transport;
         _options = options.Value;
@@ -69,7 +70,9 @@ public sealed class MessageBridgeOutboxDispatcherHostedService<TContext> : Backg
         await using var db = await _contextFactory.CreateDbContextAsync(token);
         var row = await Eligible(db, DateTime.UtcNow).SingleOrDefaultAsync(m => m.Id == id, token);
         if (row is null)
+        {
             return;
+        }
 
         // A concurrency token fences both competing claims and late lease owners.
         row.LeaseId = Guid.NewGuid();
@@ -84,7 +87,9 @@ public sealed class MessageBridgeOutboxDispatcherHostedService<TContext> : Backg
                 row.PublishedAtUtc = DateTime.UtcNow;
                 row.NextAttemptUtc = null;
                 if (row.ProtectionVersion != null)
+                {
                     row.Payload = [];
+                }
             }
             else
             {
@@ -105,6 +110,8 @@ public sealed class MessageBridgeOutboxDispatcherHostedService<TContext> : Backg
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "A transport implementation may throw any exception. Retain the outbox row on every publish failure.")]
     private async Task<bool> PublishWithRetriesAsync(MessageBridgeOutboxMessage message, CancellationToken cancellationToken)
     {
         var retryDelay = _retryDelay;
@@ -165,7 +172,7 @@ public sealed class MessageBridgeOutboxDispatcherHostedService<TContext> : Backg
             return JsonSerializer.Deserialize<Dictionary<string, string>>(headers)
                 ?? [];
         }
-        catch
+        catch (JsonException)
         {
             return [];
         }

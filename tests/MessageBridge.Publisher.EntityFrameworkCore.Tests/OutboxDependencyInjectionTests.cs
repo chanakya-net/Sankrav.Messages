@@ -31,7 +31,8 @@ public sealed class OutboxDependencyInjectionTests
         services.AddMessageBridgeOutboxDispatcher<TestDbContext>(_ => { });
 
         AssertRegistrations(services, 1);
-        services.ShouldContain(descriptor => descriptor.ImplementationType == typeof(MessageBridgeOutboxDispatcherHostedService<TestDbContext>));
+        services.ShouldContain(descriptor =>
+            descriptor.ImplementationType == typeof(MessageBridgeOutboxDispatcherHostedService<TestDbContext>));
     }
 
     [Fact]
@@ -42,7 +43,8 @@ public sealed class OutboxDependencyInjectionTests
         services.AddMessageBridgeOutboxCleanup<TestDbContext>(_ => { });
 
         AssertRegistrations(services, 1);
-        services.ShouldContain(descriptor => descriptor.ImplementationType == typeof(MessageBridgeOutboxCleanupHostedService<TestDbContext>));
+        services.ShouldContain(descriptor =>
+            descriptor.ImplementationType == typeof(MessageBridgeOutboxCleanupHostedService<TestDbContext>));
     }
 
     [Fact]
@@ -68,12 +70,7 @@ public sealed class OutboxDependencyInjectionTests
     [Fact]
     public async Task Typed_writer_requires_stable_identity_and_tracks_protected_payload_on_scoped_context()
     {
-        var services = new ServiceCollection();
-        services.AddDbContextFactory<TestDbContext>(options => options.UseInMemoryDatabase("typed-outbox"));
-        services.AddMassTransit(bus => bus.UsingInMemory());
-        services.AddMessageBridgePublisher(o => o.DefaultTenantId = "test");
-        services.AddMessageBridgeOutboxPublisher<TestDbContext>(_ => { });
-        await using var provider = services.BuildServiceProvider(validateScopes: true);
+        await using var provider = CreateProvider();
         await using var scope = provider.CreateAsyncScope();
         var writer = scope.ServiceProvider.GetRequiredService<IMessageBridgeOutboxWriter>();
         var context = scope.ServiceProvider.GetRequiredService<TestDbContext>();
@@ -97,6 +94,16 @@ public sealed class OutboxDependencyInjectionTests
         (await context.Set<MessageBridgeOutboxMessage>().CountAsync()).ShouldBe(0);
         await Should.ThrowAsync<InvalidOperationException>(() =>
             new MessageBridgeOutboxWriter(context).EnqueueWhatsAppAsync(request));
+    }
+
+    private static ServiceProvider CreateProvider()
+    {
+        var services = new ServiceCollection();
+        services.AddDbContextFactory<TestDbContext>(options => options.UseInMemoryDatabase("typed-outbox"));
+        services.AddMassTransit(bus => bus.UsingInMemory());
+        services.AddMessageBridgePublisher(o => o.DefaultTenantId = "test");
+        services.AddMessageBridgeOutboxPublisher<TestDbContext>(_ => { });
+        return services.BuildServiceProvider(validateScopes: true);
     }
 
     private sealed class TestDbContext(DbContextOptions<TestDbContext> options) : DbContext(options)

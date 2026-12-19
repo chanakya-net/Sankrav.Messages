@@ -18,7 +18,7 @@ public sealed class MessageBridgeOutboxDispatcherBehaviorTests
         var (factory, options) = CreateFactory(nameof(Dispatcher_ProcessesNoMoreThanBatchSizePerPass), batchSize: 2);
         await SeedAsync(factory, CreateMessage("1"), CreateMessage("2"), CreateMessage("3"));
         var transport = new FakeTransport();
-        var service = BuildDispatcher(factory, transport, options);
+        using var service = BuildDispatcher(factory, transport, options);
 
         await service.StartAsync(default);
         await WaitUntilAsync(() => Task.FromResult(transport.TotalAttempts == 2), "Dispatcher did not process one batch.");
@@ -36,7 +36,7 @@ public sealed class MessageBridgeOutboxDispatcherBehaviorTests
         await SeedAsync(factory, CreateMessage("1"), CreateMessage("2"), CreateMessage("3"));
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var transport = new FakeTransport((_, _) => gate.Task);
-        var service = BuildDispatcher(factory, transport, options);
+        using var service = BuildDispatcher(factory, transport, options);
 
         await service.StartAsync(default);
         await WaitUntilAsync(() => Task.FromResult(transport.CurrentlyPublishing == 2), "Dispatcher did not reach concurrency limit.");
@@ -57,7 +57,7 @@ public sealed class MessageBridgeOutboxDispatcherBehaviorTests
             retryDelayMilliseconds: 1);
         await SeedAsync(factory, CreateMessage("1"));
         var transport = new FakeTransport((_, _) => Task.FromException(new InvalidOperationException("transient")));
-        var service = BuildDispatcher(factory, transport, options);
+        using var service = BuildDispatcher(factory, transport, options);
 
         await service.StartAsync(default);
         await WaitUntilAsync(() => Task.FromResult(transport.TotalAttempts >= 3), "Dispatcher did not exhaust retries.");
@@ -76,7 +76,7 @@ public sealed class MessageBridgeOutboxDispatcherBehaviorTests
             CreateMessage("1", headers: "not-json"),
             CreateMessage("2", headers: " "));
         var transport = new FakeTransport();
-        var service = BuildDispatcher(factory, transport, options);
+        using var service = BuildDispatcher(factory, transport, options);
 
         await service.StartAsync(default);
         await WaitUntilAsync(() => Task.FromResult(transport.TotalAttempts == 2), "Dispatcher did not publish messages.");
@@ -95,7 +95,7 @@ public sealed class MessageBridgeOutboxDispatcherBehaviorTests
             retryDelayMilliseconds: 10_000);
         await SeedAsync(factory, CreateMessage("1"));
         var transport = new FakeTransport((_, _) => Task.FromException(new InvalidOperationException("transient")));
-        var service = BuildDispatcher(factory, transport, options);
+        using var service = BuildDispatcher(factory, transport, options);
 
         await service.StartAsync(default);
         await WaitUntilAsync(() => Task.FromResult(transport.TotalAttempts == 1), "Dispatcher did not start first retry.");
@@ -123,7 +123,7 @@ public sealed class MessageBridgeOutboxDispatcherBehaviorTests
             CreateMessage("remaining", publishedAtUtc: DateTime.UtcNow.AddHours(-2)),
             CreateMessage("recent", publishedAtUtc: DateTime.UtcNow.AddMinutes(-30)),
             CreateMessage("pending", publishedAtUtc: null));
-        var service = new MessageBridgeOutboxCleanupHostedService<TestDbContext>(factory, Options.Create(options));
+        using var service = new MessageBridgeOutboxCleanupHostedService<TestDbContext>(factory, Options.Create(options));
 
         await service.StartAsync(default);
         await WaitUntilAsync(async () => !await ExistsAsync(factory, "oldest"), "Cleanup did not remove stale records.");
@@ -145,7 +145,7 @@ public sealed class MessageBridgeOutboxDispatcherBehaviorTests
         };
         var factory = new TestDbContextFactory(CreateOptions(nameof(Cleanup_Disabled_PreservesStaleMessagesWithoutFixedDelay)));
         await SeedAsync(factory, CreateMessage("stale", publishedAtUtc: DateTime.UtcNow.AddDays(-2)));
-        var service = new MessageBridgeOutboxCleanupHostedService<TestDbContext>(factory, Options.Create(options));
+        using var service = new MessageBridgeOutboxCleanupHostedService<TestDbContext>(factory, Options.Create(options));
 
         await service.StartAsync(default);
         await service.StopAsync(default);
@@ -195,27 +195,27 @@ public sealed class MessageBridgeOutboxDispatcherBehaviorTests
 
     private static async Task SeedAsync(TestDbContextFactory factory, params MessageBridgeOutboxMessage[] messages)
     {
-        await using var context = await factory.CreateDbContextAsync();
+        await using var context = factory.CreateDbContext();
         context.OutboxMessages.AddRange(messages);
         await context.SaveChangesAsync();
     }
 
     private static async Task AssertPublishedCountAsync(TestDbContextFactory factory, int expected)
     {
-        await using var context = await factory.CreateDbContextAsync();
+        await using var context = factory.CreateDbContext();
         (await context.OutboxMessages.CountAsync(message => message.PublishedAtUtc != null)).ShouldBe(expected);
     }
 
     private static Task WaitUntilPublishedCountAsync(TestDbContextFactory factory, int expected) =>
         WaitUntilAsync(async () =>
         {
-            await using var context = await factory.CreateDbContextAsync();
+            await using var context = factory.CreateDbContext();
             return await context.OutboxMessages.CountAsync(message => message.PublishedAtUtc != null) == expected;
         }, "Records were not marked published.");
 
     private static async Task<bool> ExistsAsync(TestDbContextFactory factory, string id)
     {
-        await using var context = await factory.CreateDbContextAsync();
+        await using var context = factory.CreateDbContext();
         return await context.OutboxMessages.AnyAsync(message => message.Id == id);
     }
 
@@ -281,8 +281,6 @@ public sealed class MessageBridgeOutboxDispatcherBehaviorTests
     {
         public TestDbContext CreateDbContext() => new(options);
 
-        public ValueTask<TestDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            new(CreateDbContext());
     }
 
     private sealed class TestDbContext(DbContextOptions<TestDbContext> options) : DbContext(options)

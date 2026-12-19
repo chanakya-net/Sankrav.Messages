@@ -1,44 +1,52 @@
-﻿using System.Text;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace MessageBridge.Domain.Privacy;
 
-public static class ErrorSanitizer
+public static partial class ErrorSanitizer
 {
     private const string AuthorizationMarker = "[REDACTED_AUTHORIZATION]";
 
-    private static readonly Regex EmailRegex = new(
-        @"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex EmailRegex = MatchEmailRegex();
 
-    private static readonly Regex PhoneRegex = new(
+    [GeneratedRegex(
         @"(?:\+?\d[\d\s().-]{7,}\d)",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled)]
+    private static partial Regex PhoneRegex { get; }
 
-    private static readonly Regex SecretRegex = new(
-        """(?i)(?<prefix>[\s"'`{=;:,]|^)(?<key>password|passwd|pwd|token|secret|api[_-]?key|access[_-]?token|connection[_-]?string|authorization|username|user\s*id|uid)(?:["'`])?(?<sep>\s*[:=]\s*)(?<value>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|[^\s;"'`{,}]+)""",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    [GeneratedRegex(
+        """(?i)(?<prefix>[\s"'`{=;:,]|^)(?<key>password|passwd|pwd|token|secret|api[_-]?key|"""
+        + """access[_-]?token|connection[_-]?string|authorization|username|user\s*id|uid)(?:["'`])?(?<sep>\s*[:=]\s*)"""
+        + """(?<value>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|[^\s;"'`{,}]+)""",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex SecretRegex { get; }
 
-    private static readonly Regex AuthorizationHeaderRegex = new(
+    [GeneratedRegex(
         """(?i)\b(?<key>proxy-authorization|authorization)(?:["'`])?\s*[:=]\s*(?![\s"'`])(?<value>[^\r\n;,}"'`]*[^\s\r\n;,}"'`])""",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex AuthorizationHeaderRegex { get; }
 
-    private static readonly Regex AuthorizationSchemeRegex = new(
+    [GeneratedRegex(
         """(?i)\b(?:bearer|basic|digest)\s+[^\s;,}"'`]+""",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex AuthorizationSchemeRegex { get; }
 
-    private static readonly Regex PlainTokenRegex = new(
+    [GeneratedRegex(
         @"(?i)\b[a-z0-9_-]{24,}\b",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled)]
+    private static partial Regex PlainTokenRegex { get; }
 
-    private static readonly Regex PayloadPrefixRegex = new(
+    [GeneratedRegex(
         """(?i)\bpayload(?:["'`])?\s*[:=]\s*""",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled)]
+    private static partial Regex PayloadPrefixRegex { get; }
 
     public static string Sanitize(string? message)
     {
         if (string.IsNullOrWhiteSpace(message))
+        {
             return string.Empty;
+        }
 
         var sanitized = AuthorizationHeaderRegex.Replace(message, AuthorizationMarker);
 
@@ -83,7 +91,9 @@ public static class ErrorSanitizer
     private static int FindPayloadEnd(string message, int start)
     {
         if (start >= message.Length)
+        {
             return start;
+        }
 
         return message[start] switch
         {
@@ -106,9 +116,14 @@ public static class ErrorSanitizer
             {
                 escaped = current == '\\' && !escaped;
                 if (current == '\"' && !escaped)
+                {
                     quoted = false;
+                }
                 else if (current != '\\')
+                {
                     escaped = false;
+                }
+
                 continue;
             }
 
@@ -119,12 +134,18 @@ public static class ErrorSanitizer
             }
 
             if (current is '{' or '[')
+            {
                 depth++;
+            }
             else if (current is '}' or ']')
+            {
                 depth--;
+            }
 
             if (depth == 0)
+            {
                 return index + 1;
+            }
         }
 
         return message.Length;
@@ -137,7 +158,9 @@ public static class ErrorSanitizer
         for (var index = start + 1; index < message.Length; index++)
         {
             if (message[index] == quote && message[index - 1] != '\\')
+            {
                 return index + 1;
+            }
         }
 
         return message.Length;
@@ -148,4 +171,7 @@ public static class ErrorSanitizer
         var delimiter = message.IndexOfAny([';', '\r', '\n'], start);
         return delimiter < 0 ? message.Length : delimiter;
     }
+
+    [GeneratedRegex(@"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    private static partial Regex MatchEmailRegex();
 }

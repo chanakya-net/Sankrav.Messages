@@ -290,7 +290,7 @@ public sealed class WorkerHostTests
     private sealed class MessageBridgeWorkerFactory(
         IReadOnlyDictionary<string, string?> values,
         Action<IServiceCollection>? configureServices)
-        : WebApplicationFactory<Program>
+        : WebApplicationFactory<MessageBridge.Worker.Observability.ObservabilityOptions>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {

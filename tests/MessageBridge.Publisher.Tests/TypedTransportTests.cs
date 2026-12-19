@@ -1,7 +1,10 @@
 using FluentAssertions;
 using Google.Protobuf;
+using MassTransit;
 using MessageBridge.Contracts.V1;
 using MessageBridge.Publisher.Internal;
+using Microsoft.Extensions.Options;
+using NSubstitute;
 
 namespace MessageBridge.Publisher.Tests;
 
@@ -14,9 +17,43 @@ public sealed class TypedTransportTests
             new Dictionary<string, string> { ["MessageBridge-Command"] = nameof(SendWhatsAppMessageCommand) },
             new SendWhatsAppMessageCommand
             {
-                MessageId = "request", CorrelationId = "correlation", TenantId = "tenant",
+                MessageId = "request",
+                CorrelationId = "correlation",
+                TenantId = "tenant",
                 TemplateParameters = { ["body"] = "example" }
             }.ToByteArray());
+
+    [Theory]
+    [InlineData("", "send-whats-app-message")]
+    [InlineData("test", "test-send-whats-app-message")]
+    public async Task Publishes_mandatory_messages_with_only_approved_headers(string prefix, string exchange)
+    {
+        _options.EnvironmentPrefix = prefix;
+        var bus = Substitute.For<IBus>();
+        var endpoint = Substitute.For<ISendEndpoint>();
+        bus.GetSendEndpoint(new Uri($"exchange:{exchange}")).Returns(endpoint);
+        var context = Substitute.For<SendContext<SendWhatsAppMessageCommand>>();
+        var rabbit = Substitute.For<RabbitMqSendContext>();
+        context.TryGetPayload(out Arg.Any<RabbitMqSendContext>()!).Returns(info =>
+        {
+            info[0] = rabbit;
+            return true;
+        });
+        endpoint.Send(Arg.Any<SendWhatsAppMessageCommand>(), Arg.Any<IPipe<SendContext<SendWhatsAppMessageCommand>>>(),
+            Arg.Any<CancellationToken>()).Returns(info => info.Arg<IPipe<SendContext<SendWhatsAppMessageCommand>>>().Send(context));
+
+        var transport = new MassTransitMessageBridgeTransport(bus, Options.Create(_options));
+        var envelope = CreateEnvelope();
+        envelope.Headers["x-tenant-id"] = "tenant";
+        envelope.Headers["unapproved"] = "private";
+        await transport.PublishAsync(envelope, CancellationToken.None);
+
+        rabbit.Mandatory.Should().BeTrue();
+        rabbit.RoutingKey.Should().Be(envelope.RoutingKey);
+        context.Headers.Received().Set("x-tenant-id", "tenant");
+        context.Headers.Received().Set("message-id", envelope.MessageId);
+        context.Headers.DidNotReceive().Set("unapproved", Arg.Any<string>());
+    }
 
     [Theory]
     [InlineData("x-environment", "other")]
@@ -41,7 +78,10 @@ public sealed class TypedTransportTests
             envelope with { MessageId = "wrong" }, envelope with { CorrelationId = "wrong" },
             envelope with { Headers = new Dictionary<string, string>() }
         })
+        {
             Assert.Throws<InvalidDataException>(() => MassTransitMessageBridgeTransport.Decode(row, _options));
+        }
+
         _options.AllowedTenantIds = ["another"];
         Assert.Throws<InvalidDataException>(() => MassTransitMessageBridgeTransport.Decode(envelope, _options));
     }
@@ -60,7 +100,9 @@ public sealed class TypedTransportTests
 
         var email = new SendEmailConfirmationCommand
         {
-            MessageId = "request", CorrelationId = "correlation", TenantId = "tenant",
+            MessageId = "request",
+            CorrelationId = "correlation",
+            TenantId = "tenant",
             RequestedAtUtc = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(DateTime.UtcNow)
         };
         envelope.Headers.Clear();

@@ -15,12 +15,14 @@ public static class NpgsqlDataSourceFactory
 
     public static NpgsqlDataSource Create(DatabaseOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
         var credential = new DefaultAzureCredential(CreateDefaultAzureCredentialOptions(options));
         return Create(options, credential);
     }
 
     internal static NpgsqlDataSource Create(DatabaseOptions options, TokenCredential credential)
     {
+        ArgumentNullException.ThrowIfNull(options);
         Validate(options);
         var builder = new NpgsqlDataSourceBuilder(
             CreateConnectionStringBuilder(options).ConnectionString);
@@ -42,7 +44,9 @@ public static class NpgsqlDataSourceFactory
     }
 
     public static NpgsqlConnectionStringBuilder CreateConnectionStringBuilder(DatabaseOptions options)
-        => new()
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return new()
         {
             Host = options.Host,
             Port = options.Port,
@@ -52,13 +56,16 @@ public static class NpgsqlDataSourceFactory
             SslMode = options.UseEntraAuth ? SslMode.Require : SslMode.Prefer,
             MaxPoolSize = options.MaxPoolSize
         };
+    }
 
     internal static DefaultAzureCredentialOptions CreateDefaultAzureCredentialOptions(
         DatabaseOptions options)
     {
         var credentialOptions = new DefaultAzureCredentialOptions();
         if (!string.IsNullOrWhiteSpace(options.ManagedIdentityClientId))
+        {
             credentialOptions.ManagedIdentityClientId = options.ManagedIdentityClientId;
+        }
 
         return credentialOptions;
     }

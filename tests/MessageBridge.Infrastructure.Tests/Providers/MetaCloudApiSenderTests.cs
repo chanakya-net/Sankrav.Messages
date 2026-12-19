@@ -72,7 +72,7 @@ public sealed class MetaCloudApiSenderTests : IDisposable
     [Fact]
     public async Task Test_order_requires_exact_synthetic_parameters()
     {
-        var handler = new FakeHttp(200, """{"messages":[{"id":"opaque"}]}""");
+        using var handler = new FakeHttp(200, """{"messages":[{"id":"opaque"}]}""");
         using var client = new HttpClient(handler);
         var sender = new MetaCloudApiSender(client, Options.Create(_settings));
         var order = _message with { TemplateName = "jaspers_market_order_confirmation_v1" };
@@ -85,8 +85,11 @@ public sealed class MetaCloudApiSenderTests : IDisposable
             new Dictionary<string, string>(fields) { ["3"] = "other" },
             new Dictionary<string, string>(fields) { ["4"] = "extra" }
         })
+        {
             (await sender.SendAsync(order with { TemplateParameters = invalid }, "test"))
                 .Outcome.ShouldBe(WhatsAppOutcome.Blocked);
+        }
+
         handler.Count.ShouldBe(0);
         (await sender.SendAsync(order with { TemplateParameters = fields }, "test"))
             .Outcome.ShouldBe(WhatsAppOutcome.Accepted);
@@ -96,7 +99,7 @@ public sealed class MetaCloudApiSenderTests : IDisposable
     [Fact]
     public async Task Disallowed_requests_never_touch_network()
     {
-        var handler = new FakeHttp(200, "{}");
+        using var handler = new FakeHttp(200, "{}");
         using var client = new HttpClient(handler);
         var sender = new MetaCloudApiSender(client, Options.Create(_settings));
         foreach (var message in new[]
@@ -109,7 +112,10 @@ public sealed class MetaCloudApiSenderTests : IDisposable
             _message with { RequestedAtUtc = DateTimeOffset.UtcNow.AddDays(-2) },
             _message with { RequestedAtUtc = DateTimeOffset.UtcNow.AddDays(1) }
         })
+        {
             (await sender.SendAsync(message, "test")).Outcome.ShouldBe(WhatsAppOutcome.Blocked);
+        }
+
         _settings.GraphVersion = "bad";
         (await sender.SendAsync(_message, "test")).Outcome.ShouldBe(WhatsAppOutcome.Blocked);
         _settings.AllowedTestSenderId = "other";
@@ -137,7 +143,7 @@ public sealed class MetaCloudApiSenderTests : IDisposable
     [InlineData(-1, "network", WhatsAppOutcome.Held)]
     public async Task One_post_returns_sanitized_outcome(int status, string body, WhatsAppOutcome outcome)
     {
-        var http = new FakeHttp(status, body);
+        using var http = new FakeHttp(status, body);
         using var client = new HttpClient(http);
         var sender = new MetaCloudApiSender(client, Options.Create(_settings));
         var receipt = await sender.SendAsync(_message, "test");
@@ -152,8 +158,16 @@ public sealed class MetaCloudApiSenderTests : IDisposable
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Count++;
-            if (status == 0) throw new TaskCanceledException();
-            if (status < 0) throw new HttpRequestException();
+            if (status == 0)
+            {
+                throw new TaskCanceledException();
+            }
+
+            if (status < 0)
+            {
+                throw new HttpRequestException();
+            }
+
             return Task.FromResult(new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(body) });
         }
     }

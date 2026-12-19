@@ -20,9 +20,13 @@ internal static class MessageBridgePayloadSerializer
             RequestedAtUtc = Timestamp.FromDateTime(DateTime.UtcNow),
         };
         if (request.TemplateId == OrderConfirmationTestTemplate.Name && request.TestOrderDeliveryDate is { } date)
+        {
             payload.TemplateParameters.Add(OrderConfirmationTestTemplate.Parameters(date));
+        }
         else if (!string.IsNullOrEmpty(request.Body))
+        {
             payload.TemplateParameters.Add("body", request.Body);
+        }
 
         return payload.ToByteArray();
     }

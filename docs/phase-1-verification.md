@@ -40,6 +40,12 @@ The new test uses `jaspers_market_order_confirmation_v1` with English (US) and t
 
 One separately authorized POST through Postman Cloud Agent used the dashboard's Order Confirmation body and the same sender and test recipient, omitting the worker callback field. Meta returned HTTP 200 with a distinct ID and `held_for_quality_assessment`. The final Postman webhook and device delivery were unverified at handoff. The temporary request variable was cleared. This was outside the worker and its attempt table.
 
-**Phase 1 promotion remains blocked.** Each attempt was separately authorized. No automatic resends were scheduled. Webhook observations here are manual. The Phase 1 database stores selected receipt fields from the initial API responses.
+**Status at the end of the initial run.** Each attempt was separately authorized. No automatic resends were scheduled. Webhook observations here are manual. The Phase 1 database stores selected receipt fields from the initial API responses.
+
+## Follow-up on 19 December 2026
+
+The recipient confirmed receipt of both Hello World and Order Confirmation sent through MessageBridge
+in the test environment. These checks preceded the quality refactor. They establish test delivery only.
+The current CI pipeline runs offline provider fixtures and has no promotion or deployment step.
 
 See the [deployment and recovery runbook](phase-1.md).

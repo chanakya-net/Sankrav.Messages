@@ -7,6 +7,7 @@ public sealed class MessageProcessingRecordConfiguration : IEntityTypeConfigurat
 {
     public void Configure(EntityTypeBuilder<MessageProcessingRecord> builder)
     {
+        ArgumentNullException.ThrowIfNull(builder);
         builder.ToTable("message_processing_history");
 
         builder.HasKey(record => record.Id);

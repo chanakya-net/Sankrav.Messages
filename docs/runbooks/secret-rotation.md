@@ -1,3 +1,5 @@
+> **Historical reference.** The current pipeline only builds and validates. Release, infrastructure and deployment workflows mentioned here have been removed.
+
 # Secret Rotation Runbook
 
 Rotate only approved Key Vault secrets. Enter replacement values through Azure

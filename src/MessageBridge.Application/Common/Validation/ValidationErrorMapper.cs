@@ -7,6 +7,7 @@ public static class ValidationErrorMapper
 {
     public static ErrorOr<T> ToErrorOr<T>(this ValidationResult validationResult, T value)
     {
+        ArgumentNullException.ThrowIfNull(validationResult);
         if (validationResult.IsValid)
         {
             return value;

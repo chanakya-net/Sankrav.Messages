@@ -14,8 +14,12 @@ public sealed class WhatsAppJsonTests
         legacy.MessageId.ShouldBeEmpty();
         var command = new SendWhatsAppMessageCommand
         {
-            MessageId = "id", TenantId = "tenant", TemplateName = "invoice", TemplateLanguage = "en-US",
-            RecipientPhoneNumber = "+15555555555", CorrelationId = "correlation",
+            MessageId = "id",
+            TenantId = "tenant",
+            TemplateName = "invoice",
+            TemplateLanguage = "en-US",
+            RecipientPhoneNumber = "+15555555555",
+            CorrelationId = "correlation",
             TemplateParameters = { ["body"] = "order", ["amount"] = "42" },
             RequestedAtUtc = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(DateTime.UtcNow)
         };

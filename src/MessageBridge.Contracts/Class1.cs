@@ -1,4 +1,4 @@
-﻿namespace MessageBridge.Contracts;
+namespace MessageBridge.Contracts;
 
 public class Class1
 {

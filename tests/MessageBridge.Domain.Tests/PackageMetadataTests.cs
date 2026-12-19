@@ -93,7 +93,10 @@ public class PackageMetadataTests
         while (!string.IsNullOrEmpty(current) && current != "/")
         {
             if (File.Exists(Path.Combine(current, "MessageBridge.sln")))
+            {
                 return current;
+            }
+
             current = Directory.GetParent(current)?.FullName;
         }
 

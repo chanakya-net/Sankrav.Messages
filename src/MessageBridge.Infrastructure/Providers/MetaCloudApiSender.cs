@@ -8,38 +8,27 @@ using Microsoft.Extensions.Options;
 
 namespace MessageBridge.Infrastructure.Providers;
 
-public sealed class MetaCloudApiSender(HttpClient client, IOptions<WhatsAppOptions> settings) : IWhatsAppMessageSender
+public sealed partial class MetaCloudApiSender(HttpClient client, IOptions<WhatsAppOptions> settings) : IWhatsAppMessageSender
 {
+    private static readonly string[] OrderKeys = ["1", "2", "3"];
+
     public async Task<WhatsAppReceipt> SendAsync(WhatsAppMessage message, string tenantId,
         CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(message);
         var options = settings.Value;
         if (options.Mode == WhatsAppMode.Simulated)
+        {
             return new(WhatsAppOutcome.Simulated);
-        if (options.Mode != WhatsAppMode.MetaTest ||
-            options.PhoneNumberId != options.AllowedTestSenderId ||
-            message.RecipientPhoneNumber != options.AllowedTestRecipient ||
-            message.RequestedAtUtc <= DateTimeOffset.UtcNow.AddDays(-1) ||
-            message.RequestedAtUtc > DateTimeOffset.UtcNow.AddMinutes(5) ||
-            message.TemplateLanguage != "en-US" || message.CallbackReference == Guid.Empty ||
-            new WhatsAppOptionsValidator().Validate(null, options).Failed)
-            return new(WhatsAppOutcome.Blocked, "WhatsApp.Policy");
+        }
 
-        var fields = message.TemplateParameters;
-        var language = new { code = options.HelloWorldLocale };
-        object template;
-        if (message.TemplateName == "hello_world" && fields is null or { Count: 0 })
+        if (IsBlocked(message, options))
         {
-            template = new { name = message.TemplateName, language };
+            return new(WhatsAppOutcome.Blocked, "WhatsApp.Policy");
         }
-        else if (message.TemplateName == OrderConfirmationTestTemplate.Name &&
-                 fields != null && OrderConfirmationTestTemplate.Matches(fields))
-        {
-            // Protobuf map enumeration order is unspecified. Meta binds these values by position.
-            var parameters = new[] { "1", "2", "3" }.Select(key => new { type = "text", text = fields[key] }).ToArray();
-            template = new { name = message.TemplateName, language, components = new[] { new { type = "body", parameters } } };
-        }
-        else
+
+        var template = CreateTemplate(message, options);
+        if (template is null)
         {
             return new(WhatsAppOutcome.Blocked, "WhatsApp.Policy");
         }
@@ -66,8 +55,11 @@ public sealed class MetaCloudApiSender(HttpClient client, IOptions<WhatsAppOptio
             {
                 if (root.TryGetProperty("messages", out var messages) && messages.GetArrayLength() > 0 &&
                     messages[0].TryGetProperty("id", out var id) && !string.IsNullOrWhiteSpace(id.GetString()))
+                {
                     return new(WhatsAppOutcome.Accepted, ProviderId: id.GetString(),
                         AcceptedAt: DateTimeOffset.UtcNow, ProviderStatus: SafeValue(messages[0], "message_status"));
+                }
+
                 return new(WhatsAppOutcome.Held, "WhatsApp.MissingId");
             }
 
@@ -97,10 +89,45 @@ public sealed class MetaCloudApiSender(HttpClient client, IOptions<WhatsAppOptio
         }
     }
 
+    private static bool IsBlocked(WhatsAppMessage message, WhatsAppOptions options)
+    {
+        var now = DateTimeOffset.UtcNow;
+        return options.Mode != WhatsAppMode.MetaTest ||
+            options.PhoneNumberId != options.AllowedTestSenderId ||
+            message.RecipientPhoneNumber != options.AllowedTestRecipient ||
+            message.RequestedAtUtc <= now.AddDays(-1) ||
+            message.RequestedAtUtc > now.AddMinutes(5) ||
+            message.TemplateLanguage != "en-US" || message.CallbackReference == Guid.Empty ||
+            new WhatsAppOptionsValidator().Validate(null, options).Failed;
+    }
+
+    private static object? CreateTemplate(WhatsAppMessage message, WhatsAppOptions options)
+    {
+        var fields = message.TemplateParameters;
+        var language = new { code = options.HelloWorldLocale };
+        if (message.TemplateName == "hello_world" && fields is null or { Count: 0 })
+        {
+            return new { name = message.TemplateName, language };
+        }
+        else if (message.TemplateName == OrderConfirmationTestTemplate.Name &&
+                 fields != null && OrderConfirmationTestTemplate.Matches(fields))
+        {
+            // Protobuf map enumeration order is unspecified. Meta binds these values by position.
+            var parameters = OrderKeys.Select(key => new { type = "text", text = fields[key] }).ToArray();
+            return new { name = message.TemplateName, language, components = new[] { new { type = "body", parameters } } };
+        }
+        else
+        {
+            return null;
+        }
+    }
+
     private static int? Number(JsonElement obj, string key) =>
         obj.TryGetProperty(key, out var value) && value.TryGetInt32(out var number) ? number : null;
 
     private static string? SafeValue(JsonElement obj, string key) =>
         obj.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String &&
-        value.GetString() is string text && Regex.IsMatch(text, @"\A[a-zA-Z0-9_-]{1,128}\z") ? text : null;
+        value.GetString() is string text && MatchSafeMetadata().IsMatch(text) ? text : null;
+    [GeneratedRegex(@"\A[a-zA-Z0-9_-]{1,128}\z")]
+    private static partial Regex MatchSafeMetadata();
 }

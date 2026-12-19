@@ -35,7 +35,8 @@ public sealed class RabbitMqPublishConsumeTests(IntegrationEnvironmentFixture fi
         var sent = await harness.Services.GetRequiredService<IMessageBridgePublisher>()
             .PublishEmailConfirmationAsync(new SendEmailConfirmationRequest
             {
-                ConfirmationCode = "code", Email = "ada@example.com"
+                ConfirmationCode = "code",
+                Email = "ada@example.com"
             });
         await harness.WaitForCompletedAsync(sent.Value.MessageId, nameof(SendEmailConfirmationCommand));
         harness.EmailConfirmations.Should().ContainSingle().Which.ConfirmationToken.Should().Be("code");
@@ -56,7 +57,8 @@ public sealed class RabbitMqPublishConsumeTests(IntegrationEnvironmentFixture fi
         var publisher = provider.GetRequiredService<IMessageBridgePublisher>();
         var act = () => publisher.PublishWhatsAppMessageAsync(new SendWhatsAppMessageRequest
         {
-            PhoneNumber = "+14155552671", TemplateId = "hello_world"
+            PhoneNumber = "+14155552671",
+            TemplateId = "hello_world"
         });
         await act.Should().ThrowAsync<Exception>();
         harness.WhatsAppMessages.Should().BeEmpty();
@@ -68,7 +70,8 @@ public sealed class RabbitMqPublishConsumeTests(IntegrationEnvironmentFixture fi
     public async Task RealPublisherReachesTypedWorker(bool outbox)
     {
         await using var harness = await MessagingHarness.StartAsync(fixture);
-        using var trace = new System.Diagnostics.Activity("publisher").Start();
+        using var trace = new System.Diagnostics.Activity("publisher");
+        trace.Start();
         var request = new SendWhatsAppMessageRequest
         {
             MessageId = Guid.NewGuid().ToString("N"),
@@ -80,26 +83,7 @@ public sealed class RabbitMqPublishConsumeTests(IntegrationEnvironmentFixture fi
         };
         if (outbox)
         {
-            await using var scope = harness.Services.CreateAsyncScope();
-            var writer = scope.ServiceProvider.GetRequiredService<IMessageBridgeOutboxWriter>();
-            var db = scope.ServiceProvider.GetRequiredService<OutboxTestDbContext>();
-            await using (var transaction = await db.Database.BeginTransactionAsync())
-            {
-                (await writer.EnqueueWhatsAppAsync(request)).IsError.Should().BeFalse();
-                await db.SaveChangesAsync();
-                await transaction.RollbackAsync();
-            }
-            db.ChangeTracker.Clear();
-            (await db.Set<MessageBridgeOutboxMessage>().CountAsync()).Should().Be(0);
-            harness.WhatsAppMessages.Should().BeEmpty();
-            request.MessageId = Guid.NewGuid().ToString("N");
-            (await writer.EnqueueWhatsAppAsync(request)).IsError.Should().BeFalse();
-            var row = db.ChangeTracker.Entries<MessageBridgeOutboxMessage>().Single();
-            row.State.Should().Be(EntityState.Added);
-            row.Entity.ProtectionVersion.Should().Be(1);
-            await db.SaveChangesAsync();
-            await IntegrationEnvironmentFixture.PollUntilAssertedAsync(() =>
-                db.Set<MessageBridgeOutboxMessage>().AnyAsync(m => m.PublishedAtUtc != null));
+            await PublishThroughOutboxAsync(harness, request);
         }
         else
         {
@@ -115,6 +99,30 @@ public sealed class RabbitMqPublishConsumeTests(IntegrationEnvironmentFixture fi
         message.CorrelationId.Should().Be(request.CorrelationId);
         message.TemplateLanguage.Should().Be(request.LanguageCode);
         message.TemplateParameters!["body"].Should().Be(request.Body);
+    }
+
+    private static async Task PublishThroughOutboxAsync(MessagingHarness harness, SendWhatsAppMessageRequest request)
+    {
+        await using var scope = harness.Services.CreateAsyncScope();
+        var writer = scope.ServiceProvider.GetRequiredService<IMessageBridgeOutboxWriter>();
+        var db = scope.ServiceProvider.GetRequiredService<OutboxTestDbContext>();
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            (await writer.EnqueueWhatsAppAsync(request)).IsError.Should().BeFalse();
+            await db.SaveChangesAsync();
+            await transaction.RollbackAsync();
+        }
+        db.ChangeTracker.Clear();
+        (await db.Set<MessageBridgeOutboxMessage>().CountAsync()).Should().Be(0);
+        harness.WhatsAppMessages.Should().BeEmpty();
+        request.MessageId = Guid.NewGuid().ToString("N");
+        (await writer.EnqueueWhatsAppAsync(request)).IsError.Should().BeFalse();
+        var row = db.ChangeTracker.Entries<MessageBridgeOutboxMessage>().Single();
+        row.State.Should().Be(EntityState.Added);
+        row.Entity.ProtectionVersion.Should().Be(1);
+        await db.SaveChangesAsync();
+        await IntegrationEnvironmentFixture.PollUntilAssertedAsync(() =>
+            db.Set<MessageBridgeOutboxMessage>().AnyAsync(m => m.PublishedAtUtc != null));
     }
 
     [Fact]
@@ -297,7 +305,7 @@ public sealed class RabbitMqPublishConsumeTests(IntegrationEnvironmentFixture fi
 
         private static void ConfigureServices(
             IServiceCollection services,
-            IConfiguration configuration,
+            ConfigurationManager configuration,
             TrackingWhatsAppSender whatsAppSender,
             TrackingEmailSender emailSender)
         {

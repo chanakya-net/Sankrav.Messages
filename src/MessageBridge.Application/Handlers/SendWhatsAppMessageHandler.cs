@@ -23,13 +23,18 @@ public sealed class SendWhatsAppMessageHandler
 
     public async Task<ErrorOr<Success>> Handle(SendWhatsAppMessage command, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(command);
         var tenantConfigResult = await _tenantConfigProvider.GetTenantConfigAsync(command.TenantId);
         if (tenantConfigResult.IsError)
+        {
             return tenantConfigResult.Errors;
+        }
 
         var rateLimitResult = await _rateLimiter.CheckRateLimitAsync(command.TenantId, "whatsapp");
         if (rateLimitResult.IsError)
+        {
             return rateLimitResult.Errors;
+        }
 
         var message = new WhatsAppMessage(
             MessageId: command.MessageId,

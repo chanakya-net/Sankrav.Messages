@@ -27,7 +27,7 @@ public sealed class MessageBridgeTopologyOptions
     /// Returns a stable, lowercase routing key for a message type name.
     /// Routing keys are never prefixed so consumers across environments can bind selectively.
     /// </summary>
-    public string RoutingKey(string messageType) =>
+    public static string RoutingKey(string messageType) =>
         string.IsNullOrWhiteSpace(messageType)
             ? throw new ArgumentException("messageType must not be empty.", nameof(messageType))
             : messageType.ToLowerInvariant();
@@ -35,7 +35,9 @@ public sealed class MessageBridgeTopologyOptions
     private string ApplyPrefix(string name)
     {
         if (string.IsNullOrWhiteSpace(name))
+        {
             throw new ArgumentException("name must not be empty.", nameof(name));
+        }
 
         return string.IsNullOrWhiteSpace(EnvironmentPrefix)
             ? name

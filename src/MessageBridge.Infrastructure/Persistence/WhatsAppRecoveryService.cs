@@ -1,13 +1,23 @@
 using MessageBridge.Infrastructure.Providers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace MessageBridge.Infrastructure.Persistence;
 
-internal sealed class WhatsAppRecoveryService(IDbContextFactory<MessageBridgeDbContext> factory) : BackgroundService
+internal sealed class WhatsAppRecoveryService(
+    IDbContextFactory<MessageBridgeDbContext> factory,
+    IOptions<MessageProcessingHistoryOptions> history,
+    IOptions<WhatsAppOptions> whatsApp) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Keep expiry and lease recovery active whenever WhatsApp is enabled.
+        if (!history.Value.RecoveryEnabled && whatsApp.Value.Mode == WhatsAppMode.Disabled)
+        {
+            return;
+        }
+
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
         do
         {
@@ -17,7 +27,10 @@ internal sealed class WhatsAppRecoveryService(IDbContextFactory<MessageBridgeDbC
                 .Where(a => a.Result == "Submitting" && a.LeaseUntil <= now)
                 .Select(a => a.DispatchId).Take(500).ToListAsync(stoppingToken);
             foreach (var id in expired)
+            {
                 await DurableWhatsAppSender.HoldAsync(db, id, "WhatsApp.Interrupted", stoppingToken);
+            }
+
             await db.Set<ProtectedWhatsAppPayload>().Where(p => p.ExpiresAt <= now).ExecuteDeleteAsync(stoppingToken);
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }

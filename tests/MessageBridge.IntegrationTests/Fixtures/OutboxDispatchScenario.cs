@@ -25,7 +25,6 @@ internal sealed class OutboxDispatchScenario : IAsyncDisposable
         IntegrationEnvironmentFixture fixture,
         string databaseName,
         ServiceProvider provider,
-        IBusControl bus,
         OutboxTestDbContextFactory contextFactory,
         RabbitMqEnvelopeProbe probe,
         GatedPublishTransport transport)
@@ -33,7 +32,7 @@ internal sealed class OutboxDispatchScenario : IAsyncDisposable
         _fixture = fixture;
         _databaseName = databaseName;
         _provider = provider;
-        _bus = bus;
+        _bus = provider.GetRequiredService<IBusControl>();
         _contextFactory = contextFactory;
         Probe = probe;
         Transport = transport;
@@ -193,7 +192,6 @@ internal sealed class OutboxDispatchScenario : IAsyncDisposable
                 fixture,
                 databaseName,
                 provider,
-                bus,
                 contextFactory,
                 probe,
                 transport);
@@ -263,6 +261,8 @@ internal sealed class OutboxDispatchScenario : IAsyncDisposable
                 RetryBackoffMultiplier = 1,
             }));
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
     private static async Task TryStopBusAsync(IBusControl bus)
     {
         try

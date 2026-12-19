@@ -24,6 +24,7 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        ArgumentNullException.ThrowIfNull(configuration);
         services.AddMessageBridgeMassTransit(configuration);
         services.AddMessageBridgeProcessingStore(configuration);
         services.AddMessageBridgeProviders(configuration);
@@ -90,6 +91,7 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        ArgumentNullException.ThrowIfNull(configuration);
         services.AddOptions<DatabaseOptions>()
             .Bind(configuration.GetSection(DatabaseOptions.SectionName))
             .ValidateOnStart();

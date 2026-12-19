@@ -154,48 +154,51 @@ public sealed class WorkerRetryAndErrorTests(IntegrationEnvironmentFixture fixtu
         bus.GetAttemptCount(messageId).ShouldBe(16);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000",
+        Justification = "TestHarness owns the database after startup. Startup failure disposes it in the catch block.")]
     private async Task<TestHarness> StartHarnessAsync(
         ScriptedMessageBus bus,
         IReadOnlyList<TimeSpan> delayedIntervals)
     {
         var database = await MigratedDatabaseScenario.CreateAsync(fixture);
-        var connectionString = database.DbContext.Database.GetConnectionString()!;
-
-        var environmentPrefix = IntegrationEnvironmentFixture.CreateUniqueTopologyPrefix();
-        var settings = IntegrationEnvironmentFixture.CreateDatabaseSettings(connectionString);
-        settings.Add("RabbitMq:ConnectionString", fixture.GetRabbitMqConnectionString());
-        settings.Add("MessageBridge:Topology:EnvironmentPrefix", environmentPrefix);
-        settings.Add("MessageBridge:TransportRetry:ImmediateRetryCount", "3");
-        settings.Add("MessageBridge:ProcessingHistory:RecoveryEnabled", "false");
-
-        for (var index = 0; index < delayedIntervals.Count; index++)
-        {
-            settings[$"MessageBridge:TransportRetry:DelayedRedeliveryIntervals:{index}"] =
-                delayedIntervals[index].ToString("c");
-        }
-
-        var builder = Host.CreateApplicationBuilder();
-        builder.Configuration.AddInMemoryCollection(settings);
-        builder.Services.AddOptions<MassTransitHostOptions>()
-            .Configure(options =>
-            {
-                options.WaitUntilStarted = true;
-                options.StartTimeout = TimeSpan.FromSeconds(30);
-                options.StopTimeout = TimeSpan.FromSeconds(30);
-            });
-        builder.Services.AddSingleton<IMessageBus>(bus.CreateProxy());
-        builder.Services.AddMessageBridgeProcessingStore(builder.Configuration);
-        builder.Services.AddMessageBridgeMassTransit(builder.Configuration);
-
-        var host = builder.Build();
+        IHost? host = null;
         try
         {
+            var connectionString = database.DbContext.Database.GetConnectionString()!;
+
+            var environmentPrefix = IntegrationEnvironmentFixture.CreateUniqueTopologyPrefix();
+            var settings = IntegrationEnvironmentFixture.CreateDatabaseSettings(connectionString);
+            settings.Add("RabbitMq:ConnectionString", fixture.GetRabbitMqConnectionString());
+            settings.Add("MessageBridge:Topology:EnvironmentPrefix", environmentPrefix);
+            settings.Add("MessageBridge:TransportRetry:ImmediateRetryCount", "3");
+            settings.Add("MessageBridge:ProcessingHistory:RecoveryEnabled", "false");
+
+            for (var index = 0; index < delayedIntervals.Count; index++)
+            {
+                settings[$"MessageBridge:TransportRetry:DelayedRedeliveryIntervals:{index}"] =
+                    delayedIntervals[index].ToString("c");
+            }
+
+            var builder = Host.CreateApplicationBuilder();
+            builder.Configuration.AddInMemoryCollection(settings);
+            builder.Services.AddOptions<MassTransitHostOptions>()
+                .Configure(options =>
+                {
+                    options.WaitUntilStarted = true;
+                    options.StartTimeout = TimeSpan.FromSeconds(30);
+                    options.StopTimeout = TimeSpan.FromSeconds(30);
+                });
+            builder.Services.AddSingleton<IMessageBus>(bus.CreateProxy());
+            builder.Services.AddMessageBridgeProcessingStore(builder.Configuration);
+            builder.Services.AddMessageBridgeMassTransit(builder.Configuration);
+
+            host = builder.Build();
             await host.StartAsync();
             return new TestHarness(host, database, fixture, environmentPrefix);
         }
         catch
         {
-            host.Dispose();
+            host?.Dispose();
             await database.DisposeAsync();
             throw;
         }

@@ -5,10 +5,13 @@ using FluentValidation.Validators;
 
 namespace MessageBridge.Application.Messages.Validation;
 
-public sealed class SendWhatsAppMessageValidator : AbstractValidator<SendWhatsAppMessage>
+public sealed partial class SendWhatsAppMessageValidator : AbstractValidator<SendWhatsAppMessage>
 {
-    private static readonly Regex E164PhoneRegex = new(@"^\+[1-9]\d{1,14}$", RegexOptions.Compiled);
-    private static readonly Regex Bcp47LanguageRegex = new(@"^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{2,8})*$", RegexOptions.Compiled);
+    private static readonly Regex E164PhoneRegex = MatchE164PhoneRegex();
+    [GeneratedRegex(
+        @"^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{2,8})*$",
+        RegexOptions.Compiled)]
+    private static partial Regex Bcp47LanguageRegex { get; }
 
     public SendWhatsAppMessageValidator()
     {
@@ -56,4 +59,7 @@ public sealed class SendWhatsAppMessageValidator : AbstractValidator<SendWhatsAp
             .LessThanOrEqualTo(_ => DateTimeOffset.UtcNow.AddMinutes(5))
             .WithMessage("RequestedAtUtc must not be too far in the future.");
     }
+
+    [GeneratedRegex(@"^\+[1-9]\d{1,14}$", RegexOptions.Compiled)]
+    private static partial Regex MatchE164PhoneRegex();
 }
