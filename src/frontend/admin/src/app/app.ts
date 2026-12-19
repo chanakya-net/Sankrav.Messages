@@ -136,7 +136,10 @@ export class App {
 
   focus(field: string): void {
     const target = document.getElementById(field);
-    (target?.querySelector<HTMLElement>('input, select, textarea') ?? target ?? document.getElementById('body'))?.focus();
+    const control = target?.querySelector<HTMLElement>('input, select, textarea') ?? target ?? document.getElementById('body');
+    const editor = this.templates()?.editor();
+    if (editor && control) editor.steps.reveal(control);
+    else control?.focus();
   }
 
   reload(): void {

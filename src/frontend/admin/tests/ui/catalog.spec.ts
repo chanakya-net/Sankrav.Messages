@@ -40,8 +40,11 @@ test('filter, page, deep-link and return with focus restored', async ({ page }) 
 test('session expiry clears the protected draft and returns to login', async ({ page }) => {
   await page.goto('/');
   await page.locator('#new').click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
   await page.locator('#body').fill('Private unsaved content');
   await page.route('**/v1/template-preview', route => route.fulfill({ status: 401 }));
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
   await page.locator('#validate').click();
   await expect(page.getByLabel('Account')).toBeVisible();
   await expect(page.getByText(/session expired/)).toBeVisible();

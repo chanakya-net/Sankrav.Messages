@@ -1,3 +1,4 @@
+import { CreationSteps } from './creation-steps';
 import { bodyWarning, nextVariable } from '../parameters';
 import { TestMessage } from '../test-message';
 import { JsonPipe } from '@angular/common';
@@ -10,23 +11,29 @@ import { Publication } from '../publication/publication';
 import { CatalogFacade } from '../store/catalog.facade';
 import { Buttons } from './buttons';
 import { DraftWriter } from './draft-writer';
+import { EditorField, languageName } from './editor-field';
 import { Review } from './review';
 import { Variables } from './variables';
 
 @Component({
   selector: 'mb-editor',
   providers: [DraftWriter],
-  imports: [TestMessage, Buttons, FormsModule, JsonPipe, Variables, Review, Publication],
+  imports: [EditorField, TestMessage, Buttons, FormsModule, JsonPipe, Variables, Review, Publication],
   templateUrl: './editor.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Editor {
+  readonly steps = new CreationSteps();
   readonly data = input.required<EditorData>();
   readonly catalog = inject(CatalogFacade);
   readonly session = this.catalog.session;
   private readonly dialog = inject(Dialog);
   readonly draft = linkedSignal(() => structuredClone(this.data().draft));
   readonly variants = variants;
+  readonly formats: Record<string, string> = {
+    Text: 'Text only', Image: 'Image', Attachment: 'PDF attachment', SecureLink: 'Secure link',
+  };
+  readonly language = languageName;
   readonly title = title;
   readonly preview = preview;
   readonly bodyWarning = bodyWarning;

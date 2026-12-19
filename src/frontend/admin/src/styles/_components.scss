@@ -729,6 +729,21 @@ fieldset {
   margin: 0;
 }
 
+.editor-group {
+  padding: 0;
+  border: 0;
+}
+
+.editor-group[hidden] {
+  display: none;
+}
+
+.editor-step {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--sk-primary);
+}
+
 legend {
   font-family: var(--sk-font-display);
   font-size: 0.85rem;
@@ -1002,4 +1017,22 @@ aside {
     margin-inline-start: 0;
     width: 100%;
   }
+}
+
+.editor-field {
+  display: grid;
+  gap: 0.3rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.editor-label {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.editor-label button.link {
+  min-width: 1.8rem;
+  min-height: 1.8rem;
+  justify-content: center;
 }
