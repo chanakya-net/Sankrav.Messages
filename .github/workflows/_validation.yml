@@ -296,15 +296,6 @@ jobs:
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Run worker image contract
         run: bash .github/scripts/tests/worker-image-contract.test.sh
-      - name: Build admin image for supported platforms
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-        with:
-          context: .
-          file: src/MessageBridge.Admin/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: false
-          cache-from: type=gha,scope=admin
-          cache-to: type=gha,mode=max,scope=admin
       - name: Build worker image for supported platforms
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
@@ -324,6 +315,8 @@ jobs:
           tags: messagebridge-worker:validation
           push: false
           cache-from: type=gha,scope=worker
+      - name: Check worker runtime contents
+        run: bash .github/scripts/tests/runtime-image-contents.test.sh messagebridge-worker:validation
       - name: Prepare worker scan report directory
         run: mkdir -p artifacts/trivy
       - name: Record worker vulnerabilities
@@ -363,6 +356,79 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  admin-image:
+    name: Admin image scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Build admin image for supported platforms
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: src/MessageBridge.Admin/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: false
+          cache-from: type=gha,scope=admin
+          cache-to: type=gha,mode=max,scope=admin
+      - name: Build local admin scan image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: src/MessageBridge.Admin/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: messagebridge-admin:validation
+          push: false
+          cache-from: type=gha,scope=admin
+      - name: Check admin runtime contents
+        run: bash .github/scripts/tests/runtime-image-contents.test.sh messagebridge-admin:validation
+      - name: Run admin image contract
+        run: bash .github/scripts/tests/admin-image-contract.test.sh
+      - name: Prepare admin scan report directory
+        run: mkdir -p artifacts/trivy
+      - name: Record admin vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: messagebridge-admin:validation
+          format: table
+          output: artifacts/trivy/admin.txt
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: "0"
+      - name: Block fixable admin vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: messagebridge-admin:validation
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Summarize admin vulnerabilities
+        if: always()
+        run: |
+          {
+            echo '### Admin image vulnerability report'
+            echo '```text'
+            cat artifacts/trivy/admin.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload admin vulnerability report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: admin-trivy-report
+          path: artifacts/trivy/admin.txt
+          if-no-files-found: warn
+          retention-days: 14
+
   migration-image:
     name: Migration image contract
     runs-on: ubuntu-latest
@@ -395,6 +461,8 @@ jobs:
           tags: messagebridge-migrate:validation
           push: false
           cache-from: type=gha,scope=migrate
+      - name: Check migration runtime contents
+        run: bash .github/scripts/tests/runtime-image-contents.test.sh messagebridge-migrate:validation
       - name: Prepare migration scan report directory
         run: mkdir -p artifacts/trivy
       - name: Record migrate vulnerabilities

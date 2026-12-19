@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
 ARG DOTNET_SDK_IMAGE_DIGEST=75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e
-ARG DOTNET_ASPNET_IMAGE_DIGEST=48d998547a4ababd526e52f9d11420393ca8671648025978813ec7f46feae8b4
+ARG DOTNET_ASPNET_IMAGE_DIGEST=44ee062b7ff756a70e1f7afd2320bb9239706662595e6eea8416b8c5b12a9dfa
 
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0@sha256:${DOTNET_SDK_IMAGE_DIGEST} AS build
 ARG BUILDARCH
@@ -29,13 +29,14 @@ COPY src/MessageBridge.Publisher/MessageBridge.Publisher.csproj src/MessageBridg
 COPY src/MessageBridge.Publisher.EntityFrameworkCore/MessageBridge.Publisher.EntityFrameworkCore.csproj src/MessageBridge.Publisher.EntityFrameworkCore/
 COPY src/MessageBridge.Admin/MessageBridge.Admin.csproj src/MessageBridge.Admin/
 RUN DOTNET_NOLOGO=1 PROTOC=/tmp/protoc/bin/protoc \
-    dotnet restore src/MessageBridge.Admin/MessageBridge.Admin.csproj
+    dotnet restore src/MessageBridge.Admin/MessageBridge.Admin.csproj --os linux-musl --arch "$TARGETARCH"
 
 COPY Directory.Build.targets .editorconfig ./
 COPY scripts/quality/SourceSizeAnalyzer.cs scripts/quality/
 COPY src/ src/
 RUN DOTNET_NOLOGO=1 PROTOC=/tmp/protoc/bin/protoc \
     dotnet publish src/MessageBridge.Admin/MessageBridge.Admin.csproj \
+    --os linux-musl --arch "$TARGETARCH" --no-self-contained \
     --no-restore \
     --configuration Release \
     --output /app/publish \
@@ -43,11 +44,12 @@ RUN DOTNET_NOLOGO=1 PROTOC=/tmp/protoc/bin/protoc \
 
 RUN test -s /app/publish/wwwroot/index.html && test -s /app/publish/wwwroot/editor.js
 
-FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:${DOTNET_ASPNET_IMAGE_DIGEST} AS runtime
-# Npgsql probes the system GSS library when negotiating a database connection.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgssapi-krb5-2 \
-    && rm -rf /var/lib/apt/lists/*
+FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/aspnet:10.0-alpine3.25-extra@sha256:${DOTNET_ASPNET_IMAGE_DIGEST} AS runtime-deps
+RUN --mount=type=bind,source=eng/container-rootfs.sh,target=/prepare.sh sh /prepare.sh
+
+FROM scratch AS runtime
+COPY --from=runtime-deps /rootfs/ /
+ENV APP_UID=1654 DOTNET_RUNNING_IN_CONTAINER=true
 WORKDIR /app
 
 COPY --from=build /app/publish ./

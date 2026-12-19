@@ -146,6 +146,12 @@ Run inventory separately on every producer and the worker. Apply `20261219105215
 
 Deploy compatible readers, verify readiness and route isolation, then enable the private admin host and lastly the typed test writers. Build the private host using `docker build -f src/MessageBridge.Admin/Dockerfile .`. Supply the HTTPS certificate via a restricted mount and Kestrel configuration on 8443. The normal Compose file starts no admin ingress. Roll back by stopping typed writers, disabling affected revisions, draining or quarantining typed work, and restoring compatible binaries. Keep the additive schema, identity records, protected keys, decisions, original files and unresolved attempts intact.
 
+## Runtime images
+
+The three images use digest-pinned .NET 10 Alpine 3.25 build inputs. [The runtime preparation script](../eng/container-rootfs.sh) installs a small set of signed Alpine packages into an empty directory. It keeps the package inventory for scanning, CA certificates, ICU, time zone data and the GSS library Npgsql probes. Worker and Admin use the shared .NET runtime. The migration image runs a self-contained musl bundle.
+
+The final stages run as UID 1654 without a shell, package manager, SDK or dump utility. Use direct commands such as `docker exec <worker> dotnet MessageBridge.Worker.dll --check-ready` for health checks. For a read-only root filesystem, mount writable temporary storage at `/tmp` and `/home/app` and provide persistent protected storage for the Admin key ring. Rebuild with fresh package indexes when refreshing the base digests. The validation workflow builds for AMD64 and ARM64 and uploads a separate AMD64 Trivy report for each image.
+
 ## Provider boundary and review
 
 The local wording check permits invoice descriptions such as “Total after discount is final.” It continues to block promotional wording such as “discount code” and “20% off”. Meta still reviews each submission.

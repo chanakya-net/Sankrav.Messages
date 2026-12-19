@@ -311,6 +311,7 @@ review against `main`.
 | quality | — | Layer dependencies, ESLint, Stylelint and rule tests |
 | coverage | — | Merge unit and integration reports and enforce thresholds |
 | workflow-contracts | 5 min | Image build and vulnerability policy checks |
+| admin-image | 60 min | Multi-platform admin build, database smoke test and Trivy |
 | worker-image | 60 min | Multi-platform worker build, smoke test and Trivy |
 | migration-image | 60 min | Multi-platform migration build, smoke test and Trivy |
 
