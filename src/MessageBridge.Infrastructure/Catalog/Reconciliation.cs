@@ -23,7 +23,7 @@ public sealed partial class TemplateCatalog
         {
             return existing;
         }
-        Validate(await InspectAsync(draft, true), true);
+        Validate(await InspectAsync(draft, true, forSubmission: false), true);
         var revision = await NewAsync(draft, template.Name);
         db.Add(revision);
         Observe(revision, template, DateTimeOffset.UtcNow);

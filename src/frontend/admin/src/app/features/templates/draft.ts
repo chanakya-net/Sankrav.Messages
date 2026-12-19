@@ -1,3 +1,4 @@
+import { token } from './parameters';
 import type { Draft, Field, Provider, Revision } from './models';
 
 export function blank(locale: string): Draft {
@@ -29,8 +30,6 @@ export function fromInventory(record: Provider): Draft {
   draft.bodyFields = fields(draft.body, []);
   return draft;
 }
-
-const token = /\{\{([a-z0-9_]+)\}\}/g;
 
 export function fields(text: string, existing: Field[]): Field[] {
   const names = new Set(Array.from(text.matchAll(token), match => match[1]));

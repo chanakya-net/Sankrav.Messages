@@ -64,8 +64,11 @@
           <label>Header · optional, 60 characters<input id="header" maxlength="60" [(ngModel)]="d.header"></label>
           <mb-variables id="headerFields" class="stack" [fields]="d.headerFields" (changed)="changed()" />
         }
+        @let warning = locked || data().provider ? '' : bodyWarning(d.body, d.named);
         <label>Body · up to 1,024 characters<textarea #body maxlength="1024" id="body" [(ngModel)]="d.body"
-          [placeholder]="'Sankrav · {{merchant}} received {{amount}}.'"></textarea></label>
+          [attr.aria-invalid]="!!warning" [attr.aria-describedby]="warning ? 'body-warning' : null"
+          [placeholder]="'Sankrav · {{merchant}} received your payment of {{amount}} today.'"></textarea></label>
+        @if (warning) { <small id="body-warning" class="warn" role="status">{{ warning }}</small> }
         <div class="actions">
           <button type="button" id="insert" (click)="insert(body)">+ Insert variable</button>
           <small ngNonBindable>Use {{merchant}} or {{1}} in display order.</small>
@@ -91,7 +94,10 @@
       }
     </form>
     <aside #panel class="stack" tabindex="-1" id="preview">
-      <div class="row"><h2>Phone preview</h2><span class="pill">Simulation</span></div>
+      <div class="row">
+        <h2>Phone preview</h2>
+        <span class="pill">{{ session.account()?.simulation ? 'Simulation' : 'Preview' }}</span>
+      </div>
       <div class="phone">
         <h3>Sankrav Notifications</h3>
         <div class="bubble">

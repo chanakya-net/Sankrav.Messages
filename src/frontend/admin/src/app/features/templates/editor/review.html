@@ -10,6 +10,9 @@
     </div>
     <small>{{ r.providerName }} · edit {{ r.version }}</small>
   </div>
+  @if (r.reason?.includes('error_subcode 2388293') && !r.reason?.includes('Too many variables')) {
+    <p class="warn">Too many variables for this body. Add fixed words or remove variables in a corrected revision.</p>
+  }
   @if (detail().operation; as op) {
     @let limited = op.state === 'RateLimited';
     <small>
@@ -17,6 +20,14 @@
       {{ op.error !== r.reason ? op.error : '' }}
       @if (r.nextSync || (busy() && op.due)) { {{ limited ? 'Next retry' : 'Next refresh' }} {{ time(r.nextSync || op.due) }} }
     </small>
+  }
+  @if (r.status === 'Draft' && detail().issues.length && !session.dirty()) {
+    <div class="warn" role="status">
+      <strong>Before submitting</strong>
+      <ul>
+        @for (issue of detail().issues; track $index) { <li>{{ issue.message }}</li> }
+      </ul>
+    </div>
   }
   <div class="actions">
     <button id="copy" (click)="duplicate.emit()">{{ rejected ? 'Create corrected revision' : 'New revision or locale' }}</button>

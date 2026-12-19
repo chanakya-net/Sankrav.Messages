@@ -157,6 +157,10 @@ public sealed class CatalogClient(HttpClient client, CatalogSettings settings, I
         if (ErrorNumber(error, "error_subcode") is int subcode)
         {
             reason += $" error_subcode {subcode}";
+            if (subcode == 2388293)
+            {
+                reason += ". Too many variables for this body. Add fixed words or remove variables.";
+            }
         }
         return reason;
     }

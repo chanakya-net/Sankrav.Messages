@@ -1,7 +1,25 @@
+import { bodyWarning, nextVariable } from './parameters';
 import { describe, expect, it } from 'vitest';
-import { fields, fromInventory, preview, sampleData } from './draft';
+import { blank, fields, fromInventory, preview, sampleData } from './draft';
 
 describe('utility template editing', () => {
+  it('flags malformed, misplaced and dense parameters before submission', () => {
+    expect(bodyWarning('Your order {id} is ready.', true)).toContain('braces');
+    expect(bodyWarning('Your order {{a}} and {{a}} are ready.', true)).toContain('unique');
+    expect(bodyWarning('Your order {{2}} is ready.', false)).toContain('order');
+    expect(bodyWarning('Your order is now {{status}}', true)).toContain('fixed text');
+    expect(bodyWarning('Your order {{id}} {{status}} today.', true)).toContain('adjacent');
+    expect(bodyWarning('Order {{1}} now.', false)).toContain('3 fixed words');
+    expect(bodyWarning('Your order {{1}} arrived.', false)).toBe('');
+  });
+
+  it('inserts a fresh valid variable name or the next consecutive position', () => {
+    const draft = blank('en-US');
+    draft.bodyFields = fields('{{value_a}}', []);
+    expect(nextVariable(draft)).toBe('value_b');
+    expect(nextVariable({ ...draft, named: false })).toBe('2');
+  });
+
   it('keeps examples by variable name, in display order, without duplicate fields', () => {
     const existing = fields('{{merchant}} {{amount}} {{obsolete}}', []);
     existing[0].example = 'Demo Store';

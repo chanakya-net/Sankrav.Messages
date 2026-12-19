@@ -75,6 +75,24 @@ public static partial class TemplateSchema
         return issues;
     }
 
+    // Local submission guard for Meta 2388293. Existing provider templates can still be imported.
+    public static Issue? BodyDensity(string body)
+    {
+        var count = Placeholder().Count(body);
+        if (count == 0)
+        {
+            return null;
+        }
+        var words = FixedWord().Count(Placeholder().Replace(body, " "));
+        var minimum = 2 * count + 1;
+        return words < minimum
+            ? new("body", $"Too many variables for this body. Use at least {minimum} fixed words (currently {words}) or remove variables.")
+            : null;
+    }
+
+    [GeneratedRegex(@"[\p{L}\p{N}][\p{L}\p{M}\p{N}]*")]
+    private static partial Regex FixedWord();
+
     private static void CheckFields(string text, Variable[] fields, string part, bool named, List<Issue> issues)
     {
         var names = Placeholder().Matches(text).Select(m => m.Groups[1].Value);

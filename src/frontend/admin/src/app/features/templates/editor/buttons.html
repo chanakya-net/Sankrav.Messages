@@ -16,4 +16,4 @@
     </fieldset>
   }
 </div>
-<button type="button" id="add" (click)="add()">+ Add button</button>
+<button type="button" id="add" [disabled]="buttons().length >= 10" (click)="add()">+ Add button</button>

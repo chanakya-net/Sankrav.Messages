@@ -40,3 +40,22 @@ For dynamic links, set `MB_META_LINK_PREFIX` to a trusted HTTPS prefix before th
 ```sh
 docker compose --env-file .env.metatest -f docker-compose.metatest.yml down
 ```
+
+## Utility template validation
+
+Use **Validate** before saving. Fix the field messages shown above **Submit for review** on a saved draft. Saving an incomplete draft does not contact Meta. The API rechecks the saved content under the catalog lock before queuing creation, including when a client bypasses the UI.
+
+| Area | Checks for the supported utility editor |
+| --- | --- |
+| Identity | A logical key, friendly name, purpose and configured locale are required. The server generates a lowercase provider name and maps the locale to Meta's format. Search WhatsApp Manager by the provider name shown on the revision. |
+| Components | One required body up to 1,024 characters. Optional text header and static footer up to 60 characters each. A text header can have one variable. An image or PDF replaces the text header and needs a synthetic sample. |
+| Variables | Use matching double braces. Choose unique lowercase names with underscores or consecutive numbers from 1 within each component. Supply a correctly typed synthetic example for each field. Keep fixed text around the body variables. |
+| Buttons | Up to ten, including at most two URL buttons. Group quick replies together and URL buttons together. Use distinct static labels. A secure link needs one URL. Use a trusted HTTPS prefix and an example suffix. Leave room for the variable within 2,000 characters. |
+| Duplicates | In MetaTest, compare the trimmed body and footer against submitted or submitting revisions known locally for this account and language. Templates created elsewhere may only be detected by Meta. |
+| Content | Describe the specific transaction or service the customer requested. Avoid promotional or authentication content and requests for sensitive identifiers. The local wording filters cover common patterns only. |
+
+MessageBridge applies some stricter local checks. Examples include 25-character button labels, separate adjacent variables, limits on whitespace and a minimum of **two fixed words per body variable plus one** for bodies with variables. Meta documents the risk of excessive variables without specifying a universal word-count threshold. For four variables this local rule requires nine fixed words. A refusal with subcode `2388293` keeps the numeric evidence and explains how to correct the body. Create a corrected revision and submit it separately.
+
+Meta decides category, language suitability, account limits, duplicate content, media quality and policy compliance. Passing local validation cannot guarantee approval. **In review** means Meta received the submission. Wait for approval and refresh status before publishing or sending.
+
+See Meta's [template fundamentals](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/overview), [component limits](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/components), [review criteria](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-review) and [category guidance](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-categorization).

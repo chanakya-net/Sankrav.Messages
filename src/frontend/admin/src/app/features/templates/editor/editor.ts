@@ -1,3 +1,4 @@
+import { bodyWarning, nextVariable } from '../parameters';
 import { TestMessage } from '../test-message';
 import { JsonPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, input, linkedSignal } from '@angular/core';
@@ -28,6 +29,7 @@ export class Editor {
   readonly variants = variants;
   readonly title = title;
   readonly preview = preview;
+  readonly bodyWarning = bodyWarning;
   readonly writer = inject(DraftWriter);
   readonly issues = linkedSignal(() => this.data().saved?.issues.map(issue => issue.message).join(' ') ?? '');
   file?: File;
@@ -61,7 +63,7 @@ export class Editor {
 
   insert(body: HTMLTextAreaElement): void {
     const draft = this.draft();
-    const value = '{{' + (draft.named ? 'value_' : '') + (draft.bodyFields.length + 1) + '}}';
+    const value = '{{' + nextVariable(draft) + '}}';
     body.setRangeText(value, body.selectionStart, body.selectionEnd, 'end');
     body.dispatchEvent(new Event('input', { bubbles: true }));
     body.focus();
@@ -99,7 +101,7 @@ export class Editor {
   validate(panel: HTMLElement): void {
     void this.session.run(async () => {
       await this.writer.validate(this.data(), this.draft(), this.file);
-      this.issues.set('Template wording and fields are valid.');
+      this.issues.set('Local checks passed. Meta reviews content after submission.');
       requestAnimationFrame(() => panel.focus());
     });
   }

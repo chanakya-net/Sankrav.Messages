@@ -81,3 +81,28 @@ test('a saved draft requires confirmation and sends its version for review', asy
   expect((await request).postDataJSON()).toEqual({ version: revision.version });
   await expect(page.locator('#publish')).toBeEnabled();
 });
+
+test('a dense saved body blocks submission and live feedback clears when corrected', async ({ page }) => {
+  const body = 'Sankrav · {{merchant}} job {{job}} is {{status}}. Next step {{action}}.';
+  const draft = { ...revision.draft, body };
+  const issues = [{ field: 'body', message: 'Too many variables for this body.' }];
+  const data = { revision: { ...revision, status: 'Draft', draft }, issues, operation: null };
+  await page.route('**' + path, route => route.fulfill({ json: data }));
+  await page.goto('/templates?revision=' + id);
+  await expect(page.locator('#body-warning')).toContainText('9 fixed words');
+  await expect(page.locator('#submit')).toBeDisabled();
+  await expect(page.locator('#save')).toBeEnabled();
+  await page.locator('#body').fill(body + ' Please contact us with any questions.');
+  await expect(page.locator('#body-warning')).toHaveCount(0);
+  await expect(page.locator('#submit')).toBeDisabled();
+});
+
+test('a historical Meta rejection gives corrective guidance without losing its code', async ({ page }) => {
+  const reason = 'Meta refused the request (HTTP 400) code 100 error_subcode 2388293';
+  const data = { revision: { ...revision, status: 'Rejected', reason }, issues: [], operation: null };
+  await page.route('**' + path, route => route.fulfill({ json: data }));
+  await page.goto('/templates?revision=' + id);
+  await expect(page.locator('#review')).toContainText('2388293');
+  await expect(page.locator('#review')).toContainText('Add fixed words');
+  await expect(page.locator('#copy')).toBeEnabled();
+});
