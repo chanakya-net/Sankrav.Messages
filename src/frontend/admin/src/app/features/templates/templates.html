@@ -12,6 +12,7 @@
           <button id="new" class="primary" (click)="catalog.create()">+ New utility template</button>
         </div>
       </div>
+      @if (session.account()?.testRecipient) { <mb-test-message /> }
       <form #filtersForm class="panel stack" (submit)="$event.preventDefault(); apply(filtersForm)">
         <div class="filters">
           <label>Search<input name="search" placeholder="Key or name" [value]="pageData.query['search'] ?? ''"></label>

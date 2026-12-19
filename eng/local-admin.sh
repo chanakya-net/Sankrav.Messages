@@ -9,5 +9,5 @@ if ! openssl x509 -in localhost.crt -checkend 86400 -noout >/dev/null 2>&1 || [ 
 fi
 mkdir -p keys
 cd /app
-dotnet MessageBridge.Admin.dll local-bootstrap
+dotnet MessageBridge.Admin.dll "${1:-local-bootstrap}"
 exec dotnet MessageBridge.Admin.dll

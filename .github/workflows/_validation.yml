@@ -292,6 +292,7 @@ jobs:
       - name: Validate build image contracts
         run: |
           docker compose config --quiet
+          bash .github/scripts/tests/metatest-compose.test.sh
           bash .github/scripts/tests/validation-image-jobs-contract.test.sh
           bash .github/scripts/tests/trivy-policy.test.sh
 

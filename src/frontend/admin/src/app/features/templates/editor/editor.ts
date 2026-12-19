@@ -1,3 +1,4 @@
+import { TestMessage } from '../test-message';
 import { JsonPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, input, linkedSignal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -14,7 +15,7 @@ import { Variables } from './variables';
 @Component({
   selector: 'mb-editor',
   providers: [DraftWriter],
-  imports: [Buttons, FormsModule, JsonPipe, Variables, Review, Publication],
+  imports: [TestMessage, Buttons, FormsModule, JsonPipe, Variables, Review, Publication],
   templateUrl: './editor.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

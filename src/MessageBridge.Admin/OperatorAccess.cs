@@ -16,7 +16,9 @@ internal sealed record Login(string Account, string Password);
 internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog catalog, CatalogSettings settings,
     PasswordHasher<OperatorAccount> hasher, IConfiguration config, IDataProtectionProvider keys)
 {
-    private const string Cookie = "__Host-mb-session";
+    private static readonly string[] MediaVariants = ["Image", "Attachment"];
+    private string Cookie => settings.Sender.Mode == Infrastructure.Providers.WhatsAppMode.MetaTest
+        ? "__Host-mb-meta-session" : "__Host-mb-session";
     private readonly IDataProtector _protector = keys.CreateProtector("operator.v1");
     private readonly int _idle = Math.Clamp(config.GetValue("Admin:IdleMinutes", 30), 1, 240);
     private readonly int _absolute = Math.Clamp(config.GetValue("Admin:AbsoluteMinutes", 480), 1, 1440);
@@ -24,6 +26,16 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog 
 
     internal async Task ProvisionAsync(string[] args, TextReader input)
     {
+        if (args[0] == "metatest-bootstrap")
+        {
+            if (!TestMessages.Enabled(settings, config))
+            {
+                throw new InvalidOperationException("MetaTest configuration required.");
+            }
+            await catalog.ProvisionProductAsync(TestMessages.Application);
+            await CreateFirstOperatorAsync();
+            return;
+        }
         if (args[0] is "seed" or "local-bootstrap")
         {
             await CatalogFixtures.SeedAsync(db, settings);
@@ -74,7 +86,7 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog 
         await tx.CommitAsync();
     }
 
-    // SeedAsync restricts this entry point to the local simulation.
+    // Only the isolated Compose bootstrap commands invoke this method.
     private async Task CreateFirstOperatorAsync()
     {
         await using var tx = await catalog.LockAsync();
@@ -190,6 +202,9 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog 
         s.Account.Login,
         settings.Environment,
         settings.Scope,
+        TestRecipient = TestMessages.Enabled(settings, config) ? "••••" + settings.Sender.AllowedTestRecipient[^4..] : null,
+        TestMedia = MediaVariants.Where(v => UtilityWire.ValidId(config["Admin:TestFiles:" + v])).ToArray(),
+        settings.ProviderWrites,
         settings.Locales,
         settings.Simulation,
         settings.MaxBytes,

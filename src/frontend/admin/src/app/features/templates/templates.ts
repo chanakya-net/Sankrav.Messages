@@ -1,3 +1,4 @@
+import { TestMessage } from './test-message';
 import { JsonPipe } from '@angular/common';
 import {
   afterRenderEffect, ChangeDetectionStrategy, Component, computed, inject, viewChild, viewChildren, type ElementRef
@@ -12,7 +13,7 @@ import { time } from '../../shared/time';
 @Component({
   selector: 'mb-templates',
   providers: [CatalogStore, CatalogFacade],
-  imports: [JsonPipe, LucideSearch, Editor],
+  imports: [TestMessage, JsonPipe, LucideSearch, Editor],
   templateUrl: './templates.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

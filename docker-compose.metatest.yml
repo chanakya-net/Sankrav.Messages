@@ -1,0 +1,89 @@
+# Standalone project. Do not merge with the simulation via multiple -f arguments.
+name: messagebridge-metatest
+
+x-database: &database
+  Database__Host: postgres
+  Database__Port: 5432
+  Database__Database: messagebridge_metatest
+  Database__Username: metatest
+  Database__Password: ${MB_META_DATABASE_PASSWORD:?Run eng/configure-metatest.sh}
+  Database__UseEntraAuth: "false"
+  Database__MaxPoolSize: 12
+
+x-test: &test
+  <<: *database
+  RabbitMq__Host: rabbitmq
+  RabbitMq__Username: metatest
+  RabbitMq__Password: ${MB_META_BROKER_PASSWORD:?Missing broker password}
+  MessageBridge__Topology__EnvironmentPrefix: metatest
+  MessageBridge__WhatsApp__Mode: MetaTest
+  MessageBridge__WhatsApp__GraphVersion: v25.0
+  MessageBridge__WhatsApp__WabaId: ${MB_META_WABA_ID:?Missing test WABA ID}
+  MessageBridge__WhatsApp__PhoneNumberId: ${MB_META_PHONE_ID:?Missing test phone ID}
+  MessageBridge__WhatsApp__AllowedTestSenderId: ${MB_META_ALLOWED_SENDER:?Verify test sender ID}
+  MessageBridge__WhatsApp__AllowedTestRecipient: ${MB_META_RECIPIENT:?Missing verified test recipient}
+  MessageBridge__WhatsApp__TokenEnvironmentVariable: MB_META_TOKEN
+  MessageBridge__WhatsApp__DigestKeyEnvironmentVariable: MB_META_DIGEST
+  MB_META_TOKEN: ${MB_META_TOKEN:?Missing temporary token}
+  MB_META_DIGEST: ${MB_META_DIGEST:?Missing digest key}
+  MB_META_ROUTE: ${MB_META_ROUTE:?Missing test route key}
+  Utility__Environment: metatest
+  Utility__Bindings__metatest__KeyVariable: MB_META_ROUTE
+  Utility__Bindings__metatest__Tenants__0: test-shop
+  Utility__Bindings__metatest__Policy: Allow
+
+services:
+  postgres:
+    extends: { file: docker-compose.yml, service: postgres }
+    ports: !reset []
+    environment:
+      POSTGRES_USER: metatest
+      POSTGRES_DB: messagebridge_metatest
+      POSTGRES_PASSWORD: ${MB_META_DATABASE_PASSWORD}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "metatest", "-d", "messagebridge_metatest"]
+
+  rabbitmq:
+    extends: { file: docker-compose.yml, service: rabbitmq }
+    ports: !reset []
+    environment:
+      RABBITMQ_DEFAULT_USER: metatest
+      RABBITMQ_DEFAULT_PASS: ${MB_META_BROKER_PASSWORD}
+
+  migrate:
+    extends: { file: docker-compose.yml, service: migrate }
+    environment: *database
+
+  worker:
+    extends: { file: docker-compose.yml, service: worker }
+    ports: !override
+      - "127.0.0.1:${MB_META_WORKER_PORT:-5281}:8080"
+    environment:
+      <<: *test
+      MessageBridge__Tenants__AllowedTenantIds: test-shop
+      Utility__Bindings__metatest__Container: ${MB_META_BLOB_CONTAINER:-}
+      Utility__Bindings__metatest__Prefix: ${MB_META_BLOB_PREFIX:-}
+
+  admin:
+    extends: { file: docker-compose.yml, service: admin }
+    command: ["metatest-bootstrap"]
+    depends_on:
+      worker:
+        condition: service_healthy
+    ports: !override
+      - "127.0.0.1:${MB_META_ADMIN_PORT:-5188}:8443"
+    environment:
+      <<: *test
+      Admin__TestMessages: "true"
+      Admin__TestLinkPrefix: ${MB_META_LINK_PREFIX:-}
+      Admin__TestFiles__Attachment: ${MB_META_TEST_PDF:-}
+      Admin__TestFiles__Image: ${MB_META_TEST_IMAGE:-}
+      Utility__Bindings__metatest__RegistrationKeyVariable: MB_META_FILE_REGISTRATION
+      MB_META_FILE_REGISTRATION: ${MB_META_FILE_REGISTRATION:-}
+      Utility__ProviderWrites: ${MB_META_TEMPLATE_WRITES:-false}
+      Utility__MetaAppId: ${MB_META_APP_ID:-}
+
+volumes:
+  db:
+  broker:
+  admin-local:

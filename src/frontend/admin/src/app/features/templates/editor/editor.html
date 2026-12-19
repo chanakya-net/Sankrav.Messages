@@ -27,6 +27,7 @@
   </div>
   <h1>{{ r ? title(r) : data().copy ? 'New revision or locale' : data().provider ? 'Map existing template' : 'New utility template' }}</h1>
   @if (saved) { <mb-review id="review" [detail]="saved" (duplicate)="copy()" /> }
+  @if (saved && session.account()?.testRecipient) { <mb-test-message [saved]="saved" /> }
   <div class="split">
     <form ngNoForm id="edit" class="panel stack" (submit)="$event.preventDefault(); !locked && save()">
       <div class="row">

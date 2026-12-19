@@ -10,6 +10,9 @@ export interface Session {
   scope: string;
   locales: string[];
   simulation: boolean;
+  testRecipient?: string | null;
+  testMedia?: string[];
+  providerWrites?: boolean;
   freshMinutes: number;
   maxBytes: number;
   csrf: string;

@@ -31,6 +31,7 @@ internal static class Hosting
         builder.Services.AddScoped<TemplateCatalog>();
         builder.Services.AddScoped<OperatorAccess>();
         builder.Services.AddSingleton<PasswordHasher<OperatorAccount>>();
+        TestMessages.Register(builder, settings);
         Security(builder, config, settings);
         Services(builder);
     }
@@ -44,7 +45,7 @@ internal static class Hosting
         }
         builder.Services.AddAntiforgery(o =>
         {
-            o.Cookie.Name = "__Host-mb-xsrf";
+            o.Cookie.Name = settings.Sender.Mode == WhatsAppMode.MetaTest ? "__Host-mb-meta-xsrf" : "__Host-mb-xsrf";
             o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
             o.Cookie.SameSite = SameSiteMode.Strict;
             o.HeaderName = "X-CSRF";

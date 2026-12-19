@@ -57,6 +57,9 @@ The migration job exits successfully. The four long-running services stay health
 The Admin API simulates template operations and the worker keeps WhatsApp dispatch disabled.
 See [local development](docs/local-development.md) for existing accounts, ports and shutdown.
 
+For a separate real test sender, see [MetaTest setup and Send Test Message](docs/metatest.md).
+The regular `docker compose up` stack stays isolated from MetaTest.
+
 ## Architecture Overview
 
 ```text

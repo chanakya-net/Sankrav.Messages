@@ -1,0 +1,66 @@
+using Google.Protobuf.WellKnownTypes;
+using MessageBridge.Application.Templates;
+using MessageBridge.Contracts.V2;
+using MessageBridge.Infrastructure.Catalog;
+using MessageBridge.Infrastructure.Delivery;
+using Microsoft.EntityFrameworkCore;
+
+namespace MessageBridge.Admin;
+
+internal static class TestTemplate
+{
+    internal static async Task<SendUtilityCommand> CreateAsync(TestRequest request, Revision revision, TemplateCatalog catalog,
+        CatalogSettings settings, IConfiguration config)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var product = await catalog.Products.SingleOrDefaultAsync(p => p.ApplicationId == TestMessages.Application);
+        if (product == null || !product.Tenants.Contains(TestMessages.Tenant) || revision.Version != request.Version ||
+            !revision.Eligible(now, settings.FreshMinutes) || !settings.Locales.Contains(revision.Locale) ||
+            !await catalog.Grants.AnyAsync(g => g.ApplicationId == TestMessages.Application && g.Current == revision.Id))
+        {
+            throw new CatalogError(409, "Refresh approval and publish this exact revision to metatest first.");
+        }
+        var draft = revision.Draft;
+        var reference = request.RequestId.ToString();
+        var command = new SendUtilityCommand
+        {
+            ApplicationId = TestMessages.Application,
+            TenantId = TestMessages.Tenant,
+            MessageId = reference,
+            CorrelationId = reference,
+            TransactionRef = reference,
+            ConsentRef = "operator-" + reference,
+            TemplateId = revision.Key,
+            TemplateRevision = revision.Number,
+            LanguageCode = revision.Locale,
+            PhoneNumber = settings.Sender.AllowedTestRecipient,
+            RequestedAtUtc = Timestamp.FromDateTimeOffset(now),
+            ExpiresAtUtc = Timestamp.FromDateTimeOffset(now.AddMinutes(5)),
+            HeaderParameters = { draft.HeaderFields.Select(f => new ComponentValue { Name = f.Name, Value = f.Example }) },
+            BodyParameters = { draft.BodyFields.Select(f => new ComponentValue { Name = f.Name, Value = f.Example }) }
+        };
+        foreach (var button in draft.Buttons)
+        {
+            if (button.Type == "URL" && revision.Variant == "SecureLink")
+            {
+                command.Document = new Document { DeliveryMode = "SecureLink", Url = button.Prefix + button.Example };
+                continue;
+            }
+            command.Buttons.Add(new ButtonValue { Index = button.Index, Type = button.Type, Value = button.Example });
+        }
+        if (revision.Variant is "Image" or "Attachment")
+        {
+            var file = config["Admin:TestFiles:" + revision.Variant];
+            if (!UtilityWire.ValidId(file))
+            {
+                throw new CatalogError(422, "Register and configure a synthetic test file for this format first.");
+            }
+            command.Document = new Document { DeliveryMode = revision.Variant, ObjectRef = file };
+        }
+        if (!UtilityWire.Valid(command, now) || TemplateSchema.Validate(draft, Components.Map(command), product.Prefixes) != null)
+        {
+            throw new CatalogError(422, "Check saved examples, language and approved button prefixes.");
+        }
+        return command;
+    }
+}

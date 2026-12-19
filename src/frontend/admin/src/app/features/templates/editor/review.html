@@ -22,8 +22,12 @@
     <button id="copy" (click)="duplicate.emit()">{{ rejected ? 'Create corrected revision' : 'New revision or locale' }}</button>
     @if (!r.stop && !(rejected && !r.providerId)) {
       @if (r.status === 'Draft') {
-        <button class="primary" id="submit" [disabled]="!!detail().issues.length || session.dirty()"
-          (click)="change('submit')">Submit for review</button>
+        @if (session.account()?.testRecipient && !session.account()?.providerWrites) {
+          <small>Enable template creation in the MetaTest configuration to submit this draft.</small>
+        } @else {
+          <button class="primary" id="submit" [disabled]="!!detail().issues.length || session.dirty()"
+            (click)="change('submit')">Submit for review</button>
+        }
       } @else {
         <button id="sync" [disabled]="busy() || wait() > 0" (click)="change('sync')">Refresh status</button>
       }
