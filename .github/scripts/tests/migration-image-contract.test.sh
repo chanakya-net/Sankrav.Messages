@@ -22,8 +22,8 @@ validate_dockerfile() {
     exit 1
   fi
 
-  if ! grep -qE '^ARG DOTNET_ASPNET_IMAGE_DIGEST=[a-f0-9]{64}$' "$DOCKERFILE_PATH"; then
-    printf '%s\n' 'Dockerfile.migrate must pin ASP.NET base image with a digest in DOTNET_ASPNET_IMAGE_DIGEST.' >&2
+  if ! grep -qE '^ARG DOTNET_RUNTIME_DEPS_IMAGE_DIGEST=[a-f0-9]{64}$' "$DOCKERFILE_PATH"; then
+    printf '%s\n' 'Dockerfile.migrate must pin runtime dependencies with a digest in DOTNET_RUNTIME_DEPS_IMAGE_DIGEST.' >&2
     exit 1
   fi
 
@@ -41,8 +41,14 @@ validate_dockerfile() {
   if ! grep -q 'case "${BUILDARCH}"' "$DOCKERFILE_PATH" \
       || ! grep -q 'case "${TARGETARCH}"' "$DOCKERFILE_PATH" \
       || ! grep -q 'FROM --platform=\$BUILDPLATFORM .*sdk:10.0@sha256:' "$DOCKERFILE_PATH" \
-      || ! grep -q 'FROM --platform=\$TARGETPLATFORM .*aspnet:10.0@sha256:' "$DOCKERFILE_PATH"; then
+      || ! grep -Fq 'FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/runtime-deps:10.0-alpine3.25-extra@sha256:${DOTNET_RUNTIME_DEPS_IMAGE_DIGEST} AS runtime-deps' "$DOCKERFILE_PATH"; then
     printf '%s\n' 'Dockerfile.migrate must build natively and bundle for the target architecture.' >&2
+    exit 1
+  fi
+
+  if ! grep -Fq 'amd64) migration_runtime=linux-musl-x64 ;;' "$DOCKERFILE_PATH" \
+      || ! grep -Fq 'arm64) migration_runtime=linux-musl-arm64 ;;' "$DOCKERFILE_PATH"; then
+    printf '%s\n' 'The Alpine migration image requires musl bundles for both architectures.' >&2
     exit 1
   fi
 

@@ -2,6 +2,8 @@
   "solution": {
     "path": "MessageBridge.sln",
     "projects": [
+      "tests\\MessageBridge.Admin.Tests\\MessageBridge.Admin.Tests.csproj",
+      "src\\MessageBridge.Admin\\MessageBridge.Admin.csproj",
       "src\\MessageBridge.Application\\MessageBridge.Application.csproj",
       "src\\MessageBridge.Contracts\\MessageBridge.Contracts.csproj",
       "src\\MessageBridge.Domain\\MessageBridge.Domain.csproj",

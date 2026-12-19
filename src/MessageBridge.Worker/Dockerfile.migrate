@@ -1,29 +1,29 @@
 # syntax=docker/dockerfile:1.7
 
 ARG DOTNET_SDK_IMAGE_DIGEST=75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e
-ARG DOTNET_ASPNET_IMAGE_DIGEST=48d998547a4ababd526e52f9d11420393ca8671648025978813ec7f46feae8b4
+ARG DOTNET_RUNTIME_DEPS_IMAGE_DIGEST=6c24e072639199a4011f1d8538c104c80b4fb18bc950af1d649fa30360f16d9f
 
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0@sha256:${DOTNET_SDK_IMAGE_DIGEST} AS build
 ARG BUILDARCH
 ARG TARGETARCH
 WORKDIR /src
 
-COPY . .
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl unzip \
     && case "${BUILDARCH}" in \
         amd64) protoc_arch=x86_64 ;; \
         arm64) protoc_arch=aarch_64 ;; \
-        *) echo "Unsupported BUILDARCH=$BUILDARCH" >&2 && exit 1 ;; \
-        esac \
+        *) echo "Unsupported BUILDARCH=${BUILDARCH}" >&2 && exit 1 ;; \
+       esac \
     && curl -fLsSo /tmp/protoc.zip "https://github.com/protocolbuffers/protobuf/releases/download/v28.0/protoc-28.0-linux-${protoc_arch}.zip" \
     && unzip -q /tmp/protoc.zip -d /tmp/protoc \
     && rm -rf /var/lib/apt/lists/* /tmp/protoc.zip \
     && chmod +x /tmp/protoc/bin/protoc
+COPY . .
 RUN rm -f global.json && DOTNET_NOLOGO=1 dotnet tool restore
 RUN case "${TARGETARCH}" in \
-    amd64) migration_runtime=linux-x64 ;; \
-    arm64) migration_runtime=linux-arm64 ;; \
+    amd64) migration_runtime=linux-musl-x64 ;; \
+    arm64) migration_runtime=linux-musl-arm64 ;; \
     *) echo "Unsupported TARGETARCH=$TARGETARCH" >&2 && exit 1 ;; \
     esac \
     && export PROTOC=/tmp/protoc/bin/protoc \
@@ -54,11 +54,14 @@ RUN case "${TARGETARCH}" in \
       --output /out/migrate \
       --force
 
+FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/runtime-deps:10.0-alpine3.25-extra@sha256:${DOTNET_RUNTIME_DEPS_IMAGE_DIGEST} AS runtime-deps
+RUN --mount=type=bind,source=eng/container-rootfs.sh,target=/prepare.sh sh /prepare.sh
 
-FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/aspnet:10.0@sha256:${DOTNET_ASPNET_IMAGE_DIGEST} AS runtime
+FROM scratch AS runtime
+COPY --from=runtime-deps /rootfs/ /
+ENV APP_UID=1654 DOTNET_RUNNING_IN_CONTAINER=true
 WORKDIR /app
 
-COPY --from=build /out/migrate /app/migrate
-RUN chmod +x /app/migrate
-USER 1000
+COPY --from=build --chmod=755 /out/migrate /app/migrate
+USER ${APP_UID}
 ENTRYPOINT ["/app/migrate"]

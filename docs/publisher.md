@@ -1,5 +1,17 @@
 # MessageBridge Publisher Guide
 
+## Typed utility messages
+
+Use `IMessageBridgePublisher.PublishUtilityAsync(SendUtilityCommand, cancellationToken)` after commit or `IMessageBridgeOutboxWriter.EnqueueUtilityAsync(SendUtilityCommand, cancellationToken)` inside the product transaction. Store the stable message ID and deadline with the business decision. Configure `UtilityApplication`, `UtilityKeyVariable`, `DefaultTenantId`, allowed tenants and a nonempty `EnvironmentPrefix`. Only the product and its receiving worker receive the per-application key. Configure and start the receiving queue before publishing.
+
+[The sample receipt](../samples/MessageBridge.SampleClient/SamplePublisher.cs) uses the seeded field order. For the PDF variant add `Document = new Document { ObjectRef = "doc-demo-1042-v1", Filename = "INV-1042.pdf" }` and use a registered file and an explicit matching invoice schema. For an approved link use `Document = new Document { DeliveryMode = "SecureLink", Url = productUrl }`. For an approved image use delivery mode `Image` with a scoped object reference. Never combine a URL and a file reference. A transport acknowledgment does not establish provider acceptance. See [configuration and examples](phase-2.md).
+
+The component values are display strings. Use day first with a four-digit year and consistent separators. `15/01/2027`, `15-01-2027` and `15.01.2027` all mean 15 January. ISO dates such as `2027-01-15` and English month names such as `15 January 2027` are also supported. The worker forwards the original spelling. Invoice references may contain slash-separated parts such as `INV/2026-27/1042`. Amounts accept `INR 1,250.00`, `Rs. 1,250.00` and `₹ 1,250.00`. Keep every value within its published length limit. The opaque transaction ID is separate from the displayed invoice number.
+
+Promotional wording is checked in template copy. Text values can contain names such as `Special Offers Mart` in any named or numbered field. Products must supply only the approved transactional data. Do not insert promotions or other messages into parameters. Text validation still rejects authentication phrases, inline URLs, braces and control characters.
+
+For SecureLink supply the exact approved prefix followed by the product path and query, for example `2026/1042?token=demo%2Fvalue&v=1` or `?token=demo%2Fvalue`. The full suffix must fit the approved button limit. The worker preserves case, percent escapes, slashes and query order. Avoid fragments, storage signatures and traversal segments. Never log the complete URL.
+
 `MessageBridge.Publisher` provides a typed API for publishing WhatsApp and email confirmation commands.
 
 ## API Surface

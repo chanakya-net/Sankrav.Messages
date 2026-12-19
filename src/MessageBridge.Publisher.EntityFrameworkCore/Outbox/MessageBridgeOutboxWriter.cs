@@ -1,3 +1,4 @@
+using MessageBridge.Publisher.Internal;
 using System.Text.Json;
 using ErrorOr;
 using MessageBridge.Publisher.Requests;
@@ -40,7 +41,26 @@ public sealed class MessageBridgeOutboxWriter(DbContext context) : IMessageBridg
             return prepared.Errors;
         }
 
-        var envelope = prepared.Value;
+        return await StoreAsync(prepared.Value, cancellationToken);
+    }
+
+    public async Task<ErrorOr<MessageBridgePublisherResult>> EnqueueUtilityAsync(
+        Contracts.V2.SendUtilityCommand request, CancellationToken cancellationToken = default)
+    {
+        if (_publisher == null || _protection == null)
+        {
+            throw new InvalidOperationException("Resolve through AddMessageBridgeOutboxPublisher.");
+        }
+        var result = _publisher.PrepareUtility(request);
+        if (result.IsError)
+        {
+            return result.Errors;
+        }
+        return await StoreAsync(result.Value, cancellationToken);
+    }
+
+    private async Task<MessageBridgePublisherResult> StoreAsync(MessageBridgePublisherEnvelope envelope, CancellationToken token)
+    {
         var row = new MessageBridgeOutboxMessage
         {
             Id = Guid.NewGuid().ToString("N"),
@@ -52,8 +72,8 @@ public sealed class MessageBridgeOutboxWriter(DbContext context) : IMessageBridg
             CreatedAtUtc = DateTime.UtcNow,
             ProtectionVersion = 1
         };
-        row.Payload = Protector(_protection, row).Protect(envelope.Payload);
-        await WriteAsync(row, cancellationToken);
+        row.Payload = Protector(_protection!, row).Protect(envelope.Payload);
+        await WriteAsync(row, token);
         return new MessageBridgePublisherResult(row.MessageId, row.CorrelationId, envelope.Headers["x-tenant-id"]);
     }
 

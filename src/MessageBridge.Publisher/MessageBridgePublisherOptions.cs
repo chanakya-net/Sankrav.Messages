@@ -7,6 +7,9 @@ public sealed class MessageBridgePublisherOptions
     [RegularExpression("^[a-z0-9_-]*$")]
     public string EnvironmentPrefix { get; set; } = string.Empty;
 
+    public string UtilityApplication { get; set; } = "";
+    public string UtilityKeyVariable { get; set; } = "";
+
     [Required]
     public string DefaultTenantId { get; set; } = string.Empty;
 

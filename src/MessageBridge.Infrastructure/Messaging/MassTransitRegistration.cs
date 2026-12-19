@@ -21,6 +21,8 @@ public static class MassTransitRegistration
         var topologyOptions = configuration.GetSection(MessageBridgeTopologyOptions.SectionName)
             .Get<MessageBridgeTopologyOptions>() ?? new MessageBridgeTopologyOptions();
 
+        var utility = Catalog.CatalogSettings.Load(configuration);
+        Delivery.UtilityRoutes.Register(services, utility);
         RegisterDependencies(services, configuration);
         services.AddMassTransit(bus =>
         {
@@ -38,6 +40,7 @@ public static class MassTransitRegistration
                 }
 
                 cfg.UseDelayedMessageScheduler();
+                Delivery.UtilityRoutes.Configure(cfg, ctx, utility, topologyOptions.EnvironmentPrefix);
                 cfg.ConfigureEndpoints(ctx);
             });
         });

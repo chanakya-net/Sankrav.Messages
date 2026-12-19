@@ -3,6 +3,7 @@
     <Project Path="samples/MessageBridge.SampleClient/MessageBridge.SampleClient.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/MessageBridge.Admin/MessageBridge.Admin.csproj" />
     <Project Path="src/MessageBridge.Application/MessageBridge.Application.csproj" />
     <Project Path="src/MessageBridge.Contracts/MessageBridge.Contracts.csproj" />
     <Project Path="src/MessageBridge.Domain/MessageBridge.Domain.csproj" />
@@ -12,6 +13,7 @@
     <Project Path="src/MessageBridge.Worker/MessageBridge.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/MessageBridge.Admin.Tests/MessageBridge.Admin.Tests.csproj" />
     <Project Path="tests/MessageBridge.Application.Tests/MessageBridge.Application.Tests.csproj" />
     <Project Path="tests/MessageBridge.Contracts.Tests/MessageBridge.Contracts.Tests.csproj" />
     <Project Path="tests/MessageBridge.Domain.Tests/MessageBridge.Domain.Tests.csproj" />

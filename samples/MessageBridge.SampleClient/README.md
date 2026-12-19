@@ -1,5 +1,7 @@
 # Local publisher sample
 
+Use `--direct --utility` or `--outbox --utility` for the synthetic shared payment receipt. Follow the [isolated simulated worker exercise](../../docs/phase-2.md#worker-and-product-configuration) for required settings, operator publication and verification. Keep v2 writers off until readers are configured.
+
 Start the [Compose stack](../../docs/local-development.md). In its default configuration the worker blocks external sends. The following commands use synthetic data and print only the broker acknowledgment.
 
 ```sh

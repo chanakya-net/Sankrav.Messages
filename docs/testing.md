@@ -1,5 +1,15 @@
 # Testing Guide
 
+See [Phase 2 verification](phase-2-verification.md) for local simulation, access control, RabbitMQ, PostgreSQL and browser evidence. The unit filter includes Admin.Tests. Run the browser exercise only against a seeded local simulation with a disposable operator. Use the setup in [Phase 2](phase-2.md#start-the-local-catalog). In the browser test directory install Playwright, then set `MB_TEST_OPERATOR` and `MB_TEST_PASSWORD` in the test process. The default URL is https://localhost:5187. Set `MB_CHROMIUM` to an existing executable to reuse a local browser.
+
+```bash
+npm install --no-save --package-lock=false --prefix tests/browser playwright@1.66.1
+tests/browser/node_modules/.bin/playwright install chromium
+node tests/browser/phase2.mjs
+```
+
+This check simulates failed provider reads, import refusal, rate limiting and rejection recovery. It verifies that typing continues through a failed activity request, creates and retires a unique synthetic template and exercises two browser tabs. Its evidence remains in the local database.
+
 Set `DOTNET_ENVIRONMENT=Test` for local integration tests. The suite uses Testcontainers and fake HTTP. To use a cached RabbitMQ delayed exchange plugin v4.0.7 set `MESSAGEBRIDGE_RABBITMQ_PLUGIN` to its absolute path. The fixture verifies the pinned SHA-256 digest. Keep the [authorized Meta test](phase-1.md) outside CI.
 
 Complete reference for local unit tests, Docker-backed integration tests, coverage gates, CI behavior, and troubleshooting.
@@ -301,6 +311,7 @@ review against `main`.
 | quality | — | Layer dependencies, ESLint, Stylelint and rule tests |
 | coverage | — | Merge unit and integration reports and enforce thresholds |
 | workflow-contracts | 5 min | Image build and vulnerability policy checks |
+| admin-image | 60 min | Multi-platform admin build, database smoke test and Trivy |
 | worker-image | 60 min | Multi-platform worker build, smoke test and Trivy |
 | migration-image | 60 min | Multi-platform migration build, smoke test and Trivy |
 

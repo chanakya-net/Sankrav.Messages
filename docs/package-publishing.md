@@ -2,6 +2,10 @@
 
 # Package Publishing
 
+## Phase 2 package pairing
+
+Build all three packages from one revision and assign a new common release version when publishing. Test the package set before promotion. Phase 2 introduces `Contracts.V2`, `PublishUtilityAsync` and `EnqueueUtilityAsync`. Existing protected outbox columns are reused. Follow the [reader-first rollout and compatibility matrix](phase-2.md#compatibility-and-rollback). This change publishes no packages.
+
 Release matching contracts, publisher and outbox versions together. Use the [compatibility matrix](phase-1.md#release-compatibility) and verify v1 decoding before upgrading a dispatcher.
 
 MessageBridge NuGet packages are published through a dedicated workflow, not through the normal CI pipeline.

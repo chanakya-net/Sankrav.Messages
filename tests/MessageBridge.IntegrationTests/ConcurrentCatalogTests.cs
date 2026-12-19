@@ -1,0 +1,61 @@
+using MessageBridge.Infrastructure.Catalog;
+using MessageBridge.Infrastructure.Persistence;
+using MessageBridge.Infrastructure.Providers;
+using MessageBridge.IntegrationTests.Fixtures;
+using MessageBridge.IntegrationTests.Persistence;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Shouldly;
+
+namespace MessageBridge.IntegrationTests;
+
+[Collection(IntegrationTestCollection.Name)]
+public sealed class ConcurrentCatalogTests(IntegrationEnvironmentFixture fixture)
+{
+    [Fact]
+    public async Task Two_replicas_claim_one_operation_and_one_grant_version()
+    {
+        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        var db = scenario.DbContext;
+        var settings = new CatalogSettings { Sender = new WhatsAppOptions { Mode = WhatsAppMode.Simulated } };
+        await CatalogFixtures.SeedAsync(db, settings);
+        db.ChangeTracker.Clear();
+        var repo = new TemplateCatalog(db, settings);
+        var revision = await repo.Revisions.SingleAsync(r => r.Key == "payment_received" && r.Variant == "Text" && r.Locale == "en-US");
+        var options = new DbContextOptionsBuilder<MessageBridgeDbContext>().UseNpgsql(db.Database.GetConnectionString()).Options;
+        async Task<Guid> SubmitAsync(string actor)
+        {
+            await using var replica = new MessageBridgeDbContext(options);
+            return (await new TemplateCatalog(replica, settings).QueueAsync(revision.Id, 1, true, actor)).Id;
+        }
+        var attempts = await Task.WhenAll(SubmitAsync("alpha"), SubmitAsync("beta"));
+        attempts.Distinct().Count().ShouldBe(1);
+        await ApproveAsync(repo, settings);
+        var change = new Decision(revision.Id, "Text", 0, "Publish", "test", null);
+        async Task<int> PublishAsync(string actor)
+        {
+            await using var replica = new MessageBridgeDbContext(options);
+            try
+            {
+                var catalog = new TemplateCatalog(replica, settings);
+                await catalog.PublishAsync("retail", revision.Key, revision.Locale, change, actor);
+                return 200;
+            }
+            catch (CatalogError error)
+            {
+                return error.Status;
+            }
+        }
+        var results = await Task.WhenAll(PublishAsync("alpha"), PublishAsync("beta"));
+        results.Order().ShouldBe([200, 409]);
+        (await repo.Grants.CountAsync()).ShouldBe(1);
+        (await repo.History.CountAsync(a => a.Action == "Publish")).ShouldBe(1);
+        (await repo.History.CountAsync(a => a.Action == "Create")).ShouldBe(1);
+    }
+
+    private static async Task ApproveAsync(TemplateCatalog repo, CatalogSettings settings)
+    {
+        using var http = new HttpClient();
+        await repo.ProcessAsync(new CatalogClient(http, settings, new EphemeralDataProtectionProvider()), default);
+    }
+}

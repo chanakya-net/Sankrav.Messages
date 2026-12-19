@@ -94,6 +94,8 @@ assert_image_job() {
     "$job must read its isolated GHA cache."
   assert_contains "$block" "cache-to: type=gha,mode=max,scope=$image" \
     "$job must write its isolated GHA cache."
+  assert_contains "$block" "run: bash .github/scripts/tests/runtime-image-contents.test.sh messagebridge-$image:validation" \
+    "$job must check the contents of the scanned runtime image."
   assert_contains "$block" "run: bash .github/scripts/tests/$contract_test" \
     "$job must run the existing runtime image contract."
   assert_contains "$block" 'load: true' "$job must load a local image for scanning."
@@ -182,6 +184,9 @@ assert_image_job worker-image worker src/MessageBridge.Worker/Dockerfile \
   worker-image-contract.test.sh
 assert_image_job migration-image migrate src/MessageBridge.Worker/Dockerfile.migrate \
   migration-image-contract.test.sh
+assert_image_job admin-image admin src/MessageBridge.Admin/Dockerfile \
+  admin-image-contract.test.sh
+assert_trivy_policy admin-image admin
 assert_trivy_policy worker-image worker
 assert_trivy_policy migration-image migrate
 assert_workflow_contract_job

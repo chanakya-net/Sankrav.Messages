@@ -2,6 +2,8 @@
 
 # Deployment Guide
 
+For the private Phase 2 test environment, follow [the additive migration and rollout guide](phase-2.md#compatibility-and-rollback). The new Admin image serves its client and management API over HTTPS on port 8443. Restrict access to private ingress. The validation workflow builds the image and performs no deployment.
+
 Use [one-command Compose](local-development.md) for development. Review [Phase 1 provider settings and migration order](phase-1.md) before upgrading a worker. Existing diagnostic provider names cannot enable MetaTest. Leave production WhatsApp disabled.
 
 MessageBridge production platform uses OpenTofu for Azure Container Apps and

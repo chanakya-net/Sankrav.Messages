@@ -1,5 +1,13 @@
 # Message Contracts
 
+## Isolated utility command
+
+[SendUtilityCommand](../src/MessageBridge.Contracts/protos/messagebridge/contracts/v2/send_utility_command.proto) uses `messagebridge.contracts.v2` and C# `MessageBridge.Contracts.V2`. V1 stays unchanged. The product supplies an application, tenant, stable message ID, transaction and consent references, phone number, exact locale, logical key and UTC deadline. Ordered header and body entries carry a name or decimal position and a value. A typed button carries its zero-based index, type and value. A document link supplies its own button value. Do not also pass it in Buttons.
+
+The typed outbox stores protected protobuf bytes. The transport wraps v2 bytes in an authenticated `UtilityEnvelope` bound to environment prefix and application route. A legacy message exchange has no binding to that envelope. The worker validates it again against the granted schema. The correlation ID and request timestamp can change on retry. Recipient, expiry, file, URL, consent, transaction and component changes conflict. Keep message IDs unique across products. See [v2 compatibility and rollout](phase-2.md#compatibility-and-rollback).
+
+## Legacy v1
+
 Public contracts live in `MessageBridge.Contracts` and are defined with Protocol Buffers Edition 2023.
 
 ## Edition 2023

@@ -1,5 +1,7 @@
 # Local MessageBridge stack
 
+Use the [private operator and local receipt instructions](phase-2.md#start-the-local-catalog) for Phase 2. The default Compose stack leaves typed test bindings absent and WhatsApp disabled.
+
 From the repository root, with Docker and Compose v2.20 or later, run
 
 ```sh

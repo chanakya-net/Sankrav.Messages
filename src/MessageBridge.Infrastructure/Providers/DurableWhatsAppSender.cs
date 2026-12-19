@@ -144,6 +144,14 @@ public sealed class DurableWhatsAppSender(
         {
             await db.Set<WhatsAppAttempt>().Where(a => a.DispatchId == dispatchId && a.Result == "Submitting")
                 .ExecuteUpdateAsync(u => u.SetProperty(a => a.Result, "Held").SetProperty(a => a.ErrorCode, code), token);
+            var typed = db.Set<WhatsAppDispatch>().Where(d => d.Id == dispatchId && d.Scope != null);
+            await typed.ExecuteUpdateAsync(u => u.SetProperty(d => d.Reason, code), token);
+            await db.MessageProcessingRecords.Where(record => typed.Any(d => d.ProcessingId == record.Id))
+                .ExecuteUpdateAsync(u => u.SetProperty(record => record.Status, Domain.Processing.ProcessingStatus.Abandoned)
+                    .SetProperty(record => record.FailureReason, code)
+                    .SetProperty(record => record.ProcessedAt, DateTimeOffset.UtcNow), token);
+            await db.Set<Catalog.MediaPreparation>().Where(m => m.DispatchId == dispatchId)
+                .ExecuteUpdateAsync(u => u.SetProperty(m => m.State, "Held"), token);
             await db.Set<ProtectedWhatsAppPayload>().Where(p => p.DispatchId == dispatchId).ExecuteDeleteAsync(token);
         }
         await transaction.CommitAsync(token);

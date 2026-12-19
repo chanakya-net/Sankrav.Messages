@@ -54,8 +54,8 @@ validate_dockerfile() {
     'Worker ASP.NET base-image digest must be pinned.'
   require_pattern '^FROM --platform=\$BUILDPLATFORM mcr\.microsoft\.com/dotnet/sdk:10\.0@sha256:\$\{DOTNET_SDK_IMAGE_DIGEST\} AS build$' "$DOCKERFILE_PATH" \
     'Worker build stage must use the digest-pinned .NET 10 SDK image.'
-  require_pattern '^FROM --platform=\$TARGETPLATFORM mcr\.microsoft\.com/dotnet/aspnet:10\.0@sha256:\$\{DOTNET_ASPNET_IMAGE_DIGEST\} AS runtime$' "$DOCKERFILE_PATH" \
-    'Worker runtime stage must use the digest-pinned .NET 10 ASP.NET image.'
+  require_pattern '^FROM --platform=\$TARGETPLATFORM mcr\.microsoft\.com/dotnet/aspnet:10\.0-alpine3\.25-extra@sha256:\$\{DOTNET_ASPNET_IMAGE_DIGEST\} AS runtime-deps$' "$DOCKERFILE_PATH" \
+    'Worker runtime dependencies must use the digest-pinned ASP.NET 10 Alpine extra image.'
   require_pattern '^ARG BUILDARCH$' "$DOCKERFILE_PATH" \
     'Worker build stage must declare BUILDARCH.'
   require_pattern '^ARG TARGETARCH$' "$DOCKERFILE_PATH" \

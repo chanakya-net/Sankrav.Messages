@@ -33,6 +33,21 @@ public sealed partial class MetaCloudApiSender(HttpClient client, IOptions<Whats
             return new(WhatsAppOutcome.Blocked, "WhatsApp.Policy");
         }
 
+        return await SubmitAsync(message, template, cancellationToken);
+    }
+
+    internal async Task<WhatsAppReceipt> SubmitAsync(WhatsAppMessage message, object template, CancellationToken cancellationToken)
+    {
+        var options = settings.Value;
+        if (options.Mode == WhatsAppMode.Simulated)
+        {
+            return new(WhatsAppOutcome.Simulated);
+        }
+        if (options.Mode != WhatsAppMode.MetaTest || message.RecipientPhoneNumber != options.AllowedTestRecipient ||
+            new WhatsAppOptionsValidator().Validate(null, options).Failed)
+        {
+            return new(WhatsAppOutcome.Blocked, "WhatsApp.Policy");
+        }
         cancellationToken.ThrowIfCancellationRequested();
         using var request = new HttpRequestMessage(HttpMethod.Post,
             $"https://graph.facebook.com/{options.GraphVersion}/{options.PhoneNumberId}/messages");

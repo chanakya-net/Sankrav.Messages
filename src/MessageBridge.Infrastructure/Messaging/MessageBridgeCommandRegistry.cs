@@ -1,4 +1,5 @@
 using MessageBridge.Contracts.V1;
+using MessageBridge.Contracts.V2;
 using Google.Protobuf;
 
 namespace MessageBridge.Infrastructure.Messaging;
@@ -7,6 +8,8 @@ public static class MessageBridgeCommandRegistry
 {
     private static readonly MessageBridgeCommandDescriptor[] AllDescriptors =
     [
+        MessageBridgeCommandDescriptor.Create<SendUtilityCommand>(
+            nameof(SendUtilityCommand), message => message.ToByteArray(), bytes => SendUtilityCommand.Parser.ParseFrom(bytes)),
         MessageBridgeCommandDescriptor.Create<SendWhatsAppMessageCommand>(
             nameof(SendWhatsAppMessageCommand),
             message => message.ToByteArray(),

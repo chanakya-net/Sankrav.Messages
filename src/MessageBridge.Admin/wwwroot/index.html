@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Templates · MessageBridge</title>
+    <link rel="stylesheet" href="/admin.css" />
+    <script type="module" src="/admin.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <div class="brand"><span class="mark" aria-hidden="true">M</span> MessageBridge</div>
+        <div id="account" class="actions"></div>
+      </div>
+    </header>
+    <main>
+      <div id="alert" role="alert" tabindex="-1" hidden></div>
+      <div id="notice" role="status">Checking access…</div>
+      <div id="activity-notice" role="status"></div>
+      <div id="view"></div>
+    </main>
+    <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  </body>
+</html>

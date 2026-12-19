@@ -2,6 +2,8 @@
 
 # Bootstrap and Deployment Runbook
 
+Follow the [Phase 2 reader and rollback sequence](../phase-2.md#compatibility-and-rollback) and verify [the test record](../phase-2-verification.md). Never connect the utility queues to the old worker. Preserve the catalog, session store, audit, key rings and held attempts during rollback.
+
 For the isolated WhatsApp pilot, follow the [Phase 1 migration and rollback sequence](../phase-1.md) before starting any publisher. Leave MetaLive locked.
 
 Complete this runbook in order. It is for an empty account and uses only the
