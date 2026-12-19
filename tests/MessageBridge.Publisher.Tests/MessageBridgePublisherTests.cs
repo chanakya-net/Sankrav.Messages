@@ -13,6 +13,38 @@ namespace MessageBridge.Publisher.Tests;
 public sealed class MessageBridgePublisherTests
 {
     [Fact]
+    public async Task OrderConfirmation_accepts_only_dated_test_orders_in_US_English()
+    {
+        var transport = new FakeTransport();
+        var publisher = BuildPublisher(transport, new MessageBridgePublisherOptions { DefaultTenantId = "tenant" });
+        var request = new SendWhatsAppMessageRequest
+        {
+            PhoneNumber = "+14155552671",
+            TemplateId = "jaspers_market_order_confirmation_v1"
+        };
+        (await publisher.PublishWhatsAppMessageAsync(request)).IsError.Should().BeTrue();
+        request.TestOrderDeliveryDate = new DateOnly(2026, 12, 18);
+        request.Body = "free text";
+        (await publisher.PublishWhatsAppMessageAsync(request)).IsError.Should().BeTrue();
+        request.Body = "";
+        request.LanguageCode = "fr-FR";
+        (await publisher.PublishWhatsAppMessageAsync(request)).IsError.Should().BeTrue();
+        request.LanguageCode = "en-US";
+        request.TemplateId = "hello_world";
+        (await publisher.PublishWhatsAppMessageAsync(request)).IsError.Should().BeTrue();
+        transport.LastEnvelope.Should().BeNull();
+        request.TemplateId = "jaspers_market_order_confirmation_v1";
+        (await publisher.PublishWhatsAppMessageAsync(request)).IsError.Should().BeFalse();
+        var command = SendWhatsAppMessageCommand.Parser.ParseFrom(transport.LastEnvelope!.Payload);
+        command.TemplateParameters.Should().Equal(new Dictionary<string, string>
+        {
+            ["1"] = "John Doe",
+            ["2"] = "123456",
+            ["3"] = "Dec 18, 2026"
+        });
+    }
+
+    [Fact]
     public async Task PublishWhatsAppMessage_PublishesProtobufPayloadAndMetadata()
     {
         var fakeTransport = new FakeTransport();
@@ -44,7 +76,8 @@ public sealed class MessageBridgePublisherTests
         fakeTransport.LastEnvelope.RoutingKey.Should().Be("messagebridge.whatsapp.send");
         fakeTransport.LastEnvelope.Headers["Content-Type"].Should().Be("application/x-protobuf");
         fakeTransport.LastEnvelope.Headers["MessageBridge-Command"].Should().Be("SendWhatsAppMessageCommand");
-        fakeTransport.LastEnvelope.Headers["MessageBridge-MessageUrn"].Should().Be("urn:message:MessageBridge.Contracts.V1:SendWhatsAppMessageCommand");
+        fakeTransport.LastEnvelope.Headers["MessageBridge-MessageUrn"].Should().Be(
+            "urn:message:MessageBridge.Contracts.V1:SendWhatsAppMessageCommand");
         fakeTransport.LastEnvelope.Headers["x-format"].Should().Be("protobuf");
     }
 
@@ -55,7 +88,7 @@ public sealed class MessageBridgePublisherTests
         var subject = BuildPublisher(fakeTransport, new MessageBridge.Publisher.MessageBridgePublisherOptions
         {
             DefaultTenantId = "tenant-allowed",
-            AllowedTenantIds = new[] { "tenant-allowed", "tenant-other" },
+            AllowedTenantIds = ["tenant-allowed", "tenant-other"],
             EmailRoutingKey = "messagebridge.email.confirm",
         });
 
@@ -91,7 +124,7 @@ public sealed class MessageBridgePublisherTests
         var subject = BuildPublisher(fakeTransport, new MessageBridge.Publisher.MessageBridgePublisherOptions
         {
             DefaultTenantId = "tenant-default",
-            AllowedTenantIds = new[] { "tenant-allowed" },
+            AllowedTenantIds = ["tenant-allowed"],
         });
 
         var request = new SendEmailConfirmationRequest
@@ -334,7 +367,28 @@ public sealed class MessageBridgePublisherTests
         transport.ReceivedCancellationToken.Should().Be(cancellation.Token);
     }
 
-    private static MessageBridge.Publisher.IMessageBridgePublisher BuildPublisher(
+    [Fact]
+    public async Task Unlisted_WhatsApp_tenant_is_rejected_before_publish()
+    {
+        var transport = new FakeTransport();
+        var publisher = BuildPublisher(transport, new MessageBridgePublisherOptions
+        {
+            DefaultTenantId = "allowed",
+            AllowedTenantIds = ["allowed"]
+        });
+        var result = await publisher.PublishWhatsAppMessageAsync(new SendWhatsAppMessageRequest
+        {
+            TenantId = "denied",
+            PhoneNumber = "+14155552671",
+            TemplateId = "hello_world"
+        });
+
+        result.IsError.Should().BeTrue();
+        result.FirstError.Type.Should().Be(ErrorOr.ErrorType.Validation);
+        transport.LastEnvelope.Should().BeNull();
+    }
+
+    private static MessageBridge.Publisher.DirectMessageBridgePublisher BuildPublisher(
         FakeTransport transport,
         MessageBridge.Publisher.MessageBridgePublisherOptions options)
     {

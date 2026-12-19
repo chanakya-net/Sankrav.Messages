@@ -51,7 +51,10 @@ public sealed class SendEmailConfirmationHandlerTests
             CorrelationId: null,
             RequestedAtUtc: DateTimeOffset.UtcNow);
 
-        var providerMock = new StubEmailConfirmationSender { FailWith = Error.Failure("Provider.ServiceDown", "Email service unavailable") };
+        var providerMock = new StubEmailConfirmationSender
+        {
+            FailWith = Error.Failure("Provider.ServiceDown", "Email service unavailable")
+        };
         var storeMock = new StubMessageProcessingStore();
         var tenantConfigMock = new StubTenantConfigurationProvider();
         var rateLimiterMock = new StubProviderRateLimiter();
@@ -78,7 +81,10 @@ public sealed class SendEmailConfirmationHandlerTests
 
         var providerMock = new StubEmailConfirmationSender();
         var storeMock = new StubMessageProcessingStore();
-        var tenantConfigMock = new StubTenantConfigurationProvider { FailWith = Error.NotFound("Tenant.NotFound", "Tenant does not exist") };
+        var tenantConfigMock = new StubTenantConfigurationProvider
+        {
+            FailWith = Error.NotFound("Tenant.NotFound", "Tenant does not exist")
+        };
         var rateLimiterMock = new StubProviderRateLimiter();
         var handler = new SendEmailConfirmationHandler(providerMock, storeMock, tenantConfigMock, rateLimiterMock);
 
@@ -105,7 +111,10 @@ public sealed class SendEmailConfirmationHandlerTests
         var providerMock = new StubEmailConfirmationSender();
         var storeMock = new StubMessageProcessingStore();
         var tenantConfigMock = new StubTenantConfigurationProvider();
-        var rateLimiterMock = new StubProviderRateLimiter { FailWith = Error.Validation("RateLimit.Exceeded", "Rate limit exceeded") };
+        var rateLimiterMock = new StubProviderRateLimiter
+        {
+            FailWith = Error.Validation("RateLimit.Exceeded", "Rate limit exceeded")
+        };
         var handler = new SendEmailConfirmationHandler(providerMock, storeMock, tenantConfigMock, rateLimiterMock);
 
         var result = await handler.Handle(command);
@@ -129,7 +138,10 @@ public sealed class SendEmailConfirmationHandlerTests
             RequestedAtUtc: DateTimeOffset.UtcNow);
 
         var providerMock = new StubEmailConfirmationSender();
-        var storeMock = new StubMessageProcessingStore { FailWith = Error.Failure("Store.WriteError", "Failed to record message") };
+        var storeMock = new StubMessageProcessingStore
+        {
+            FailWith = Error.Failure("Store.WriteError", "Failed to record message")
+        };
         var tenantConfigMock = new StubTenantConfigurationProvider();
         var rateLimiterMock = new StubProviderRateLimiter();
         var handler = new SendEmailConfirmationHandler(providerMock, storeMock, tenantConfigMock, rateLimiterMock);
@@ -165,10 +177,14 @@ public sealed class SendEmailConfirmationHandlerTests
         public async Task<ErrorOr<Success>> SendAsync(EmailConfirmation email, string tenantId)
         {
             if (Cancel)
+            {
                 throw new OperationCanceledException();
+            }
 
             if (FailWith is not null)
+            {
                 return FailWith.Value;
+            }
 
             SentEmails.Add(email);
             await Task.Delay(1);
@@ -183,7 +199,9 @@ public sealed class SendEmailConfirmationHandlerTests
         public async Task<ErrorOr<Success>> RecordMessageSentAsync(string messageId, string tenantId)
         {
             if (FailWith is not null)
+            {
                 return FailWith.Value;
+            }
 
             await Task.Delay(1);
             return new Success();
@@ -197,7 +215,9 @@ public sealed class SendEmailConfirmationHandlerTests
         public async Task<ErrorOr<TenantConfiguration>> GetTenantConfigAsync(string tenantId)
         {
             if (FailWith is not null)
+            {
                 return FailWith.Value;
+            }
 
             await Task.Delay(1);
             return new TenantConfiguration(tenantId, IsActive: true);
@@ -211,7 +231,9 @@ public sealed class SendEmailConfirmationHandlerTests
         public async Task<ErrorOr<Success>> CheckRateLimitAsync(string tenantId, string providerType)
         {
             if (FailWith is not null)
+            {
                 return FailWith.Value;
+            }
 
             await Task.Delay(1);
             return new Success();

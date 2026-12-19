@@ -1,3 +1,5 @@
+> **Historical reference.** The current pipeline only builds and validates. Release, infrastructure and deployment workflows mentioned here have been removed.
+
 # Migration Failure Runbook
 
 A delivery migration occurs before its worker revision changes. Never attempt a

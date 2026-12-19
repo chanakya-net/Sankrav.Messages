@@ -7,9 +7,16 @@ public sealed class MessageProcessingRecordConfiguration : IEntityTypeConfigurat
 {
     public void Configure(EntityTypeBuilder<MessageProcessingRecord> builder)
     {
+        ArgumentNullException.ThrowIfNull(builder);
         builder.ToTable("message_processing_history");
 
         builder.HasKey(record => record.Id);
+        builder.Property(r => r.ApplicationId).HasColumnName("application_id");
+        builder.Property(r => r.TenantId).HasColumnName("tenant_id");
+        builder.Property(r => r.CorrelationId).HasColumnName("correlation_id");
+        builder.Property(r => r.Version).IsRowVersion();
+        builder.HasIndex(r => new { r.ApplicationId, r.TenantId, r.MessageType, r.MessageId })
+            .HasDatabaseName("ux_processing_scope").IsUnique();
 
         builder.Property(record => record.Id)
             .HasColumnName("id")

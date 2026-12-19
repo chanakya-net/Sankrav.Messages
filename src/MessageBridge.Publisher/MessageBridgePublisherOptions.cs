@@ -4,6 +4,9 @@ namespace MessageBridge.Publisher;
 
 public sealed class MessageBridgePublisherOptions
 {
+    [RegularExpression("^[a-z0-9_-]*$")]
+    public string EnvironmentPrefix { get; set; } = string.Empty;
+
     [Required]
     public string DefaultTenantId { get; set; } = string.Empty;
 

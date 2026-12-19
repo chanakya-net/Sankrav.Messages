@@ -32,6 +32,20 @@ internal sealed class DirectMessageBridgePublisher : IMessageBridgePublisher
         SendWhatsAppMessageRequest request,
         CancellationToken cancellationToken = default)
     {
+        var result = await PrepareWhatsAppAsync(request, cancellationToken);
+        if (result.IsError)
+        {
+            return result.Errors;
+        }
+
+        var envelope = result.Value;
+        await _transport.PublishAsync(envelope, cancellationToken);
+        return new MessageBridgePublisherResult(envelope.MessageId, envelope.CorrelationId, envelope.Headers["x-tenant-id"]);
+    }
+
+    internal async Task<ErrorOr<MessageBridgePublisherEnvelope>> PrepareWhatsAppAsync(
+        SendWhatsAppMessageRequest request, CancellationToken cancellationToken)
+    {
         if (request is null)
         {
             return Error.Validation("publisher.request", "Request cannot be null.");
@@ -49,15 +63,12 @@ internal sealed class DirectMessageBridgePublisher : IMessageBridgePublisher
             return ValidationErrors(validation);
         }
 
-        var envelope = BuildEnvelope(
+        return BuildEnvelope(
             _options.WhatsAppRoutingKey,
             "SendWhatsAppMessageCommand",
             "urn:message:MessageBridge.Contracts.V1:SendWhatsAppMessageCommand",
             MessageBridgePayloadSerializer.SerializeWhatsApp(normalized.Value.Request),
             normalized.Value);
-
-        await _transport.PublishAsync(envelope, cancellationToken);
-        return new MessageBridgePublisherResult(normalized.Value.MessageId, normalized.Value.CorrelationId, normalized.Value.TenantId);
     }
 
     public async Task<ErrorOr<MessageBridgePublisherResult>> PublishEmailConfirmationAsync(
@@ -86,9 +97,7 @@ internal sealed class DirectMessageBridgePublisher : IMessageBridgePublisher
             "SendEmailConfirmationCommand",
             "urn:message:MessageBridge.Contracts.V1:SendEmailConfirmationCommand",
             MessageBridgePayloadSerializer.SerializeEmail(normalized.Value.Request),
-            normalized.Value.MessageId,
-            normalized.Value.CorrelationId,
-            normalized.Value.TenantId);
+            normalized.Value);
 
         await _transport.PublishAsync(envelope, cancellationToken);
         return new MessageBridgePublisherResult(normalized.Value.MessageId, normalized.Value.CorrelationId, normalized.Value.TenantId);
@@ -97,25 +106,14 @@ internal sealed class DirectMessageBridgePublisher : IMessageBridgePublisher
     private static Error[] ValidationErrors(FluentValidation.Results.ValidationResult validation) =>
         [.. validation.Errors.Select(error => Error.Validation(error.PropertyName ?? "PublisherRequest", error.ErrorMessage))];
 
-    private MessageBridgePublisherEnvelope BuildEnvelope(
+    private MessageBridgePublisherEnvelope BuildEnvelope<T>(
         string routingKey,
         string commandName,
         string messageUrn,
         byte[] payload,
-        NormalizedRequest<SendWhatsAppMessageRequest> normalized)
+        NormalizedRequest<T> normalized)
     {
-        return BuildEnvelope(routingKey, commandName, messageUrn, payload, normalized.MessageId, normalized.CorrelationId, normalized.TenantId);
-    }
-
-    private MessageBridgePublisherEnvelope BuildEnvelope(
-        string routingKey,
-        string commandName,
-        string messageUrn,
-        byte[] payload,
-        string messageId,
-        string correlationId,
-        string tenantId)
-    {
+        var (tenantId, messageId, correlationId, _) = normalized;
         return new MessageBridgePublisherEnvelope(
             _options.ExchangeName,
             routingKey,
@@ -129,6 +127,8 @@ internal sealed class DirectMessageBridgePublisher : IMessageBridgePublisher
                 ["x-command-type"] = commandName,
                 ["x-tenant-id"] = tenantId,
                 ["x-format"] = "protobuf",
+                ["x-environment"] = _options.EnvironmentPrefix,
+                ["x-traceparent"] = Activity.Current?.Id ?? string.Empty,
             },
             payload);
     }
@@ -156,6 +156,7 @@ internal sealed class DirectMessageBridgePublisher : IMessageBridgePublisher
                 PhoneNumber = request.PhoneNumber,
                 TemplateId = request.TemplateId,
                 Body = request.Body,
+                TestOrderDeliveryDate = request.TestOrderDeliveryDate,
                 LanguageCode = request.LanguageCode,
                 MessageId = messageId,
                 CorrelationId = correlationId,

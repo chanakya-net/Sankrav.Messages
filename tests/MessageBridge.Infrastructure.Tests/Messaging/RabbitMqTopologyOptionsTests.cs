@@ -73,15 +73,15 @@ public sealed class RabbitMqTopologyOptionsTests
     [Fact]
     public void RoutingKey_ReturnsLowercaseMessageType()
     {
-        var opts = new MessageBridgeTopologyOptions();
-        opts.RoutingKey("SendWhatsAppMessage").ShouldBe("sendwhatsappmessage");
+        _ = new MessageBridgeTopologyOptions();
+        MessageBridgeTopologyOptions.RoutingKey("SendWhatsAppMessage").ShouldBe("sendwhatsappmessage");
     }
 
     [Fact]
     public void RoutingKey_IsNotPrefixed_EvenWhenPrefixSet()
     {
-        var opts = new MessageBridgeTopologyOptions { EnvironmentPrefix = "prod" };
-        opts.RoutingKey("SendEmailConfirmation").ShouldBe("sendemailconfirmation");
+        _ = new MessageBridgeTopologyOptions { EnvironmentPrefix = "prod" };
+        MessageBridgeTopologyOptions.RoutingKey("SendEmailConfirmation").ShouldBe("sendemailconfirmation");
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class RabbitMqTopologyOptionsTests
     public void RoutingKey_EmptyMessageType_ThrowsArgumentException()
     {
         var opts = new MessageBridgeTopologyOptions();
-        Should.Throw<ArgumentException>(() => opts.RoutingKey(string.Empty));
+        Should.Throw<ArgumentException>(() => MessageBridgeTopologyOptions.RoutingKey(string.Empty));
     }
 
     // --- RabbitMqOptionsValidator ---
@@ -295,7 +295,7 @@ public sealed class RabbitMqTopologyOptionsTests
     [Fact]
     public void RoutingKey_WithNumbers_PreservesCase()
     {
-        var opts = new MessageBridgeTopologyOptions();
-        opts.RoutingKey("SendNotification2FA").ShouldBe("sendnotification2fa");
+        _ = new MessageBridgeTopologyOptions();
+        MessageBridgeTopologyOptions.RoutingKey("SendNotification2FA").ShouldBe("sendnotification2fa");
     }
 }

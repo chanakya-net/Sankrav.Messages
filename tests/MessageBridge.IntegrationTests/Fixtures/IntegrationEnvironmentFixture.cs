@@ -37,6 +37,8 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
     private PostgreSqlContainer? _postgres;
     private RabbitMqContainer? _rabbitMq;
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
     public async Task InitializeAsync()
     {
         try
@@ -207,23 +209,24 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
     /// <summary>Returns the depth of a queue with the exact topology name.</summary>
     public async Task<int> GetQueueDepthAsync(string queueName)
     {
-        var result = await _rabbitMq!.ExecAsync(["rabbitmqctl", "list_queues", "name", "messages"]);
-        if (result.ExitCode != 0)
+        using var deadline = new CancellationTokenSource(AssertionTimeout);
+        var factory = new RabbitMQ.Client.ConnectionFactory
         {
-            throw new InvalidOperationException(
-                $"Could not read RabbitMQ queue depth: {result.Stderr}");
-        }
-
-        foreach (var line in result.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            Uri = new Uri(GetRabbitMqConnectionString()),
+            AutomaticRecoveryEnabled = false
+        };
+        await using var connection = await factory.CreateConnectionAsync(deadline.Token);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: deadline.Token);
+        try
         {
-            var columns = line.Split('\t', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (columns.Length == 2 && columns[0] == queueName)
-            {
-                return int.TryParse(columns[1], out var depth) ? depth : 0;
-            }
+            var queue = await channel.QueueDeclarePassiveAsync(queueName, deadline.Token);
+            return checked((int)queue.MessageCount);
         }
-
-        return 0;
+        catch (RabbitMQ.Client.Exceptions.OperationInterruptedException e) when (e.ShutdownReason?.ReplyCode == 404)
+        {
+            // A fault queue is created only on the first fault. Never declare it from the test.
+            return 0;
+        }
     }
 
     /// <summary>RabbitMQ connection string with credentials redacted, safe for logging/reporting.</summary>
@@ -249,18 +252,25 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
     /// <summary>Polls until the environment is ready, bounded by the 120-second readiness ceiling.</summary>
     public static Task<T> PollUntilReadyAsync<T>(Func<Task<T?>> probe, string? timeoutMessage = null)
         where T : class
-        => PollUntilAsync(probe, ReadinessTimeout, timeoutMessage ?? $"Condition was not ready within {ReadinessTimeout}.");
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        return PollUntilAsync(probe, ReadinessTimeout, timeoutMessage ?? $"Condition was not ready within {ReadinessTimeout}.");
+    }
 
     /// <summary>Polls until an assertion condition holds, bounded by the 30-second assertion ceiling.</summary>
     public static Task<T> PollUntilAssertedAsync<T>(Func<Task<T?>> probe, string? timeoutMessage = null)
         where T : class
-        => PollUntilAsync(probe, AssertionTimeout, timeoutMessage ?? $"Condition was not met within {AssertionTimeout}.");
+    {
+        ArgumentNullException.ThrowIfNull(probe);
+        return PollUntilAsync(probe, AssertionTimeout, timeoutMessage ?? $"Condition was not met within {AssertionTimeout}.");
+    }
 
     /// <summary>Polls until a boolean assertion condition holds.</summary>
     public static async Task PollUntilAssertedAsync(
         Func<Task<bool>> probe,
         string? timeoutMessage = null)
     {
+        ArgumentNullException.ThrowIfNull(probe);
         await PollUntilAsync(
             async () => await probe() ? BooleanProbeResult.Instance : null,
             AssertionTimeout,
@@ -273,6 +283,7 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
         TimeSpan observationWindow,
         string failureMessage)
     {
+        ArgumentNullException.ThrowIfNull(probe);
         var deadline = DateTimeOffset.UtcNow.Add(observationWindow);
         while (DateTimeOffset.UtcNow < deadline)
         {
@@ -322,9 +333,10 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
     {
         using var cancellation = new CancellationTokenSource(ReadinessTimeout);
         using var httpClient = new HttpClient();
-        var plugin = await httpClient.GetByteArrayAsync(
-            DelayedExchangePluginUrl,
-            cancellation.Token);
+        var localPath = Environment.GetEnvironmentVariable("MESSAGEBRIDGE_RABBITMQ_PLUGIN");
+        var plugin = string.IsNullOrEmpty(localPath)
+            ? await httpClient.GetByteArrayAsync(DelayedExchangePluginUrl, cancellation.Token)
+            : await File.ReadAllBytesAsync(localPath, cancellation.Token);
         var expectedHash = Convert.FromHexString(DelayedExchangePluginSha256);
         var actualHash = SHA256.HashData(plugin);
 
@@ -348,11 +360,13 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
     private static async Task CaptureAndDisposeAsync(
         IContainer container,
         string containerName,
         Func<string> getConnectionString,
-        ICollection<string> failures)
+        List<string> failures)
     {
         var captureFailure = await ContainerLogCapture.CaptureAsync(
             container,
@@ -373,6 +387,8 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
     private static async Task TryDisposeAsync(MessageBridgeDbContext dbContext)
     {
         try
@@ -385,6 +401,8 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
     private async Task TryDropDatabaseAsync(string databaseName)
     {
         try

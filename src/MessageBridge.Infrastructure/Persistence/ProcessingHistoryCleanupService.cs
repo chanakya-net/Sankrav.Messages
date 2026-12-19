@@ -17,6 +17,7 @@ public sealed class ProcessingHistoryCleanupService : BackgroundService
         IOptions<MessageProcessingHistoryOptions> options,
         IHostEnvironment environment)
     {
+        ArgumentNullException.ThrowIfNull(options);
         _contextFactory = contextFactory;
         _options = options.Value;
         _environment = environment;
@@ -46,6 +47,7 @@ public sealed class ProcessingHistoryCleanupService : BackgroundService
         var cutoff = DateTimeOffset.UtcNow - TimeSpan.FromHours(retentionHours);
         var stale = await context.Set<MessageProcessingRecord>()
             .Where(record =>
+                !context.Set<WhatsAppDispatch>().Any(d => d.ProcessingId == record.Id) &&
                 _options.EligibleStatusesForCleanup.Contains(record.Status) &&
                 record.ProcessedAt != null &&
                 record.ProcessedAt < cutoff)

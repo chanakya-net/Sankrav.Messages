@@ -26,7 +26,7 @@ public class MessageBridgeOutboxDispatcherTests
             .UseInMemoryDatabase(nameof(Dispatcher_PublishesPendingMessagesAndMarksOnlySuccessfulRecords))
             .Options;
         var factory = new TestDbContextFactory(contextOptions);
-        await using (var context = await factory.CreateDbContextAsync())
+        await using (var context = factory.CreateDbContext())
         {
             context.OutboxMessages.AddRange(
                 new MessageBridgeOutboxMessage
@@ -54,14 +54,14 @@ public class MessageBridgeOutboxDispatcherTests
             await context.SaveChangesAsync();
         }
 
-        var service = BuildDispatcher(factory, transport, options);
+        using var service = BuildDispatcher(factory, transport, options);
         await service.StartAsync(default);
         await WaitUntilTransportAttemptedAsync(transport, "msg-1", 1);
         await WaitUntilTransportAttemptedAsync(transport, "msg-2", 1);
         await WaitUntilRecordPublishedAsync(factory, "id-1");
         await service.StopAsync(default);
 
-        await using var verifyContext = await factory.CreateDbContextAsync();
+        await using var verifyContext = factory.CreateDbContext();
         var published = await verifyContext.OutboxMessages.FirstAsync(x => x.Id == "id-1");
         var failed = await verifyContext.OutboxMessages.FirstAsync(x => x.Id == "id-2");
 
@@ -91,7 +91,7 @@ public class MessageBridgeOutboxDispatcherTests
             .UseInMemoryDatabase(nameof(Dispatcher_RetriesAndPublishesAfterTransientFailure))
             .Options;
         var factory = new TestDbContextFactory(contextOptions);
-        await using (var context = await factory.CreateDbContextAsync())
+        await using (var context = factory.CreateDbContext())
         {
             context.OutboxMessages.Add(new MessageBridgeOutboxMessage
             {
@@ -107,13 +107,13 @@ public class MessageBridgeOutboxDispatcherTests
             await context.SaveChangesAsync();
         }
 
-        var service = BuildDispatcher(factory, transport, options);
+        using var service = BuildDispatcher(factory, transport, options);
         await service.StartAsync(default);
         await WaitUntilTransportAttemptedAsync(transport, "msg-3", 2);
         await WaitUntilRecordPublishedAsync(factory, "id-3");
         await service.StopAsync(default);
 
-        await using var verifyContext = await factory.CreateDbContextAsync();
+        await using var verifyContext = factory.CreateDbContext();
         var message = await verifyContext.OutboxMessages.FirstAsync(x => x.Id == "id-3");
         message.PublishedAtUtc.ShouldNotBeNull();
         transport.Attempts["msg-3"].ShouldBe(2);
@@ -134,7 +134,7 @@ public class MessageBridgeOutboxDispatcherTests
             .Options;
         var factory = new TestDbContextFactory(contextOptions);
 
-        await using (var context = await factory.CreateDbContextAsync())
+        await using (var context = factory.CreateDbContext())
         {
             context.OutboxMessages.AddRange(
                 new MessageBridgeOutboxMessage
@@ -176,14 +176,14 @@ public class MessageBridgeOutboxDispatcherTests
             await context.SaveChangesAsync();
         }
 
-        var cleanupService = new MessageBridgeOutboxCleanupHostedService<TestDbContext>(
+        using var cleanupService = new MessageBridgeOutboxCleanupHostedService<TestDbContext>(
             factory,
             Options.Create(options));
         await cleanupService.StartAsync(default);
         await WaitUntilRecordRemovedAsync(factory, "id-4");
         await cleanupService.StopAsync(default);
 
-        await using var verifyContext = await factory.CreateDbContextAsync();
+        await using var verifyContext = factory.CreateDbContext();
         verifyContext.OutboxMessages.Any(x => x.Id == "id-4").ShouldBeFalse();
         verifyContext.OutboxMessages.Any(x => x.Id == "id-5").ShouldBeTrue();
         verifyContext.OutboxMessages.Any(x => x.Id == "id-6").ShouldBeTrue();
@@ -203,7 +203,7 @@ public class MessageBridgeOutboxDispatcherTests
             .Options;
         var factory = new TestDbContextFactory(contextOptions);
 
-        await using (var context = await factory.CreateDbContextAsync())
+        await using (var context = factory.CreateDbContext())
         {
             context.OutboxMessages.Add(new MessageBridgeOutboxMessage
             {
@@ -220,13 +220,13 @@ public class MessageBridgeOutboxDispatcherTests
             await context.SaveChangesAsync();
         }
 
-        var cleanupService = new MessageBridgeOutboxCleanupHostedService<TestDbContext>(
+        using var cleanupService = new MessageBridgeOutboxCleanupHostedService<TestDbContext>(
             factory,
             Options.Create(options));
         await cleanupService.StartAsync(default);
         await cleanupService.StopAsync(default);
 
-        await using var verifyContext = await factory.CreateDbContextAsync();
+        await using var verifyContext = factory.CreateDbContext();
         verifyContext.OutboxMessages.Any(x => x.Id == "id-7").ShouldBeTrue();
     }
 
@@ -244,22 +244,21 @@ public class MessageBridgeOutboxDispatcherTests
     private sealed class FakeTransport : IMessageBridgePublisherTransport
     {
         private readonly IDictionary<string, int> _failures;
-        private readonly ConcurrentDictionary<string, int> _attempts = new();
 
         public FakeTransport(IDictionary<string, int> failures)
         {
             _failures = failures;
         }
 
-        public IReadOnlyDictionary<string, int> Attempts => _attempts;
+        public ConcurrentDictionary<string, int> Attempts { get; } = new();
         public ConcurrentDictionary<string, MessageBridgePublisherEnvelope> Envelopes { get; } = new();
 
         public bool HasAttempt(string messageId, int count) =>
-            _attempts.TryGetValue(messageId, out var attempts) && attempts >= count;
+            Attempts.TryGetValue(messageId, out var attempts) && attempts >= count;
 
         public Task PublishAsync(MessageBridgePublisherEnvelope envelope, CancellationToken cancellationToken)
         {
-            var attempt = _attempts.AddOrUpdate(envelope.MessageId, 1, (_, count) => count + 1);
+            var attempt = Attempts.AddOrUpdate(envelope.MessageId, 1, (_, count) => count + 1);
             Envelopes[envelope.MessageId] = envelope;
 
             if (_failures.TryGetValue(envelope.MessageId, out var failureCount) && attempt <= failureCount)
@@ -282,8 +281,6 @@ public class MessageBridgeOutboxDispatcherTests
 
         public TestDbContext CreateDbContext() => new TestDbContext(_options);
 
-        public ValueTask<TestDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            new(CreateDbContext());
     }
 
     private sealed class TestDbContext : DbContext
@@ -316,7 +313,7 @@ public class MessageBridgeOutboxDispatcherTests
         await WaitUntilAsync(
             async () =>
             {
-                await using var context = await factory.CreateDbContextAsync();
+                await using var context = factory.CreateDbContext();
                 return await context.OutboxMessages.AnyAsync(x => x.Id == id && x.PublishedAtUtc != null);
             },
             TimeSpan.FromSeconds(1),
@@ -330,7 +327,7 @@ public class MessageBridgeOutboxDispatcherTests
         await WaitUntilAsync(
             async () =>
             {
-                await using var context = await factory.CreateDbContextAsync();
+                await using var context = factory.CreateDbContext();
                 return !await context.OutboxMessages.AnyAsync(x => x.Id == recordId);
             },
             TimeSpan.FromSeconds(1),

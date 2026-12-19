@@ -1,4 +1,4 @@
-﻿namespace MessageBridge.Worker;
+namespace MessageBridge.Worker;
 
 public class Class1
 {

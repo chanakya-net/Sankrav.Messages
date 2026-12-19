@@ -46,12 +46,17 @@ def main() -> int:
         assert excluded not in report_text, f"excluded output contains {excluded}"
     ET.parse(exclusion_report)
 
-    passing = assert_case("passing", 0, "Combined line: 94.4% (17/18)")
-    assert "Combined branch: 88.9% (8/9)" in passing
+    passing = assert_case("passing", 0, "Combined line: 100.0% (18/18)")
+    assert "Combined branch: 90.0% (9/10)" in passing
     assert "Project LowProject line: 100.0% (9/9)" in passing
-    assert_case("low-combined-line", 1, "FAIL: Combined line 60.0% below 85.0%")
-    assert_case("low-combined-branch", 1, "FAIL: Combined branch 25.0% below 80.0%")
-    assert_case("low-project-line", 1, "FAIL: Project LowProject line 70.0% below 80.0%")
+    assert_case("low-combined-line", 1, "FAIL: Combined line 60.0% below 93.0%")
+    assert_case("low-combined-branch", 1, "FAIL: Combined branch 25.0% below 90.0%")
+    assert_case("low-project-line", 1, "FAIL: Project LowProject line 70.0% below 93.0%")
+    merged = subprocess.run(
+        [sys.executable, str(VALIDATOR), str(FIXTURES / "passing"), "--merged"],
+        capture_output=True, text=True, check=False,
+    )
+    assert merged.returncode == 1 and "branch 90.0% below 93.0%" in merged.stdout
     assert run("passing").stdout == passing
     print("coverage self-tests passed: thresholds, deterministic output, approved exclusion fixture")
     return 0

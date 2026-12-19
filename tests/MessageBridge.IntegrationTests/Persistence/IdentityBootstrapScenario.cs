@@ -54,9 +54,9 @@ internal sealed class IdentityBootstrapScenario : IAsyncDisposable
 
     public Task ApplyAsync() => RunBootstrapAsync(Development, "apply");
 
-    public Task ApplyAsync(IdentityDatabaseTarget target) => RunBootstrapAsync(target, "apply");
+    public static Task ApplyAsync(IdentityDatabaseTarget target) => RunBootstrapAsync(target, "apply");
 
-    public Task VerifyAsync(IdentityDatabaseTarget target) => RunBootstrapAsync(target, "verify");
+    public static Task VerifyAsync(IdentityDatabaseTarget target) => RunBootstrapAsync(target, "verify");
 
     public Task<NpgsqlConnection> OpenRuntimeConnectionAsync()
         => OpenRoleConnectionAsync(Development.RuntimeRole, Development);
@@ -64,7 +64,7 @@ internal sealed class IdentityBootstrapScenario : IAsyncDisposable
     public Task<NpgsqlConnection> OpenMigratorConnectionAsync()
         => OpenRoleConnectionAsync(Development.MigratorRole, Development);
 
-    public Task<NpgsqlConnection> OpenRuntimeConnectionAsync(IdentityDatabaseTarget target)
+    public static Task<NpgsqlConnection> OpenRuntimeConnectionAsync(IdentityDatabaseTarget target)
         => OpenRoleConnectionAsync(target.RuntimeRole, target);
 
     public Task<NpgsqlConnection> OpenDevelopmentRuntimeConnectionToAsync(
@@ -75,12 +75,12 @@ internal sealed class IdentityBootstrapScenario : IAsyncDisposable
         IdentityDatabaseTarget target)
         => OpenRoleConnectionAsync(Development.MigratorRole, target);
 
-    public Task<NpgsqlConnection> OpenProductionRuntimeConnectionToAsync(
+    public static Task<NpgsqlConnection> OpenProductionRuntimeConnectionToAsync(
         IdentityDatabaseTarget production,
         IdentityDatabaseTarget target)
         => OpenRoleConnectionAsync(production.RuntimeRole, target);
 
-    public Task<NpgsqlConnection> OpenProductionMigratorConnectionToAsync(
+    public static Task<NpgsqlConnection> OpenProductionMigratorConnectionToAsync(
         IdentityDatabaseTarget production,
         IdentityDatabaseTarget target)
         => OpenRoleConnectionAsync(production.MigratorRole, target);
@@ -108,7 +108,7 @@ internal sealed class IdentityBootstrapScenario : IAsyncDisposable
         }
     }
 
-    private async Task RunBootstrapAsync(IdentityDatabaseTarget target, string mode)
+    private static async Task RunBootstrapAsync(IdentityDatabaseTarget target, string mode)
     {
         await using var connection = new NpgsqlConnection(target.ConnectionString);
         await connection.OpenAsync();

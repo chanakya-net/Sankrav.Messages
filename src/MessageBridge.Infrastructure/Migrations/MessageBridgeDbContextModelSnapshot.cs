@@ -29,9 +29,17 @@ namespace MessageBridge.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("ApplicationId")
+                        .HasColumnType("text")
+                        .HasColumnName("application_id");
+
                     b.Property<int>("AttemptCount")
                         .HasColumnType("integer")
                         .HasColumnName("attempt_count");
+
+                    b.Property<string>("CorrelationId")
+                        .HasColumnType("text")
+                        .HasColumnName("correlation_id");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -75,9 +83,19 @@ namespace MessageBridge.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("status");
 
+                    b.Property<string>("TenantId")
+                        .HasColumnType("text")
+                        .HasColumnName("tenant_id");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id");
 
@@ -88,7 +106,177 @@ namespace MessageBridge.Infrastructure.Migrations
                     b.HasIndex("MessageId", "MessageType")
                         .IsUnique();
 
+                    b.HasIndex("ApplicationId", "TenantId", "MessageType", "MessageId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_processing_scope");
+
                     b.ToTable("message_processing_history", (string)null);
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Persistence.ProtectedWhatsAppPayload", b =>
+                {
+                    b.Property<Guid>("DispatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Ciphertext")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("KeyVersion")
+                        .HasColumnType("integer");
+
+                    b.HasKey("DispatchId");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("whatsapp_retry_payload", (string)null);
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Persistence.WhatsAppAttempt", b =>
+                {
+                    b.Property<Guid>("DispatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("AcceptedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CallbackReference")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ErrorCode")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("NextEligibleAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ProviderCode")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ProviderId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ProviderStatus")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("ProviderSubcode")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("SenderId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TraceReference")
+                        .HasColumnType("text");
+
+                    b.HasKey("DispatchId", "Number");
+
+                    b.HasIndex("CallbackReference")
+                        .IsUnique();
+
+                    b.HasIndex("SenderId", "ProviderId")
+                        .IsUnique()
+                        .HasFilter("\"ProviderId\" IS NOT NULL");
+
+                    b.ToTable("whatsapp_attempt", (string)null);
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Persistence.WhatsAppDispatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ApplicationId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("DestinationDigest")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Locale")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Policy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ProcessingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("TemplateRevision")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("TransactionReference")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProcessingId")
+                        .IsUnique();
+
+                    b.ToTable("whatsapp_dispatch", (string)null);
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Persistence.ProtectedWhatsAppPayload", b =>
+                {
+                    b.HasOne("MessageBridge.Infrastructure.Persistence.WhatsAppDispatch", null)
+                        .WithOne()
+                        .HasForeignKey("MessageBridge.Infrastructure.Persistence.ProtectedWhatsAppPayload", "DispatchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Persistence.WhatsAppAttempt", b =>
+                {
+                    b.HasOne("MessageBridge.Infrastructure.Persistence.WhatsAppDispatch", null)
+                        .WithMany()
+                        .HasForeignKey("DispatchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Persistence.WhatsAppDispatch", b =>
+                {
+                    b.HasOne("MessageBridge.Infrastructure.Persistence.MessageProcessingRecord", null)
+                        .WithOne()
+                        .HasForeignKey("MessageBridge.Infrastructure.Persistence.WhatsAppDispatch", "ProcessingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

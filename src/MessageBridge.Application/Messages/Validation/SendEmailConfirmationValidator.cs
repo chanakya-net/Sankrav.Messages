@@ -3,9 +3,9 @@ using FluentValidation;
 
 namespace MessageBridge.Application.Messages.Validation;
 
-public sealed class SendEmailConfirmationValidator : AbstractValidator<SendEmailConfirmation>
+public sealed partial class SendEmailConfirmationValidator : AbstractValidator<SendEmailConfirmation>
 {
-    private static readonly Regex TokenUrlBlocker = new(@"(?i)^\s*https?://", RegexOptions.Compiled);
+    private static readonly Regex TokenUrlBlocker = MatchTokenUrlBlocker();
 
     public SendEmailConfirmationValidator()
     {
@@ -46,4 +46,7 @@ public sealed class SendEmailConfirmationValidator : AbstractValidator<SendEmail
             .LessThanOrEqualTo(_ => DateTimeOffset.UtcNow.AddMinutes(5))
             .WithMessage("RequestedAtUtc must not be too far in the future.");
     }
+
+    [GeneratedRegex(@"(?i)^\s*https?://", RegexOptions.Compiled)]
+    private static partial Regex MatchTokenUrlBlocker();
 }

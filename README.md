@@ -24,27 +24,23 @@ dotnet test MessageBridge.UnitTests.slnf -c Release
 dotnet test tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj -c Release
 ```
 
+### Build and quality checks
+
+Pull requests and pushes to main run read-only validation. CI builds the solution, samples, packages
+and container images, tests the code, measures coverage and scans images. It publishes no releases
+and deploys to no environments. Historical infrastructure and runbooks remain for reference.
+
 See [**Testing Guide**](docs/testing.md) for complete instructions, coverage validation, single-test filters, and CI behavior.
 
 ### Local Development Setup
 
-Start optional Docker Compose services for manual application testing (not required for automated tests):
+From the repository root, start PostgreSQL, RabbitMQ, database migrations and the worker in one command.
 
-```bash
-# Start RabbitMQ and PostgreSQL for local development
-docker-compose up -d
-
-# Build the solution
-dotnet build MessageBridge.sln
+```sh
+docker compose up --build -d --wait
 ```
 
-Services available at:
-
-- **RabbitMQ** AMQP: `localhost:5672` (credentials: `guest/guest`)
-- **RabbitMQ Management**: `http://localhost:15672`
-- **PostgreSQL**: `localhost:5432` (database: `messagebridge_dev`, credentials: `dev/dev`)
-
-Stop services with `docker-compose down`.
+Check [worker readiness](http://127.0.0.1:5280/health/ready). The migration job exits with code 0. The other three services remain healthy. WhatsApp defaults to Disabled. See [local development](docs/local-development.md) for ports, troubleshooting and shutdown.
 
 ## Architecture Overview
 
@@ -69,7 +65,7 @@ Stop services with `docker-compose down`.
            │
     ┌──────▼──────────────────────────┐
     │  RabbitMQ                       │
-    │  ├─ Commands Exchange           │
+    │  ├─ Endpoint exchanges           │
     │  ├─ WhatsApp Queue              │
     │  └─ Email Confirmation Queue    │
     └──────────────────────────────────┘
@@ -90,18 +86,19 @@ Stop services with `docker-compose down`.
 - **[Publisher Guide](docs/publisher.md)** — Direct & outbox modes, registration, usage examples
 - **[Sample Client](samples/MessageBridge.SampleClient/README.md)** — Complete working example (direct & outbox)
 - **[Operations](docs/operations.md)** — Health checks, retries, error queues, idempotency, cleanup
-- **[Deployment](docs/deployment.md)** — Container configuration, CloudAMQP setup, secrets, production decisions
+- **[Archived deployment notes](docs/deployment.md)** — Container configuration, CloudAMQP setup, secrets, production decisions
 
 ## Publishing Messages
 
 ### Direct Mode
 
-Publishes directly to RabbitMQ (lowest latency):
+Register a MassTransit RabbitMQ bus with publisher confirmations and start it before publishing. Use the same prefix as the worker.
 
 ```csharp
 services.AddMessageBridgePublisher(opts =>
 {
-    opts.DefaultTenantId = "tenant-1";
+    opts.DefaultTenantId = "local-test";
+    opts.EnvironmentPrefix = "local";
     opts.ExchangeName = "messagebridge.commands";
     opts.WhatsAppRoutingKey = "whatsapp.send";
     opts.EmailRoutingKey = "email.confirmation";
@@ -111,19 +108,19 @@ var publisher = serviceProvider.GetRequiredService<IMessageBridgePublisher>();
 
 await publisher.PublishWhatsAppMessageAsync(new SendWhatsAppMessageRequest
 {
-    TenantId = "tenant-1",
+    TenantId = "local-test",
     PhoneNumber = "+1234567890",
-    TemplateId = "welcome",
-    Body = "Hello!"
+    TemplateId = "hello_world",
+    LanguageCode = "en-US"
 });
 ```
 
 ### Outbox Mode
 
-Transactional outbox pattern (guarantees delivery):
+For durable intent, register the publisher above plus the product context and outbox services.
 
 ```csharp
-services.AddDbContext<AppDbContext>(opts => opts.UseNpgsql(...));
+services.AddDbContextFactory<AppDbContext>(opts => opts.UseNpgsql(...));
 services.AddMessageBridgeOutboxPublisher<AppDbContext>(opts =>
 {
     opts.BatchSize = 100;
@@ -144,29 +141,27 @@ Messages are written to the outbox table atomically with your business transacti
 
 - **Typed API** — request DTOs validated before publish
 - **Multi-tenant** — tenant ID required on every publish call
-- **Transport-agnostic** — direct or outbox modes, all via same interface
+- **RabbitMQ** — direct and EF outbox paths share typed command routing
 - **Protobuf contracts** — versioned, breaking-change detected at build time
 - **Built-in retries** — exponential backoff with configurable limits
-- **Idempotent** — message IDs and correlation IDs generated automatically
+- **Idempotency** — reuse the same business message ID across retries
 - **Observable** — structured logging, distributed tracing, health endpoints
 
 ### Provider delivery status
 
-The registered WhatsApp and email senders are placeholders. A successful sender result is a `simulated` acknowledgement only; it does not mean a provider accepted or delivered a message. Logs and metadata mark these results with `delivery_status=simulated`, and do not include recipient or credential data.
-
-`MessageBridge:Providers:WhatsAppProviderName` and `MessageBridge:Providers:EmailProviderName` are reserved diagnostic labels. Loading values for them from Azure Key Vault or another secrets provider does not enable delivery. Real provider adapters and provider API integration are out of scope.
+WhatsApp supports Disabled, Simulated and allowlisted MetaTest modes. MetaLive remains locked. Email stays simulated. See [Phase 1 verification](docs/phase-1.md) for provider evidence, rollback and retention.
 
 ## Important Security Notes
 
 ⚠️ **Credentials & Secrets**
 
 - **Never commit credentials** to version control (`.gitignore` protects `.env` files)
-- **Local development** uses placeholder credentials (`guest/guest` for RabbitMQ, `dev/dev` for PostgreSQL)
+- **Local development** uses placeholder credentials (`bridge/bridge-local` for RabbitMQ, `dev/dev` for PostgreSQL)
 - **CloudAMQP credentials** → use a secrets provider (e.g. Azure Key Vault, Kubernetes Secrets, environment variables)
 - **Credential rotation** → update secrets in your provider; running instances must restart to pick up new values
 - **No credential logging** — the framework never logs connection strings, tokens, or sensitive payload data
 
-See [Deployment](docs/deployment.md) for secrets configuration in production.
+The [deployment notes](docs/deployment.md) describe the previous production configuration.
 
 ## Project Structure
 
@@ -232,9 +227,9 @@ Use the markdown and link checks above before publishing doc-only changes.
 
 | Command | Purpose |
 | --- | --- |
-| `docker-compose up -d` | Start local RabbitMQ & PostgreSQL |
-| `docker-compose down` | Stop services |
-| `docker-compose ps` | Check service status & health |
+| `docker compose up --build -d --wait` | Start the local stack |
+| `docker compose down` | Stop services |
+| `docker compose ps` | Check service status & health |
 | `dotnet build MessageBridge.sln` | Compile all projects |
 | `dotnet test MessageBridge.sln` | Run all tests |
 | `dotnet publish src/MessageBridge.Worker -c Release` | Build worker for deployment |
@@ -244,16 +239,16 @@ Use the markdown and link checks above before publishing doc-only changes.
 ## Troubleshooting
 
 **Build fails with "project not found"**
-→ Ensure Docker Compose is running: `docker-compose ps`
+→ Ensure Docker Compose is running: `docker compose ps`
 
 **RabbitMQ management UI unreachable**
-→ Check container: `docker-compose logs rabbitmq`
+→ Check container: `docker compose logs rabbitmq`
 
 **PostgreSQL connection timeout**
-→ Wait 10–15 seconds for health check, then retry. Check logs: `docker-compose logs postgres`
+→ Wait 10–15 seconds for health check, then retry. Check logs: `docker compose logs postgres`
 
 **Tests fail with "address already in use"**
-→ Ports 5432, 5672, 15672 in use. Run `lsof -i :5432` (macOS/Linux) or `netstat -ano | findstr :5432` (Windows)
+→ Ports 5436, 5672, 15672, 5280 in use. Run `lsof -i :5436` (macOS/Linux) or `netstat -ano | findstr :5436` (Windows)
 
 ## Contributing
 

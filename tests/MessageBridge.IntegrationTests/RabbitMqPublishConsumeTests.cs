@@ -18,12 +18,113 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Wolverine;
+using MessageBridge.Publisher;
+using MessageBridge.Publisher.Requests;
+using MessageBridge.Publisher.EntityFrameworkCore;
+using MessageBridge.Publisher.EntityFrameworkCore.Outbox;
 
 namespace MessageBridge.IntegrationTests;
 
 [Collection(IntegrationTestCollection.Name)]
 public sealed class RabbitMqPublishConsumeTests(IntegrationEnvironmentFixture fixture)
 {
+    [Fact]
+    public async Task DirectEmailReachesTypedWorker()
+    {
+        await using var harness = await MessagingHarness.StartAsync(fixture);
+        var sent = await harness.Services.GetRequiredService<IMessageBridgePublisher>()
+            .PublishEmailConfirmationAsync(new SendEmailConfirmationRequest
+            {
+                ConfirmationCode = "code",
+                Email = "ada@example.com"
+            });
+        await harness.WaitForCompletedAsync(sent.Value.MessageId, nameof(SendEmailConfirmationCommand));
+        harness.EmailConfirmations.Should().ContainSingle().Which.ConfirmationToken.Should().Be("code");
+    }
+
+    [Fact]
+    public async Task UnboundExchangeFailsClosed()
+    {
+        await using var harness = await MessagingHarness.StartAsync(fixture);
+        var services = new ServiceCollection();
+        services.AddSingleton(harness.Services.GetRequiredService<IBus>());
+        services.AddMessageBridgePublisher(o =>
+        {
+            o.DefaultTenantId = "tenant-integration";
+            o.EnvironmentPrefix = IntegrationEnvironmentFixture.CreateUniqueTopologyPrefix();
+        });
+        await using var provider = services.BuildServiceProvider();
+        var publisher = provider.GetRequiredService<IMessageBridgePublisher>();
+        var act = () => publisher.PublishWhatsAppMessageAsync(new SendWhatsAppMessageRequest
+        {
+            PhoneNumber = "+14155552671",
+            TemplateId = "hello_world"
+        });
+        await act.Should().ThrowAsync<Exception>();
+        harness.WhatsAppMessages.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RealPublisherReachesTypedWorker(bool outbox)
+    {
+        await using var harness = await MessagingHarness.StartAsync(fixture);
+        using var trace = new System.Diagnostics.Activity("publisher");
+        trace.Start();
+        var request = new SendWhatsAppMessageRequest
+        {
+            MessageId = Guid.NewGuid().ToString("N"),
+            CorrelationId = Guid.NewGuid().ToString("N"),
+            PhoneNumber = "+14155552671",
+            TemplateId = "welcome",
+            LanguageCode = "en-US",
+            Body = "Ada"
+        };
+        if (outbox)
+        {
+            await PublishThroughOutboxAsync(harness, request);
+        }
+        else
+        {
+            var result = await harness.Services.GetRequiredService<IMessageBridgePublisher>()
+                .PublishWhatsAppMessageAsync(request);
+            result.IsError.Should().BeFalse();
+        }
+        var record = await harness.WaitForCompletedAsync(request.MessageId, nameof(SendWhatsAppMessageCommand));
+        record.TenantId.Should().Be("tenant-integration");
+        record.CorrelationId.Should().Be(request.CorrelationId);
+        record.ProviderMetadata.RootElement.GetProperty("traceparent").GetString().Should().Be(trace.Id);
+        var message = harness.WhatsAppMessages.Should().ContainSingle().Which;
+        message.CorrelationId.Should().Be(request.CorrelationId);
+        message.TemplateLanguage.Should().Be(request.LanguageCode);
+        message.TemplateParameters!["body"].Should().Be(request.Body);
+    }
+
+    private static async Task PublishThroughOutboxAsync(MessagingHarness harness, SendWhatsAppMessageRequest request)
+    {
+        await using var scope = harness.Services.CreateAsyncScope();
+        var writer = scope.ServiceProvider.GetRequiredService<IMessageBridgeOutboxWriter>();
+        var db = scope.ServiceProvider.GetRequiredService<OutboxTestDbContext>();
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            (await writer.EnqueueWhatsAppAsync(request)).IsError.Should().BeFalse();
+            await db.SaveChangesAsync();
+            await transaction.RollbackAsync();
+        }
+        db.ChangeTracker.Clear();
+        (await db.Set<MessageBridgeOutboxMessage>().CountAsync()).Should().Be(0);
+        harness.WhatsAppMessages.Should().BeEmpty();
+        request.MessageId = Guid.NewGuid().ToString("N");
+        (await writer.EnqueueWhatsAppAsync(request)).IsError.Should().BeFalse();
+        var row = db.ChangeTracker.Entries<MessageBridgeOutboxMessage>().Single();
+        row.State.Should().Be(EntityState.Added);
+        row.Entity.ProtectionVersion.Should().Be(1);
+        await db.SaveChangesAsync();
+        await IntegrationEnvironmentFixture.PollUntilAssertedAsync(() =>
+            db.Set<MessageBridgeOutboxMessage>().AnyAsync(m => m.PublishedAtUtc != null));
+    }
+
     [Fact]
     public async Task PublishWhatsAppMessage_RoutesThroughProductionConsumerAndPersistsCompletedHistory()
     {
@@ -135,10 +236,15 @@ public sealed class RabbitMqPublishConsumeTests(IntegrationEnvironmentFixture fi
                 builder.Configuration,
                 whatsAppSender,
                 emailSender);
+            builder.Services.AddDbContextFactory<OutboxTestDbContext>(o => o.UseNpgsql(connectionString));
+            builder.Services.AddMessageBridgeOutboxPublisher<OutboxTestDbContext>(o => o.PollIntervalMilliseconds = 50);
             var host = builder.Build();
 
             try
             {
+                await using var db = host.Services.GetRequiredService<IDbContextFactory<OutboxTestDbContext>>()
+                    .CreateDbContext();
+                await db.Database.ExecuteSqlRawAsync(db.Database.GenerateCreateScript());
                 await host.StartAsync();
                 return new MessagingHarness(host, database, whatsAppSender, emailSender);
             }
@@ -149,6 +255,8 @@ public sealed class RabbitMqPublishConsumeTests(IntegrationEnvironmentFixture fi
                 throw;
             }
         }
+
+        public IServiceProvider Services => _host.Services;
 
         public Task PublishAsync<T>(T message)
             where T : class =>
@@ -197,7 +305,7 @@ public sealed class RabbitMqPublishConsumeTests(IntegrationEnvironmentFixture fi
 
         private static void ConfigureServices(
             IServiceCollection services,
-            IConfiguration configuration,
+            ConfigurationManager configuration,
             TrackingWhatsAppSender whatsAppSender,
             TrackingEmailSender emailSender)
         {
@@ -208,6 +316,11 @@ public sealed class RabbitMqPublishConsumeTests(IntegrationEnvironmentFixture fi
                 options.StopTimeout = IntegrationEnvironmentFixture.AssertionTimeout;
             });
             services.AddMessageBridgeMassTransit(configuration);
+            services.AddMessageBridgePublisher(o =>
+            {
+                o.DefaultTenantId = "tenant-integration";
+                o.EnvironmentPrefix = configuration["MessageBridge:Topology:EnvironmentPrefix"]!;
+            });
             services.AddMessageBridgeProcessingStore(configuration);
             services.AddSingleton<IWhatsAppMessageSender>(whatsAppSender);
             services.AddSingleton<IEmailConfirmationSender>(emailSender);
@@ -224,10 +337,10 @@ public sealed class RabbitMqPublishConsumeTests(IntegrationEnvironmentFixture fi
 
         public IReadOnlyCollection<WhatsAppMessage> Messages => _messages.ToArray();
 
-        public Task<ErrorOr<Success>> SendAsync(WhatsAppMessage message, string tenantId)
+        public Task<WhatsAppReceipt> SendAsync(WhatsAppMessage message, string tenantId, CancellationToken cancellationToken = default)
         {
             _messages.Enqueue(message);
-            return Task.FromResult<ErrorOr<Success>>(new Success());
+            return Task.FromResult(new WhatsAppReceipt(WhatsAppOutcome.Simulated));
         }
     }
 

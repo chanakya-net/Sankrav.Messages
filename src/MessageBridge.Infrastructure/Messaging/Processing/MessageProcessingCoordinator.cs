@@ -7,21 +7,14 @@ namespace MessageBridge.Infrastructure.Messaging.Processing;
 public sealed class MessageProcessingCoordinator(IMessageProcessingStore processingStore)
 {
     public async Task<bool> ProcessAsync(
-        string messageId,
-        string messageType,
-        string payloadHash,
-        string provider,
-        IReadOnlyDictionary<string, string?> providerMetadata,
+        CreateMessageProcessingRequest createRequest,
         Func<CancellationToken, Task> dispatchAsync,
         CancellationToken cancellationToken = default)
     {
-        var createRequest = new CreateMessageProcessingRequest(
-            messageId,
-            messageType,
-            payloadHash,
-            provider,
-            providerMetadata);
-
+        ArgumentNullException.ThrowIfNull(dispatchAsync);
+        ArgumentNullException.ThrowIfNull(createRequest);
+        var messageId = createRequest.MessageId;
+        var messageType = createRequest.MessageType;
         var createResult = await processingStore.CreateAsync(createRequest, cancellationToken);
         if (createResult.Outcome == CreateMessageProcessingOutcome.Duplicate)
         {

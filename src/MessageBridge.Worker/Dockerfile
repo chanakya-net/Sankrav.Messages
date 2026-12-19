@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
-ARG DOTNET_SDK_IMAGE_DIGEST=e1fc6e423f543119c406d24e2e687d67c569f18f04a37a8b0005d80ad0dcee80
-ARG DOTNET_ASPNET_IMAGE_DIGEST=207cc51496778557731c81ff670333d8ade4a4fec22768fd1be8e78474a84ecf
+ARG DOTNET_SDK_IMAGE_DIGEST=75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e
+ARG DOTNET_ASPNET_IMAGE_DIGEST=48d998547a4ababd526e52f9d11420393ca8671648025978813ec7f46feae8b4
 
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0@sha256:${DOTNET_SDK_IMAGE_DIGEST} AS build
 ARG BUILDARCH
@@ -31,6 +31,8 @@ COPY src/MessageBridge.Worker/MessageBridge.Worker.csproj src/MessageBridge.Work
 RUN DOTNET_NOLOGO=1 PROTOC=/tmp/protoc/bin/protoc \
     dotnet restore src/MessageBridge.Worker/MessageBridge.Worker.csproj
 
+COPY Directory.Build.targets .editorconfig ./
+COPY scripts/quality/SourceSizeAnalyzer.cs scripts/quality/
 COPY src/ src/
 RUN DOTNET_NOLOGO=1 PROTOC=/tmp/protoc/bin/protoc \
     dotnet publish src/MessageBridge.Worker/MessageBridge.Worker.csproj \

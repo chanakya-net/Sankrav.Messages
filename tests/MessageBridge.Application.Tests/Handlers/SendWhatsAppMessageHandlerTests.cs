@@ -25,10 +25,9 @@ public sealed class SendWhatsAppMessageHandlerTests
             RequestedAtUtc: DateTimeOffset.UtcNow);
 
         var providerMock = new StubWhatsAppMessageSender();
-        var storeMock = new StubMessageProcessingStore();
         var tenantConfigMock = new StubTenantConfigurationProvider();
         var rateLimiterMock = new StubProviderRateLimiter();
-        var handler = new SendWhatsAppMessageHandler(providerMock, storeMock, tenantConfigMock, rateLimiterMock);
+        var handler = new SendWhatsAppMessageHandler(providerMock, tenantConfigMock, rateLimiterMock);
 
         var result = await handler.Handle(command);
 
@@ -51,11 +50,13 @@ public sealed class SendWhatsAppMessageHandlerTests
             CorrelationId: null,
             RequestedAtUtc: DateTimeOffset.UtcNow);
 
-        var providerMock = new StubWhatsAppMessageSender { FailWith = Error.Validation("Provider.RateLimited", "Too many requests") };
-        var storeMock = new StubMessageProcessingStore();
+        var providerMock = new StubWhatsAppMessageSender
+        {
+            FailWith = Error.Validation("Provider.RateLimited", "Too many requests")
+        };
         var tenantConfigMock = new StubTenantConfigurationProvider();
         var rateLimiterMock = new StubProviderRateLimiter();
-        var handler = new SendWhatsAppMessageHandler(providerMock, storeMock, tenantConfigMock, rateLimiterMock);
+        var handler = new SendWhatsAppMessageHandler(providerMock, tenantConfigMock, rateLimiterMock);
 
         var result = await handler.Handle(command);
 
@@ -77,10 +78,12 @@ public sealed class SendWhatsAppMessageHandlerTests
             RequestedAtUtc: DateTimeOffset.UtcNow);
 
         var providerMock = new StubWhatsAppMessageSender();
-        var storeMock = new StubMessageProcessingStore();
-        var tenantConfigMock = new StubTenantConfigurationProvider { FailWith = Error.NotFound("Tenant.NotFound", "Tenant does not exist") };
+        var tenantConfigMock = new StubTenantConfigurationProvider
+        {
+            FailWith = Error.NotFound("Tenant.NotFound", "Tenant does not exist")
+        };
         var rateLimiterMock = new StubProviderRateLimiter();
-        var handler = new SendWhatsAppMessageHandler(providerMock, storeMock, tenantConfigMock, rateLimiterMock);
+        var handler = new SendWhatsAppMessageHandler(providerMock, tenantConfigMock, rateLimiterMock);
 
         var result = await handler.Handle(command);
 
@@ -103,10 +106,12 @@ public sealed class SendWhatsAppMessageHandlerTests
             RequestedAtUtc: DateTimeOffset.UtcNow);
 
         var providerMock = new StubWhatsAppMessageSender();
-        var storeMock = new StubMessageProcessingStore();
         var tenantConfigMock = new StubTenantConfigurationProvider();
-        var rateLimiterMock = new StubProviderRateLimiter { FailWith = Error.Validation("RateLimit.Exceeded", "Rate limit exceeded") };
-        var handler = new SendWhatsAppMessageHandler(providerMock, storeMock, tenantConfigMock, rateLimiterMock);
+        var rateLimiterMock = new StubProviderRateLimiter
+        {
+            FailWith = Error.Validation("RateLimit.Exceeded", "Rate limit exceeded")
+        };
+        var handler = new SendWhatsAppMessageHandler(providerMock, tenantConfigMock, rateLimiterMock);
 
         var result = await handler.Handle(command);
 
@@ -129,15 +134,15 @@ public sealed class SendWhatsAppMessageHandlerTests
             RequestedAtUtc: DateTimeOffset.UtcNow);
 
         var providerMock = new StubWhatsAppMessageSender();
-        var storeMock = new StubMessageProcessingStore { FailWith = Error.Failure("Store.WriteError", "Failed to record message") };
+        providerMock.FailWith = Error.Failure("Store.WriteError", "Receipt unavailable");
         var tenantConfigMock = new StubTenantConfigurationProvider();
         var rateLimiterMock = new StubProviderRateLimiter();
-        var handler = new SendWhatsAppMessageHandler(providerMock, storeMock, tenantConfigMock, rateLimiterMock);
+        var handler = new SendWhatsAppMessageHandler(providerMock, tenantConfigMock, rateLimiterMock);
 
         var result = await handler.Handle(command);
 
         result.IsError.ShouldBeTrue();
-        result.FirstError.Code.ShouldBe("Store.WriteError");
+        result.FirstError.Code.ShouldBe("WhatsApp.Held");
     }
 
     [Fact]
@@ -148,7 +153,6 @@ public sealed class SendWhatsAppMessageHandlerTests
         var providerMock = new StubWhatsAppMessageSender { Cancel = true };
         var handler = new SendWhatsAppMessageHandler(
             providerMock,
-            new StubMessageProcessingStore(),
             new StubTenantConfigurationProvider(),
             new StubProviderRateLimiter());
 
@@ -161,31 +165,23 @@ public sealed class SendWhatsAppMessageHandlerTests
         public Error? FailWith { get; set; }
         public bool Cancel { get; set; }
 
-        public async Task<ErrorOr<Success>> SendAsync(WhatsAppMessage message, string tenantId)
+        public async Task<WhatsAppReceipt> SendAsync(
+            WhatsAppMessage message, string tenantId, CancellationToken cancellationToken = default)
         {
             if (Cancel)
+            {
                 throw new OperationCanceledException();
+            }
 
             if (FailWith is not null)
-                return FailWith.Value;
+            {
+                return new WhatsAppReceipt(FailWith.Value.Type == ErrorType.Validation
+                    ? WhatsAppOutcome.Rejected : WhatsAppOutcome.Held, FailWith.Value.Code);
+            }
 
             SentMessages.Add(message);
-            await Task.Delay(1);
-            return new Success();
-        }
-    }
-
-    private sealed class StubMessageProcessingStore : IMessageProcessingStore
-    {
-        public Error? FailWith { get; set; }
-
-        public async Task<ErrorOr<Success>> RecordMessageSentAsync(string messageId, string tenantId)
-        {
-            if (FailWith is not null)
-                return FailWith.Value;
-
-            await Task.Delay(1);
-            return new Success();
+            await Task.Delay(1, cancellationToken);
+            return new WhatsAppReceipt(WhatsAppOutcome.Accepted, ProviderId: "opaque", AcceptedAt: DateTimeOffset.UtcNow);
         }
     }
 
@@ -196,7 +192,9 @@ public sealed class SendWhatsAppMessageHandlerTests
         public async Task<ErrorOr<TenantConfiguration>> GetTenantConfigAsync(string tenantId)
         {
             if (FailWith is not null)
+            {
                 return FailWith.Value;
+            }
 
             await Task.Delay(1);
             return new TenantConfiguration(tenantId, IsActive: true);
@@ -210,7 +208,9 @@ public sealed class SendWhatsAppMessageHandlerTests
         public async Task<ErrorOr<Success>> CheckRateLimitAsync(string tenantId, string providerType)
         {
             if (FailWith is not null)
+            {
                 return FailWith.Value;
+            }
 
             await Task.Delay(1);
             return new Success();

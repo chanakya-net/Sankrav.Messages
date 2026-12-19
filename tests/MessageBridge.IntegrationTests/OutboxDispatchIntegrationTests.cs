@@ -1,3 +1,5 @@
+using Google.Protobuf;
+using MessageBridge.Contracts.V1;
 using FluentAssertions;
 using MessageBridge.IntegrationTests.Fixtures;
 using MessageBridge.Publisher.EntityFrameworkCore;
@@ -77,17 +79,84 @@ public sealed class OutboxDispatchIntegrationTests(IntegrationEnvironmentFixture
         await scenario.AssertNoDuplicateDispatchAsync(message.MessageId, expectedAttempts: 2);
     }
 
-    private static MessageBridgeOutboxMessage CreateMessage() => new()
+    [Fact]
+    public async Task Expired_lease_is_reclaimed_by_only_one_dispatcher()
     {
-        Id = $"outbox-{Guid.NewGuid():N}",
-        MessageId = $"message-{Guid.NewGuid():N}",
-        CorrelationId = $"correlation-{Guid.NewGuid():N}",
-        ExchangeName = "messagebridge.integration",
-        RoutingKey = "outbox.dispatch",
-        Headers = """{"content-type":"application/json"}""",
-        Payload = [1, 2, 3, 4],
-        CreatedAtUtc = DateTime.UtcNow,
-    };
+        await using var scenario = await OutboxDispatchScenario.CreateAsync(fixture, failFirst: false);
+        var message = CreateMessage();
+        message.LeaseId = Guid.NewGuid();
+        message.LeaseUntilUtc = DateTime.UtcNow.AddSeconds(-1);
+        await using var db = scenario.CreateDbContext();
+        db.Add(message);
+        await db.SaveChangesAsync();
+        using var competitor = scenario.CreateCompetingDispatcher();
+        await Task.WhenAll(scenario.StartDispatcherAsync(), competitor.StartAsync(default));
+        try
+        {
+            await scenario.WaitForAttemptAsync(1);
+            scenario.Transport.AllowPublication();
+            await scenario.Transport.WaitForSuccessfulPublicationAsync();
+            scenario.Transport.AllowDispatcherCompletion();
+            (await scenario.WaitForPublishedAsync(message.Id)).MessageId.Should().Be(message.MessageId);
+            await scenario.AssertNoDuplicateDispatchAsync(message.MessageId, 1);
+        }
+        finally
+        {
+            await competitor.StopAsync(default);
+        }
+    }
+
+    [Fact]
+    public async Task Unbound_route_stays_pending_across_restart()
+    {
+        await using var scenario = await OutboxDispatchScenario.CreateAsync(fixture, failFirst: false);
+        var message = CreateMessage();
+        await using var db = scenario.CreateDbContext();
+        db.Add(message);
+        await db.SaveChangesAsync();
+        await scenario.Probe.UnbindAsync("probe-send-whats-app-message");
+        scenario.Transport.AllowPublication();
+        scenario.Transport.AllowDispatcherCompletion();
+        using (var first = scenario.CreateCompetingDispatcher())
+        {
+            await first.StartAsync(default);
+            await IntegrationEnvironmentFixture.PollUntilAssertedAsync(async () =>
+                (await scenario.GetOutboxAsync(message.Id)).NextAttemptUtc != null);
+            await first.StopAsync(default);
+        }
+        var attempts = scenario.Transport.Attempts;
+        await scenario.StartDispatcherAsync();
+        await scenario.WaitForAttemptAsync(attempts + 1);
+        var pending = await scenario.GetOutboxAsync(message.Id);
+        pending.PublishedAtUtc.Should().BeNull();
+        pending.MessageId.Should().Be(message.MessageId);
+    }
+
+    private static MessageBridgeOutboxMessage CreateMessage()
+    {
+        var command = new SendWhatsAppMessageCommand
+        {
+            MessageId = $"message-{Guid.NewGuid():N}",
+            CorrelationId = $"correlation-{Guid.NewGuid():N}",
+            TenantId = "integration",
+            TemplateName = "hello_world",
+            TemplateLanguage = "en-US",
+            RecipientPhoneNumber = "+14155552671",
+            RequestedAtUtc = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(DateTime.UtcNow)
+        };
+
+        return new MessageBridgeOutboxMessage
+        {
+            Id = $"outbox-{Guid.NewGuid():N}",
+            MessageId = command.MessageId,
+            CorrelationId = command.CorrelationId,
+            ExchangeName = "messagebridge.commands",
+            RoutingKey = "whatsapp.send",
+            Headers = """{"MessageBridge-Command":"SendWhatsAppMessageCommand"}""",
+            Payload = command.ToByteArray(),
+            CreatedAtUtc = DateTime.UtcNow,
+        };
+    }
 }
 
 internal sealed class OutboxTestDbContext(DbContextOptions<OutboxTestDbContext> options)

@@ -46,7 +46,7 @@ assert_absent() {
 
 assert_existing_jobs_preserved() {
   local job
-  for job in format build unit-tests integration-tests buf-checks samples package-generation; do
+  for job in format build unit-tests integration-tests buf-checks samples package-generation quality coverage; do
     [ -n "$(job_block "$job")" ] || fail "Existing $job validation job was removed."
   done
 
@@ -158,8 +158,7 @@ assert_workflow_contract_job() {
   assert_contains "$block" 'uses: actions/checkout@[0-9a-f]{40}' \
     'Workflow contract job must pin actions/checkout.'
   local test
-  for test in validation-image-jobs-contract publish-images-workflow-contract \
-    verify-anonymous-image trivy-policy publish-packages-independence; do
+  for test in validation-image-jobs-contract trivy-policy; do
     assert_contains "$block" "bash .github/scripts/tests/$test\\.test\\.sh" \
       "Workflow contract job must run $test.test.sh."
   done
@@ -168,6 +167,16 @@ assert_workflow_contract_job() {
 }
 
 [ -f "$WORKFLOW" ] || fail "Missing validation workflow: $WORKFLOW"
+for workflow in "$REPO_ROOT"/.github/workflows/*.{yml,yaml}; do
+  [ -f "$workflow" ] || continue
+  case "${workflow##*/}" in
+    _validation.yml|main-validation.yml|pr-validation.yml) ;;
+    *) fail "Unexpected workflow in build-only CI: $workflow" ;;
+  esac
+  if grep -Eq '^[[:space:]]*(environment:|push: true|[^:]+: write$)|azure/login|docker/login-action|dotnet nuget push' "$workflow"; then
+    fail "Build-only workflow contains release permissions or deployment steps: $workflow"
+  fi
+done
 assert_existing_jobs_preserved
 assert_image_job worker-image worker src/MessageBridge.Worker/Dockerfile \
   worker-image-contract.test.sh

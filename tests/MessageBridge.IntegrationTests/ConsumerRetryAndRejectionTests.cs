@@ -36,6 +36,8 @@ public sealed class ConsumerRetryAndRejectionTests(IntegrationEnvironmentFixture
         await busControl!.StartAsync(TimeSpan.FromSeconds(10));
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
     public async Task DisposeAsync()
     {
         try

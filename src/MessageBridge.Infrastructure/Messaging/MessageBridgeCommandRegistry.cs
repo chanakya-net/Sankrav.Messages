@@ -27,6 +27,7 @@ public static class MessageBridgeCommandRegistry
 
     public static MessageBridgeCommandDescriptor GetRequired(Type messageType)
     {
+        ArgumentNullException.ThrowIfNull(messageType);
         return TryGet(messageType, out var descriptor)
             ? descriptor
             : throw new KeyNotFoundException($"No command descriptor is registered for {messageType.FullName}.");

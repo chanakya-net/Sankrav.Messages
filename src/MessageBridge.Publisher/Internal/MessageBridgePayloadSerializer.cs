@@ -19,7 +19,14 @@ internal static class MessageBridgePayloadSerializer
             CorrelationId = request.CorrelationId ?? string.Empty,
             RequestedAtUtc = Timestamp.FromDateTime(DateTime.UtcNow),
         };
-        payload.TemplateParameters.Add("body", request.Body);
+        if (request.TemplateId == OrderConfirmationTestTemplate.Name && request.TestOrderDeliveryDate is { } date)
+        {
+            payload.TemplateParameters.Add(OrderConfirmationTestTemplate.Parameters(date));
+        }
+        else if (!string.IsNullOrEmpty(request.Body))
+        {
+            payload.TemplateParameters.Add("body", request.Body);
+        }
 
         return payload.ToByteArray();
     }
@@ -32,6 +39,7 @@ internal static class MessageBridgePayloadSerializer
             TenantId = request.TenantId ?? string.Empty,
             RecipientEmail = request.Email,
             ConfirmationToken = request.ConfirmationCode,
+            ExpiresAtUtc = Timestamp.FromDateTime(DateTime.UtcNow.AddHours(1)),
             CorrelationId = request.CorrelationId ?? string.Empty,
             RequestedAtUtc = Timestamp.FromDateTime(DateTime.UtcNow),
         };

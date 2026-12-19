@@ -21,16 +21,23 @@ public sealed class ProviderRateLimitOptionsValidator : IValidateOptions<Provide
 {
     public ValidateOptionsResult Validate(string? name, ProviderRateLimitOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
         var failures = new List<string>();
 
         if (options.WhatsAppPermitsPerWindow < 1)
+        {
             failures.Add($"{nameof(ProviderRateLimitOptions.WhatsAppPermitsPerWindow)} must be >= 1.");
+        }
 
         if (options.EmailPermitsPerWindow < 1)
+        {
             failures.Add($"{nameof(ProviderRateLimitOptions.EmailPermitsPerWindow)} must be >= 1.");
+        }
 
         if (options.WindowSizeSeconds < 1)
+        {
             failures.Add($"{nameof(ProviderRateLimitOptions.WindowSizeSeconds)} must be >= 1.");
+        }
 
         return failures.Count is 0
             ? ValidateOptionsResult.Success

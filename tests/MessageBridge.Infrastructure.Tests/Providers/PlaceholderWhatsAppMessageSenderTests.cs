@@ -28,7 +28,7 @@ public sealed class PlaceholderWhatsAppMessageSenderTests
 
         var result = await sender.SendAsync(message, "tenant-1");
 
-        result.IsError.ShouldBeFalse();
+        result.Outcome.ShouldBe(WhatsAppOutcome.Simulated);
         logger.Scopes.ShouldHaveSingleItem();
         var metadata = logger.Scopes[0];
         var expectedProvider = options.Value.WhatsAppProviderName;

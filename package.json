@@ -1,0 +1,16 @@
+{
+  "name": "messagebridge-quality",
+  "private": true,
+  "scripts": {
+    "lint": "eslint \"src/frontend/**/*.{ts,mts,cts,html}\" --no-error-on-unmatched-pattern --max-warnings=0 && stylelint \"src/frontend/**/*.{scss,css}\" --allow-empty-input"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "angular-eslint": "^22.8.0",
+    "eslint": "^10.17.0",
+    "postcss-scss": "^4.0.9",
+    "stylelint": "^18.2.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}

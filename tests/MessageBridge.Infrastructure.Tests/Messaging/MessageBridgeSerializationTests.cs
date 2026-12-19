@@ -39,7 +39,8 @@ public sealed class MessageBridgeSerializationTests
         payload.Descriptor.ShouldBe(MessageBridgeCommandRegistry.GetRequired<SendWhatsAppMessageCommand>());
         payload.Headers[MessageBridgeHeaders.ContentTypeHeader].ShouldBe(MessageBridgeHeaders.ProtobufContentType);
         payload.Headers[MessageBridgeHeaders.CommandHeader].ShouldBe(nameof(SendWhatsAppMessageCommand));
-        payload.Headers[MessageBridgeHeaders.MessageUrnHeader].ShouldBe("urn:message:MessageBridge.Contracts.V1:SendWhatsAppMessageCommand");
+        payload.Headers[MessageBridgeHeaders.MessageUrnHeader].ShouldBe(
+            "urn:message:MessageBridge.Contracts.V1:SendWhatsAppMessageCommand");
 
         var deserialized = MessageBridgeCommandSerialization.Deserialize<SendWhatsAppMessageCommand>(payload.Body);
         var nonGenericDeserialized = MessageBridgeCommandSerialization.Deserialize(payload.Body, payload.Descriptor);
@@ -83,7 +84,8 @@ public sealed class MessageBridgeSerializationTests
         payload.Descriptor.ShouldBe(MessageBridgeCommandRegistry.GetRequired<SendEmailConfirmationCommand>());
         payload.Headers[MessageBridgeHeaders.ContentTypeHeader].ShouldBe(MessageBridgeHeaders.ProtobufContentType);
         payload.Headers[MessageBridgeHeaders.CommandHeader].ShouldBe(nameof(SendEmailConfirmationCommand));
-        payload.Headers[MessageBridgeHeaders.MessageUrnHeader].ShouldBe("urn:message:MessageBridge.Contracts.V1:SendEmailConfirmationCommand");
+        payload.Headers[MessageBridgeHeaders.MessageUrnHeader].ShouldBe(
+            "urn:message:MessageBridge.Contracts.V1:SendEmailConfirmationCommand");
         nonGenericPayload.Descriptor.ShouldBe(payload.Descriptor);
         nonGenericPayload.Body.ShouldBe(payload.Body);
         nonGenericPayload.Headers.ShouldBe(payload.Headers);

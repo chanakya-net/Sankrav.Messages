@@ -13,12 +13,13 @@ The result type is `MessageBridgePublisherResult`, which includes the resolved `
 
 ## Direct Mode
 
-Use direct mode when you want a publish call to go straight to RabbitMQ.
+Register a MassTransit RabbitMQ bus, keep publisher confirmations enabled, and start the bus before publishing. Supply the worker environment prefix. Reuse a stable business ID across retries. Only `hello_world` supports zero parameters. For the synthetic `jaspers_market_order_confirmation_v1` fixture set `TestOrderDeliveryDate` to a `DateOnly`. The publisher supplies three positional parameters. Both test templates require `en-US` and an empty free-text `Body`. See [Phase 1](phase-1.md) for test restrictions.
 
 ```csharp
 services.AddMessageBridgePublisher(opts =>
 {
-    opts.DefaultTenantId = "tenant-1";
+    opts.EnvironmentPrefix = "local";
+    opts.DefaultTenantId = "local-test";
     opts.ExchangeName = "messagebridge.commands";
     opts.WhatsAppRoutingKey = "whatsapp.send";
     opts.EmailRoutingKey = "email.confirmation";
@@ -28,10 +29,9 @@ var publisher = serviceProvider.GetRequiredService<IMessageBridgePublisher>();
 
 var result = await publisher.PublishWhatsAppMessageAsync(new SendWhatsAppMessageRequest
 {
-    TenantId = "tenant-1",
+    TenantId = "local-test",
     PhoneNumber = "+1234567890",
-    TemplateId = "welcome",
-    Body = "Hello!",
+    TemplateId = "hello_world",
     LanguageCode = "en-US"
 });
 ```
@@ -48,7 +48,7 @@ Direct mode behavior:
 Use outbox mode when you need the publish request to be stored with your database transaction and dispatched later by hosted services.
 
 ```csharp
-services.AddDbContext<AppDbContext>(opts => opts.UseNpgsql(connectionString));
+services.AddDbContextFactory<AppDbContext>(opts => opts.UseNpgsql(connectionString));
 services.AddMessageBridgeOutboxPublisher<AppDbContext>(opts =>
 {
     opts.BatchSize = 100;
@@ -62,6 +62,24 @@ services.AddMessageBridgeOutboxPublisher<AppDbContext>(opts =>
     opts.CleanupBatchSize = 500;
 });
 ```
+
+Keep the direct publisher registration. Call `modelBuilder.ConfigureMessageBridgeOutbox()` and migrate the product database. In a scope containing the caller's context, enqueue alongside the business update.
+
+```csharp
+await using var transaction = await db.Database.BeginTransactionAsync(ct);
+var result = await writer.EnqueueWhatsAppAsync(new SendWhatsAppMessageRequest
+{
+    MessageId = businessEventId,
+    PhoneNumber = testRecipient,
+    TemplateId = "hello_world",
+    LanguageCode = "en-US"
+}, ct);
+if (result.IsError) return;
+await db.SaveChangesAsync(ct);
+await transaction.CommitAsync(ct);
+```
+
+Resolve `IMessageBridgeOutboxWriter` in that same scope. The typed writer protects the payload and only tracks the row. A rollback emits nothing. Keep keys available across restarts and replicas. The low-level `WriteAsync` exists for legacy envelopes only.
 
 The package also exposes `AddMessageBridgeOutboxDispatcher<TContext>` and `AddMessageBridgeOutboxCleanup<TContext>` if you want those hosted services separately.
 
@@ -127,7 +145,7 @@ var whatsappResult = await publisher.PublishWhatsAppMessageAsync(
     new SendWhatsAppMessageRequest
     {
         TenantId = "acme-corp",
-        PhoneNumber = "+1-555-0100",
+        PhoneNumber = "+14155550100",
         TemplateId = "order-confirmation",
         Body = "Your order #12345 is confirmed.",
         LanguageCode = "en-US",

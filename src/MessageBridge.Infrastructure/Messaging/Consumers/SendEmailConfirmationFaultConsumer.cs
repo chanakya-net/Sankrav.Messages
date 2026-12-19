@@ -8,6 +8,7 @@ public sealed class SendEmailConfirmationFaultConsumer(
 {
     public Task Consume(ConsumeContext<Fault<SendEmailConfirmationCommand>> context)
     {
+        ArgumentNullException.ThrowIfNull(context);
         return coordinator.MarkFailedAsync<SendEmailConfirmationCommand>(
             context.Message,
             context.CancellationToken);

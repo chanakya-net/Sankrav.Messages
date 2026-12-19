@@ -4,6 +4,8 @@ namespace MessageBridge.IntegrationTests.Fixtures;
 
 internal static class ContainerLogCapture
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
     internal static async Task<string?> CaptureAsync(
         IContainer container,
         string containerName,
@@ -29,6 +31,8 @@ internal static class ContainerLogCapture
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
     private static async Task<string> GetSanitizedContentsAsync(
         IContainer container,
         string containerName,

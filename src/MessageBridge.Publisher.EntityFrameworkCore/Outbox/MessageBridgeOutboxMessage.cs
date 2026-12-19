@@ -10,5 +10,9 @@ public sealed class MessageBridgeOutboxMessage
     public string Headers { get; set; } = null!;
     public byte[] Payload { get; set; } = null!;
     public DateTime CreatedAtUtc { get; set; }
+    public Guid? LeaseId { get; set; }
+    public DateTime? LeaseUntilUtc { get; set; }
+    public DateTime? NextAttemptUtc { get; set; }
+    public int? ProtectionVersion { get; set; }
     public DateTime? PublishedAtUtc { get; set; }
 }

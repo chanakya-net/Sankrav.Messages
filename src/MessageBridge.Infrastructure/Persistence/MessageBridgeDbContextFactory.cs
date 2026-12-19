@@ -8,11 +8,18 @@ public sealed class MessageBridgeDbContextFactory : IDesignTimeDbContextFactory<
     public MessageBridgeDbContext CreateDbContext(string[] args)
     {
         var dataSource = NpgsqlDataSourceFactory.Create(ReadOptions());
-        var options = new DbContextOptionsBuilder<MessageBridgeDbContext>()
-            .UseNpgsql(dataSource)
-            .Options;
-
-        return new MessageBridgeDbContext(options);
+        try
+        {
+            var options = new DbContextOptionsBuilder<MessageBridgeDbContext>()
+                .UseNpgsql(dataSource)
+                .Options;
+            return new MessageBridgeDbContext(options) { OwnedDataSource = dataSource };
+        }
+        catch
+        {
+            dataSource.Dispose();
+            throw;
+        }
     }
 
     private static DatabaseOptions ReadOptions()

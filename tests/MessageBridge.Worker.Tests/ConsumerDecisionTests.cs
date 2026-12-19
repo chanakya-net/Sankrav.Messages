@@ -101,8 +101,66 @@ public sealed class ConsumerDecisionTests
         store.Statuses.ShouldContain(ProcessingStatus.Processing);
     }
 
+    [Theory]
+    [InlineData("WhatsApp.Held", ProcessingStatus.Failed)]
+    [InlineData("Template.Unsupported", ProcessingStatus.Rejected)]
+    public async Task Held_and_permanently_invalid_results_do_not_trigger_broker_retry(string code, ProcessingStatus expected)
+    {
+        var store = new RecordingStore();
+        var bus = TestMessageBus.Create(Error.Failure(code, "Operator review required"));
+        var consumer = new SendWhatsAppMessageConsumer(
+            new MessageProcessingCoordinator(store, bus.Bus),
+            new SendWhatsAppMessageValidator(),
+            NullLogger<SendWhatsAppMessageConsumer>.Instance);
+        var contract = new SendWhatsAppMessageCommand
+        {
+            MessageId = "msg",
+            TenantId = "retail",
+            RecipientPhoneNumber = "+14155552671",
+            TemplateName = "hello_world",
+            TemplateLanguage = "en-US",
+            RequestedAtUtc = Timestamp.FromDateTimeOffset(DateTimeOffset.UtcNow)
+        };
+
+        await consumer.Consume(TestConsumeContext<SendWhatsAppMessageCommand>.Create(contract).Context);
+
+        bus.Messages.ShouldHaveSingleItem();
+        store.Statuses.ShouldBe([ProcessingStatus.Received, ProcessingStatus.Processing, expected]);
+    }
+
+    [Theory]
+    [InlineData("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", true)]
+    [InlineData("not-a-trace", false)]
+    [InlineData(42, false)]
+    public async Task Duplicate_preserves_only_valid_trace_metadata_and_never_dispatches(object trace, bool valid)
+    {
+        var store = new RecordingStore { Outcome = CreateMessageProcessingOutcome.Duplicate };
+        var bus = TestMessageBus.Create(new Success());
+        var consumer = new SendWhatsAppMessageConsumer(
+            new MessageProcessingCoordinator(store, bus.Bus),
+            new SendWhatsAppMessageValidator(),
+            NullLogger<SendWhatsAppMessageConsumer>.Instance);
+        var message = new SendWhatsAppMessageCommand
+        {
+            MessageId = "duplicate",
+            TenantId = "tenant",
+            CorrelationId = "correlation",
+            RequestedAtUtc = Timestamp.FromDateTimeOffset(DateTimeOffset.UtcNow)
+        };
+        var context = TestConsumeContext<SendWhatsAppMessageCommand>.Create(message, trace);
+        await consumer.Consume(context.Context);
+
+        store.Metadata["tenant"].ShouldBe("tenant");
+        store.Metadata["correlation"].ShouldBe("correlation");
+        store.Metadata.ContainsKey("traceparent").ShouldBe(valid);
+        bus.Messages.ShouldBeEmpty();
+        store.Statuses.ShouldBe([ProcessingStatus.Received]);
+    }
+
     private sealed class RecordingStore : IMessageProcessingStore
     {
+        public CreateMessageProcessingOutcome Outcome { get; init; } = CreateMessageProcessingOutcome.Created;
+        public IReadOnlyDictionary<string, string?> Metadata { get; private set; } = new Dictionary<string, string?>();
         public List<ProcessingStatus> Statuses { get; } = [];
 
         public Task<CreateMessageProcessingResult> CreateAsync(
@@ -110,6 +168,7 @@ public sealed class ConsumerDecisionTests
             CancellationToken cancellationToken = default)
         {
             var now = DateTimeOffset.UtcNow;
+            Metadata = request.ProviderMetadata;
             var snapshot = new MessageProcessingSnapshot(
                 Guid.NewGuid(), request.MessageId, request.MessageType,
                 ProcessingStatus.Received, request.PayloadHash, request.Provider,
@@ -117,7 +176,7 @@ public sealed class ConsumerDecisionTests
                 now, now, null);
             Statuses.Add(ProcessingStatus.Received);
             return Task.FromResult(new CreateMessageProcessingResult(
-                CreateMessageProcessingOutcome.Created, snapshot));
+                Outcome, snapshot));
         }
 
         public Task<MessageProcessingSnapshot?> GetAsync(
@@ -165,10 +224,14 @@ public sealed class ConsumerDecisionTests
             }
 
             if (targetMethod?.Name == "get_TenantId")
+            {
                 return null;
+            }
 
             if (targetMethod?.Name == "set_TenantId")
+            {
                 return null;
+            }
 
             throw new NotSupportedException($"Unexpected IMessageBus member: {targetMethod?.Name}");
         }
@@ -177,16 +240,17 @@ public sealed class ConsumerDecisionTests
     private class TestConsumeContext<TMessage> : DispatchProxy
         where TMessage : class
     {
-        private static readonly Headers EmptyHeaders = TestHeaders.Create();
+        private Headers? _headers;
         private TMessage? _message;
 
         public ConsumeContext<TMessage> Context => (ConsumeContext<TMessage>)(object)this;
 
-        public static TestConsumeContext<TMessage> Create(TMessage message)
+        public static TestConsumeContext<TMessage> Create(TMessage message, object? trace = null)
         {
             var proxy = Create<ConsumeContext<TMessage>, TestConsumeContext<TMessage>>();
             var fake = (TestConsumeContext<TMessage>)(object)proxy;
             fake._message = message;
+            fake._headers = TestHeaders.Create(trace);
             return fake;
         }
 
@@ -202,7 +266,7 @@ public sealed class ConsumerDecisionTests
             {
                 "get_Message" => _message,
                 "get_CancellationToken" => CancellationToken.None,
-                "get_Headers" => EmptyHeaders,
+                "get_Headers" => _headers,
                 _ => throw new NotSupportedException(
                     $"Unexpected ConsumeContext member: {targetMethod?.Name}")
             };
@@ -211,19 +275,27 @@ public sealed class ConsumerDecisionTests
 
     private class TestHeaders : DispatchProxy
     {
-        public static Headers Create() =>
-            DispatchProxy.Create<Headers, TestHeaders>();
+        private object? _trace;
+
+        public static Headers Create(object? trace)
+        {
+            var headers = DispatchProxy.Create<Headers, TestHeaders>();
+            ((TestHeaders)headers)._trace = trace;
+            return headers;
+        }
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             if (targetMethod?.Name == "TryGetHeader")
             {
-                args![1] = null;
-                return false;
+                args![1] = Equals(args[0], "x-traceparent") ? _trace : null;
+                return args[1] is not null;
             }
 
             if (targetMethod?.Name == "Get")
+            {
                 return args![1];
+            }
 
             throw new NotSupportedException($"Unexpected Headers member: {targetMethod?.Name}");
         }

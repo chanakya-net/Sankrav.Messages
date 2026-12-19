@@ -8,6 +8,7 @@ public static class SendWhatsAppMessageMapper
 {
     public static SendWhatsAppMessage ToApplicationCommand(this SendWhatsAppMessageCommand contract)
     {
+        ArgumentNullException.ThrowIfNull(contract);
         return new SendWhatsAppMessage(
             MessageId: contract.MessageId,
             TenantId: contract.TenantId,
@@ -19,7 +20,7 @@ public static class SendWhatsAppMessageMapper
             RequestedAtUtc: contract.RequestedAtUtc.ToDateTimeOffset());
     }
 
-    private static IReadOnlyDictionary<string, string>? NormalizeParameters(
+    private static Dictionary<string, string>? NormalizeParameters(
         SendWhatsAppMessageCommand contract) =>
         contract.TemplateParameters.Count == 0
             ? null

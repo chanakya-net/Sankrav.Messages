@@ -82,6 +82,7 @@ The outbox entity is mapped to `MessageBridgeOutboxMessages` with these columns:
 - `Payload`
 - `CreatedAtUtc`
 - `PublishedAtUtc`
+- `LeaseId`, `LeaseUntilUtc`, `NextAttemptUtc`, `ProtectionVersion`
 
 `PublishedAtUtc IS NULL` means the message is still pending.
 
@@ -320,20 +321,7 @@ worker with the safe reference query and New Relic signal checks above.
 
 ### Provider delivery status
 
-The WhatsApp and email adapters currently acknowledge requests as `simulated`; they do not contact a provider. Treat `delivery_status=simulated` in logs and metadata as an explicit simulation marker, not proof of delivery. The provider message ID is synthetic, and recipient or credential data must not be added to logs or metadata.
-
-`MessageBridge:Providers:WhatsAppProviderName` and `MessageBridge:Providers:EmailProviderName` are reserved diagnostic labels only. Values supplied through Azure Key Vault or another secrets provider remain inactive placeholders and do not enable delivery. Real provider adapters are out of scope.
-
-```csharp
-var result = await publisher.PublishWhatsAppMessageAsync(new SendWhatsAppMessageRequest
-{
-    TenantId = "acme-corp",
-    PhoneNumber = "+1234567890",
-    TemplateId = "welcome",
-    Body = "Welcome!",
-    LanguageCode = "en-US"
-});
-```
+WhatsApp defaults to Disabled and email remains simulated. See the [Phase 1 runbook](phase-1.md) for exact test restrictions, provider evidence SQL, protected payload handling and recovery. Escalate Held attempts without resending. A Completed processing record alone cannot establish receipt.
 
 Suggested alert targets:
 

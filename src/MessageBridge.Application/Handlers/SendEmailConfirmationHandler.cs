@@ -26,13 +26,18 @@ public sealed class SendEmailConfirmationHandler
 
     public async Task<ErrorOr<Success>> Handle(SendEmailConfirmation command)
     {
+        ArgumentNullException.ThrowIfNull(command);
         var tenantConfigResult = await _tenantConfigProvider.GetTenantConfigAsync(command.TenantId);
         if (tenantConfigResult.IsError)
+        {
             return tenantConfigResult.Errors;
+        }
 
         var rateLimitResult = await _rateLimiter.CheckRateLimitAsync(command.TenantId, "email");
         if (rateLimitResult.IsError)
+        {
             return rateLimitResult.Errors;
+        }
 
         var email = new EmailConfirmation(
             MessageId: command.MessageId,
@@ -44,11 +49,15 @@ public sealed class SendEmailConfirmationHandler
 
         var sendResult = await _sender.SendAsync(email, command.TenantId);
         if (sendResult.IsError)
+        {
             return sendResult.Errors;
+        }
 
         var storeResult = await _store.RecordMessageSentAsync(command.MessageId, command.TenantId);
         if (storeResult.IsError)
+        {
             return storeResult.Errors;
+        }
 
         return new Success();
     }

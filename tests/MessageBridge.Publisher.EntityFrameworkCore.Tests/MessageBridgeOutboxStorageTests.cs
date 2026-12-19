@@ -1,4 +1,4 @@
-﻿using MessageBridge.Publisher.EntityFrameworkCore.Outbox;
+using MessageBridge.Publisher.EntityFrameworkCore.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 

@@ -182,11 +182,11 @@ verify_schema_and_data() {
     --tuples-only \
     --no-align \
     --quiet \
-    --command="SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" = '20260706100312_InitialCreate';" 2>&1) \
+    --command="SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" = '20261218075351_WhatsAppDispatchEvidence';" 2>&1) \
     || fail 'migration history query failed'
 
-  [[ "$migration_check" =~ 20260706100312_InitialCreate ]] || fail 'latest migration (20260706100312_InitialCreate) not found in restored database'
-  printf 'Migration history verified: latest migration (20260706100312_InitialCreate) present.\n'
+  [[ "$migration_check" =~ 20261218075351_WhatsAppDispatchEvidence ]] || fail 'latest migration (20261218075351_WhatsAppDispatchEvidence) not found in restored database'
+  printf 'Migration history verified: latest migration (20261218075351_WhatsAppDispatchEvidence) present.\n'
 
   printf 'Verifying processing data recency...\n'
   local data_check

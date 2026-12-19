@@ -1,3 +1,5 @@
+> **Historical reference.** The current pipeline only builds and validates. Release, infrastructure and deployment workflows mentioned here have been removed.
+
 # CloudAMQP Outage Runbook
 
 Use this runbook for broker unavailability, TLS failure, credential rotation,

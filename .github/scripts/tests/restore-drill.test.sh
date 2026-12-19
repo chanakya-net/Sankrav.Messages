@@ -124,8 +124,8 @@ if [[ "${FAKE_PSQL_BLOCK_CALL:-}" == "$count" ]]; then
 fi
 
 case "$*" in
-  *"__EFMigrationsHistory"*"20260706100312_InitialCreate"*)
-    printf '20260706100312_InitialCreate\n'
+  *"__EFMigrationsHistory"*"20261218075351_WhatsAppDispatchEvidence"*)
+    printf '20261218075351_WhatsAppDispatchEvidence\n'
     ;;
   *"MAX"*"message_processing_history"*)
     if [[ -n "${FAKE_PSQL_TIMESTAMP_OUTPUT+x}" ]]; then
@@ -363,7 +363,7 @@ test_verify_latest_migration_exact() {
   reset_harness
   invoke_restore_drill verify || fail 'verify must succeed'
 
-  grep -Fq '20260706100312_InitialCreate' "$CALL_LOG" || fail 'must verify exact latest migration'
+  grep -Fq '20261218075351_WhatsAppDispatchEvidence' "$CALL_LOG" || fail 'must verify exact latest migration'
 }
 test_verify_processing_timestamp_query() {
   reset_harness

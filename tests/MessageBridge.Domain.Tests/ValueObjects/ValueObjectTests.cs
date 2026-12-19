@@ -1,4 +1,4 @@
-﻿using MessageBridge.Domain.Processing;
+using MessageBridge.Domain.Processing;
 using Shouldly;
 using Xunit;
 
@@ -41,13 +41,13 @@ public class ProcessingStatusTests
 [Trait("Category", "Unit")]
 public class TenantIdTests
 {
-    public static IEnumerable<object[]> TenantIdInvalidValues => new[]
-    {
-        new object[] { "" },
-        new object[] { "x" },
-        new object[] { "tenant abc" },
-        new object[] { new string('a', 101) },
-    };
+    public static TheoryData<string> TenantIdInvalidValues =>
+    [
+        "",
+        "x",
+        "tenant abc",
+        new string('a', 101),
+    ];
 
     [Fact]
     public void TenantId_WhenValid_ShouldSucceed()
@@ -150,6 +150,15 @@ public class PhoneNumberTests
 [Trait("Category", "Unit")]
 public class EmailAddressTests
 {
+    [Theory]
+    [InlineData(2)]
+    [InlineData(321)]
+    public void Email_length_is_validated_before_shape(int length)
+    {
+        var result = MessageBridge.Domain.ValueObjects.EmailAddress.Create(new string('a', length));
+        result.FirstError.Code.ShouldBe("EmailAddress.InvalidLength");
+    }
+
     [Fact]
     public void EmailAddress_WhenValid_ShouldSucceed()
     {

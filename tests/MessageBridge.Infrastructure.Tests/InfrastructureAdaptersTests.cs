@@ -22,12 +22,13 @@ public sealed class InfrastructureAdaptersTests
     {
         var store = new RecordingProcessingStore();
         var coordinator = new MessageProcessingCoordinator(store);
-        var cancellation = new CancellationTokenSource().Token;
+        using var source = new CancellationTokenSource();
+        var cancellation = source.Token;
         var dispatched = false;
 
         var result = await coordinator.ProcessAsync(
-            "message-001", "SendWhatsAppMessageCommand", "hash", "placeholder",
-            new Dictionary<string, string?> { ["tenant"] = "tenant-1" },
+            new CreateMessageProcessingRequest("message-001", "SendWhatsAppMessageCommand", "hash", "placeholder",
+            new Dictionary<string, string?> { ["tenant"] = "tenant-1" }),
             token =>
             {
                 token.ShouldBe(cancellation);
@@ -51,8 +52,8 @@ public sealed class InfrastructureAdaptersTests
         var dispatched = false;
 
         var result = await coordinator.ProcessAsync(
-            "message-duplicate", "SendEmailConfirmationCommand", "hash", "placeholder",
-            new Dictionary<string, string?>(),
+            new CreateMessageProcessingRequest("message-duplicate", "SendEmailConfirmationCommand", "hash", "placeholder",
+            new Dictionary<string, string?>()),
             _ =>
             {
                 dispatched = true;
@@ -72,8 +73,8 @@ public sealed class InfrastructureAdaptersTests
 
         var exception = await Should.ThrowAsync<InvalidOperationException>(() =>
             coordinator.ProcessAsync(
-                "message-failure", "SendEmailConfirmationCommand", "hash", "placeholder",
-                new Dictionary<string, string?>(),
+                new CreateMessageProcessingRequest("message-failure", "SendEmailConfirmationCommand", "hash", "placeholder",
+                new Dictionary<string, string?>()),
                 _ => throw new InvalidOperationException(
                     "token=super_secret password=hunter2 phone=+1 (415) 555-2671")));
 
@@ -98,6 +99,38 @@ public sealed class InfrastructureAdaptersTests
                 new[] { nameof(MessageProcessingRecord.MessageId), nameof(MessageProcessingRecord.MessageType) }));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("true")]
+    public async Task Design_time_defaults_support_password_and_managed_identity(string? entra)
+    {
+        string[] keys = ["Host", "Port", "Database", "Username", "Password", "UseEntraAuth", "MaxPoolSize"];
+        var previous = keys.Select(key => "Database__" + key).ToDictionary(key => key, Environment.GetEnvironmentVariable);
+        try
+        {
+            foreach (var key in previous.Keys)
+            {
+                Environment.SetEnvironmentVariable(key, null);
+            }
+
+            Environment.SetEnvironmentVariable("Database__UseEntraAuth", entra);
+            await using var context = new MessageBridgeDbContextFactory().CreateDbContext([]);
+            var connection = new NpgsqlConnectionStringBuilder(context.Database.GetDbConnection().ConnectionString);
+            connection.Host.ShouldBe("localhost");
+            connection.Database.ShouldBe("messagebridge_dev");
+            connection.Port.ShouldBe(5432);
+            connection.SslMode.ShouldBe(entra is null ? SslMode.Prefer : SslMode.Require);
+            connection.Password.ShouldBeNull();
+        }
+        finally
+        {
+            foreach (var entry in previous)
+            {
+                Environment.SetEnvironmentVariable(entry.Key, entry.Value);
+            }
+        }
+    }
+
     [Fact]
     public void DbContextFactory_uses_Database_contract_without_database_access()
     {
@@ -117,7 +150,9 @@ public sealed class InfrastructureAdaptersTests
         try
         {
             foreach (var setting in settings)
+            {
                 Environment.SetEnvironmentVariable(setting.Key, setting.Value);
+            }
 
             using var context = new MessageBridgeDbContextFactory().CreateDbContext([]);
             var builder = new NpgsqlConnectionStringBuilder(
@@ -132,7 +167,9 @@ public sealed class InfrastructureAdaptersTests
         finally
         {
             foreach (var setting in previous)
+            {
                 Environment.SetEnvironmentVariable(setting.Key, setting.Value);
+            }
         }
     }
 

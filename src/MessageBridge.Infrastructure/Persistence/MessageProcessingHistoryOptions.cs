@@ -26,13 +26,11 @@ public sealed class MessageProcessingHistoryOptions
     [Range(1, 3_650)]
     public int ProductionRetentionHours { get; set; } = 168;
 
-    private ProcessingStatus[] _eligibleStatusesForCleanup = [ProcessingStatus.Completed, ProcessingStatus.Abandoned];
-
     public ProcessingStatus[] EligibleStatusesForCleanup
     {
-        get => _eligibleStatusesForCleanup;
-        set => _eligibleStatusesForCleanup = value is null
+        get;
+        set => field = value is null
             ? []
             : [.. value.Where(s => s is ProcessingStatus.Completed or ProcessingStatus.Abandoned).Distinct()];
-    }
+    } = [ProcessingStatus.Completed, ProcessingStatus.Abandoned];
 }

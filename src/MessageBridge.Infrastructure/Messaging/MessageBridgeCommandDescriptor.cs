@@ -64,7 +64,9 @@ public sealed class MessageBridgeCommandDescriptor
     public byte[] Serialize(IMessage message)
     {
         if (!ContractType.IsInstanceOfType(message))
+        {
             throw new ArgumentException($"Message must be assignable to {ContractType.FullName}.", nameof(message));
+        }
 
         return _serialize(message);
     }

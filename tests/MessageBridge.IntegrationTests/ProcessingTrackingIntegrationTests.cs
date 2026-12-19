@@ -150,6 +150,8 @@ internal sealed class ProcessingTrackingScenario : IAsyncDisposable
 
     public IServiceProvider Services => _scope.ServiceProvider;
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
     public static async Task<ProcessingTrackingScenario> CreateAsync(
         IntegrationEnvironmentFixture fixture)
     {

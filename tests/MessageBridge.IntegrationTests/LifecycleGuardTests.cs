@@ -64,7 +64,7 @@ public sealed class LifecycleGuardTests
         }
     }
 
-    private static IReadOnlyList<string> GetIntegrationSourceFiles()
+    private static string[] GetIntegrationSourceFiles()
     {
         var root = FindSolutionRoot();
         var integrationRoot = Path.Combine(root, "tests", "MessageBridge.IntegrationTests");

@@ -1,3 +1,4 @@
+using MessageBridge.Contracts.V1;
 using MassTransit;
 using FluentValidation;
 using MessageBridge.Application.Messages;
@@ -16,9 +17,36 @@ public static class MassTransitRegistration
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        ArgumentNullException.ThrowIfNull(configuration);
         var topologyOptions = configuration.GetSection(MessageBridgeTopologyOptions.SectionName)
             .Get<MessageBridgeTopologyOptions>() ?? new MessageBridgeTopologyOptions();
 
+        RegisterDependencies(services, configuration);
+        services.AddMassTransit(bus =>
+        {
+            ConfigureConsumers(bus, topologyOptions);
+            bus.UsingRabbitMq((ctx, cfg) =>
+            {
+                ConfigureHost(ctx.GetRequiredService<IOptions<RabbitMqOptions>>().Value, cfg);
+
+                if (!string.IsNullOrEmpty(topologyOptions.EnvironmentPrefix))
+                {
+                    cfg.Message<SendWhatsAppMessageCommand>(m =>
+                        m.SetEntityName(topologyOptions.ExchangeName(nameof(SendWhatsAppMessageCommand))));
+                    cfg.Message<SendEmailConfirmationCommand>(m =>
+                        m.SetEntityName(topologyOptions.ExchangeName(nameof(SendEmailConfirmationCommand))));
+                }
+
+                cfg.UseDelayedMessageScheduler();
+                cfg.ConfigureEndpoints(ctx);
+            });
+        });
+
+        return services;
+    }
+
+    private static void RegisterDependencies(IServiceCollection services, IConfiguration configuration)
+    {
         services.AddOptions<RabbitMqOptions>()
             .Bind(configuration.GetSection(RabbitMqOptions.SectionName))
             .ValidateOnStart();
@@ -31,53 +59,48 @@ public static class MassTransitRegistration
         services.AddScoped<MessageProcessingCoordinator>();
         services.AddSingleton<IValidator<SendWhatsAppMessage>, SendWhatsAppMessageValidator>();
         services.AddSingleton<IValidator<SendEmailConfirmation>, SendEmailConfirmationValidator>();
+    }
 
-        services.AddMassTransit(bus =>
+    private static void ConfigureHost(RabbitMqOptions rabbitOpts, IRabbitMqBusFactoryConfigurator cfg)
+    {
+        if (rabbitOpts.UsesConnectionString)
         {
-            bus.SetEndpointNameFormatter(
-                new KebabCaseEndpointNameFormatter(
-                    topologyOptions.EnvironmentPrefix,
-                    includeNamespace: false));
-            bus.AddDelayedMessageScheduler();
-            bus.AddConsumer<SendWhatsAppMessageConsumer>();
-            bus.AddConsumer<SendEmailConfirmationConsumer>();
-            bus.AddConsumer<SendWhatsAppMessageFaultConsumer>();
-            bus.AddConsumer<SendEmailConfirmationFaultConsumer>();
-            bus.AddRabbitMqConfigureEndpointsCallback((ctx, _, cfg) =>
+            cfg.Host(rabbitOpts.ConnectionString);
+        }
+        else
+        {
+            cfg.Host(rabbitOpts.Host, rabbitOpts.Port, rabbitOpts.VirtualHost, h =>
             {
-                var retryOptions = ctx.GetRequiredService<IOptions<TransportRetryOptions>>().Value;
-
-                cfg.Durable = topologyOptions.Durable;
-                cfg.AutoDelete = false;
-                cfg.UseDelayedRedelivery(redelivery =>
-                    redelivery.Intervals(retryOptions.EffectiveDelayedRedeliveryIntervals));
-                cfg.UseMessageRetry(retry => retry.Immediate(retryOptions.ImmediateRetryCount));
-            });
-
-            bus.UsingRabbitMq((ctx, cfg) =>
-            {
-                var rabbitOpts = ctx.GetRequiredService<IOptions<RabbitMqOptions>>().Value;
-
-                if (rabbitOpts.UsesConnectionString)
+                h.Username(rabbitOpts.Username!);
+                h.Password(rabbitOpts.Password!);
+                if (rabbitOpts.UseSsl)
                 {
-                    cfg.Host(rabbitOpts.ConnectionString);
+                    h.UseSsl(s => s.Protocol = System.Security.Authentication.SslProtocols.Tls12);
                 }
-                else
-                {
-                    cfg.Host(rabbitOpts.Host, rabbitOpts.Port, rabbitOpts.VirtualHost, h =>
-                    {
-                        h.Username(rabbitOpts.Username!);
-                        h.Password(rabbitOpts.Password!);
-                        if (rabbitOpts.UseSsl)
-                            h.UseSsl(s => s.Protocol = System.Security.Authentication.SslProtocols.Tls12);
-                    });
-                }
-
-                cfg.UseDelayedMessageScheduler();
-                cfg.ConfigureEndpoints(ctx);
             });
+        }
+    }
+
+    private static void ConfigureConsumers(IBusRegistrationConfigurator bus, MessageBridgeTopologyOptions topologyOptions)
+    {
+        bus.SetEndpointNameFormatter(
+            new KebabCaseEndpointNameFormatter(
+                topologyOptions.EnvironmentPrefix,
+                includeNamespace: false));
+        bus.AddDelayedMessageScheduler();
+        bus.AddConsumer<SendWhatsAppMessageConsumer>();
+        bus.AddConsumer<SendEmailConfirmationConsumer>();
+        bus.AddConsumer<SendWhatsAppMessageFaultConsumer>();
+        bus.AddConsumer<SendEmailConfirmationFaultConsumer>();
+        bus.AddRabbitMqConfigureEndpointsCallback((ctx, _, cfg) =>
+        {
+            var retryOptions = ctx.GetRequiredService<IOptions<TransportRetryOptions>>().Value;
+
+            cfg.Durable = topologyOptions.Durable;
+            cfg.AutoDelete = false;
+            cfg.UseDelayedRedelivery(redelivery =>
+                redelivery.Intervals(retryOptions.EffectiveDelayedRedeliveryIntervals));
+            cfg.UseMessageRetry(retry => retry.Immediate(retryOptions.ImmediateRetryCount));
         });
-
-        return services;
     }
 }

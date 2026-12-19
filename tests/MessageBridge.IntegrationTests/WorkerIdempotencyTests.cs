@@ -90,36 +90,39 @@ public sealed class WorkerIdempotencyTests(IntegrationEnvironmentFixture fixture
         await harness.AssertQueueDepthRemainsAsync("send-whats-app-message_error", 0, TimeSpan.FromSeconds(1));
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000",
+        Justification = "TestHarness owns the database after startup. Startup failure disposes it in the catch block.")]
     private async Task<TestHarness> StartHarnessAsync(
         ScriptedMessageBus bus,
         IConsumeObserver? consumeObserver = null)
     {
         var database = await MigratedDatabaseScenario.CreateAsync(fixture);
-        var connectionString = database.DbContext.Database.GetConnectionString()!;
-        var environmentPrefix = IntegrationEnvironmentFixture.CreateUniqueTopologyPrefix();
-
-        var settings = IntegrationEnvironmentFixture.CreateDatabaseSettings(connectionString);
-        settings.Add("RabbitMq:ConnectionString", fixture.GetRabbitMqConnectionString());
-        settings.Add("MessageBridge:Topology:EnvironmentPrefix", environmentPrefix);
-        settings.Add("MessageBridge:TransportRetry:ImmediateRetryCount", "0");
-        settings.Add("MessageBridge:ProcessingHistory:RecoveryEnabled", "false");
-
-        var builder = Host.CreateApplicationBuilder();
-        builder.Configuration.AddInMemoryCollection(settings);
-        builder.Services.AddOptions<MassTransitHostOptions>()
-            .Configure(options =>
-            {
-                options.WaitUntilStarted = true;
-                options.StartTimeout = TimeSpan.FromSeconds(30);
-                options.StopTimeout = TimeSpan.FromSeconds(30);
-            });
-        builder.Services.AddSingleton<IMessageBus>(bus.CreateProxy());
-        builder.Services.AddMessageBridgeProcessingStore(builder.Configuration);
-        builder.Services.AddMessageBridgeMassTransit(builder.Configuration);
-
-        var host = builder.Build();
+        IHost? host = null;
         try
         {
+            var connectionString = database.DbContext.Database.GetConnectionString()!;
+            var environmentPrefix = IntegrationEnvironmentFixture.CreateUniqueTopologyPrefix();
+
+            var settings = IntegrationEnvironmentFixture.CreateDatabaseSettings(connectionString);
+            settings.Add("RabbitMq:ConnectionString", fixture.GetRabbitMqConnectionString());
+            settings.Add("MessageBridge:Topology:EnvironmentPrefix", environmentPrefix);
+            settings.Add("MessageBridge:TransportRetry:ImmediateRetryCount", "0");
+            settings.Add("MessageBridge:ProcessingHistory:RecoveryEnabled", "false");
+
+            var builder = Host.CreateApplicationBuilder();
+            builder.Configuration.AddInMemoryCollection(settings);
+            builder.Services.AddOptions<MassTransitHostOptions>()
+                .Configure(options =>
+                {
+                    options.WaitUntilStarted = true;
+                    options.StartTimeout = TimeSpan.FromSeconds(30);
+                    options.StopTimeout = TimeSpan.FromSeconds(30);
+                });
+            builder.Services.AddSingleton<IMessageBus>(bus.CreateProxy());
+            builder.Services.AddMessageBridgeProcessingStore(builder.Configuration);
+            builder.Services.AddMessageBridgeMassTransit(builder.Configuration);
+
+            host = builder.Build();
             await host.StartAsync();
             var observerHandle = consumeObserver is null
                 ? null
@@ -128,7 +131,7 @@ public sealed class WorkerIdempotencyTests(IntegrationEnvironmentFixture fixture
         }
         catch
         {
-            host.Dispose();
+            host?.Dispose();
             await database.DisposeAsync();
             throw;
         }

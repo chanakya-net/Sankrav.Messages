@@ -25,7 +25,6 @@ internal sealed class OutboxDispatchScenario : IAsyncDisposable
         IntegrationEnvironmentFixture fixture,
         string databaseName,
         ServiceProvider provider,
-        IBusControl bus,
         OutboxTestDbContextFactory contextFactory,
         RabbitMqEnvelopeProbe probe,
         GatedPublishTransport transport)
@@ -33,7 +32,7 @@ internal sealed class OutboxDispatchScenario : IAsyncDisposable
         _fixture = fixture;
         _databaseName = databaseName;
         _provider = provider;
-        _bus = bus;
+        _bus = provider.GetRequiredService<IBusControl>();
         _contextFactory = contextFactory;
         Probe = probe;
         Transport = transport;
@@ -66,6 +65,9 @@ internal sealed class OutboxDispatchScenario : IAsyncDisposable
     }
 
     public OutboxTestDbContext CreateDbContext() => _contextFactory.CreateDbContext();
+
+    public MessageBridgeOutboxDispatcherHostedService<OutboxTestDbContext> CreateCompetingDispatcher() =>
+        CreateDispatcher(_contextFactory, Transport);
 
     public async Task StartDispatcherAsync()
     {
@@ -183,14 +185,13 @@ internal sealed class OutboxDispatchScenario : IAsyncDisposable
             await bus.StartAsync(cancellation.Token);
             var probe = await RabbitMqEnvelopeProbe.CreateAsync(
                 rabbitMqConnectionString,
-                GetEnvelopeExchangeName(bus));
+                "probe-send-whats-app-message");
             var realTransport = provider.GetRequiredService<IMessageBridgePublisherTransport>();
             var transport = new GatedPublishTransport(realTransport, failFirst);
             return new OutboxDispatchScenario(
                 fixture,
                 databaseName,
                 provider,
-                bus,
                 contextFactory,
                 probe,
                 transport);
@@ -238,23 +239,10 @@ internal sealed class OutboxDispatchScenario : IAsyncDisposable
         services.AddMessageBridgePublisher(options =>
         {
             options.DefaultTenantId = "integration";
+            options.EnvironmentPrefix = "probe";
             options.AllowedTenantIds = ["integration"];
         });
         return services.BuildServiceProvider();
-    }
-
-    private static string GetEnvelopeExchangeName(IBus bus)
-    {
-        var envelopeType = typeof(IMessageBridgePublisherTransport).Assembly.GetType(
-            "MessageBridge.Publisher.Internal." +
-            "MassTransitMessageBridgeTransport+MessageBridgePayloadEnvelope",
-            throwOnError: true)!;
-        if (!bus.Topology.TryGetPublishAddress(envelopeType, out var publishAddress))
-        {
-            throw new InvalidOperationException("MassTransit did not provide the outbox envelope address.");
-        }
-
-        return Uri.UnescapeDataString(publishAddress.Segments[^1].TrimEnd('/'));
     }
 
     private static MessageBridgeOutboxDispatcherHostedService<OutboxTestDbContext> CreateDispatcher(
@@ -273,6 +261,8 @@ internal sealed class OutboxDispatchScenario : IAsyncDisposable
                 RetryBackoffMultiplier = 1,
             }));
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
     private static async Task TryStopBusAsync(IBusControl bus)
     {
         try

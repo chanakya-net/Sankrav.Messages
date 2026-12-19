@@ -193,18 +193,7 @@ public sealed class WorkerHealthIntegrationTests(IntegrationEnvironmentFixture f
             var configuredRabbitMq = configureRabbitMq?.Invoke(rabbitMq) ?? rabbitMq;
             var settings = CreateSettings(configuredPostgres, configuredRabbitMq);
             var logs = new CapturingLoggerProvider();
-            var builder = WebApplication.CreateBuilder();
-            builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
-            builder.Configuration.AddInMemoryCollection(settings);
-            builder.Logging.ClearProviders();
-            builder.Logging.AddProvider(logs);
-            builder.Services.Configure<RabbitMqOptions>(
-                builder.Configuration.GetSection(RabbitMqOptions.SectionName));
-            builder.Services.AddMessageBridgeProcessingStore(builder.Configuration);
-            builder.Services.AddMessageBridgeObservability(builder.Configuration);
-            var app = builder.Build();
-            app.MapMessageBridgeHealthAndMetrics();
-
+            var app = CreateApplication(settings, logs);
             try
             {
                 await app.StartAsync();
@@ -257,6 +246,8 @@ public sealed class WorkerHealthIntegrationTests(IntegrationEnvironmentFixture f
             }
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+            Justification = "Best-effort fixture diagnostics and cleanup must preserve the original test failure.")]
         private async Task<string> GetRabbitMqDiagnosticAsync()
         {
             try
@@ -281,6 +272,23 @@ public sealed class WorkerHealthIntegrationTests(IntegrationEnvironmentFixture f
             Logs.Dispose();
         }
 
+        private static WebApplication CreateApplication(Dictionary<string, string?> settings, CapturingLoggerProvider logs)
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+            builder.Configuration.AddInMemoryCollection(settings);
+            builder.Logging.ClearProviders();
+            builder.Logging.AddProvider(logs);
+            builder.Services.Configure<RabbitMqOptions>(
+                builder.Configuration.GetSection(RabbitMqOptions.SectionName));
+            builder.Services.AddMessageBridgeProcessingStore(builder.Configuration);
+            builder.Services.AddMessageBridgeObservability(builder.Configuration);
+            var app = builder.Build();
+            app.MapMessageBridgeHealthAndMetrics();
+
+            return app;
+        }
+
         private static Dictionary<string, string?> CreateSettings(
             string postgres,
             string rabbitMq)
@@ -295,7 +303,7 @@ public sealed class WorkerHealthIntegrationTests(IntegrationEnvironmentFixture f
             return settings;
         }
 
-        private static IReadOnlyList<string> GetSensitiveConfiguration(
+        private static string[] GetSensitiveConfiguration(
             string postgres,
             string rabbitMq)
         {

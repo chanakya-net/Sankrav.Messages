@@ -1,30 +1,89 @@
-services:
-  rabbitmq:
-    image: rabbitmq:4.0-management-alpine
-    container_name: local-rabbitmq
-    environment:
-      RABBITMQ_DEFAULT_USER: guest
-      RABBITMQ_DEFAULT_PASS: guest
-    ports:
-      - "5672:5672"
-      - "15672:15672"
-    healthcheck:
-      test: rabbitmq-diagnostics -q ping
-      interval: 10s
-      timeout: 5s
-      retries: 5
+name: messagebridge
+x-database: &database
+  Database__Host: postgres
+  Database__Port: 5432
+  Database__Database: ${Database__Database:-messagebridge_dev}
+  Database__Username: ${Database__Username:-dev}
+  Database__Password: ${Database__Password:-dev}
+  Database__UseEntraAuth: "false"
+  Database__MaxPoolSize: 12
 
+services:
   postgres:
     image: postgres:17-alpine
-    container_name: local-postgres
     environment:
       POSTGRES_DB: ${Database__Database:-messagebridge_dev}
       POSTGRES_USER: ${Database__Username:-dev}
       POSTGRES_PASSWORD: ${Database__Password:-dev}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5436}:5432"
+    volumes:
+      - db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${Database__Username:-dev} -d ${Database__Database:-messagebridge_dev}"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -h localhost -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM rabbitmq:4.0-management-alpine
+        ADD --checksum=sha256:9f746962d8f4e9ec2ce52fc86856859c30ed11abc67dd93cd80ebb3ef925d3fd --chmod=0644 https://github.com/rabbitmq/rabbitmq-delayed-message-exchange/releases/download/v4.0.7/rabbitmq_delayed_message_exchange-v4.0.7.ez /opt/rabbitmq/plugins/
+        RUN rabbitmq-plugins enable --offline rabbitmq_delayed_message_exchange
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-bridge}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-bridge-local}
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672"
+    volumes:
+      - broker:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 5s
       timeout: 5s
+      retries: 20
+
+  migrate:
+    build:
+      context: .
+      dockerfile: src/MessageBridge.Worker/Dockerfile.migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: *database
+    restart: "no"
+
+  worker:
+    build:
+      context: .
+      dockerfile: src/MessageBridge.Worker/Dockerfile
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      <<: *database
+      DOTNET_ENVIRONMENT: Development
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Username: ${RABBITMQ_USERNAME:-bridge}
+      RabbitMq__Password: ${RABBITMQ_PASSWORD:-bridge-local}
+      MessageBridge__Topology__EnvironmentPrefix: local
+      MessageBridge__Tenants__AllowedTenantIds: local-test
+      MessageBridge__WhatsApp__Mode: Disabled
+    ports:
+      - "127.0.0.1:${WORKER_PORT:-5280}:8080"
+    healthcheck:
+      test: ["CMD", "dotnet", "MessageBridge.Worker.dll", "--check-ready"]
+      interval: 15s
+      start_interval: 3s
+      start_period: 30s
+      timeout: 8s
       retries: 5
+volumes:
+  db:
+  broker:

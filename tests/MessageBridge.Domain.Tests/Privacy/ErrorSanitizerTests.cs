@@ -1,8 +1,18 @@
-﻿namespace MessageBridge.Domain.Tests.Privacy;
+namespace MessageBridge.Domain.Tests.Privacy;
 
 [Trait("Category", "Unit")]
 public class ErrorSanitizerTests
 {
+    [Theory]
+    [InlineData("payload='a\\'secret'")]
+    [InlineData("payload='secret")]
+    [InlineData("payload=[1,2]")]
+    [InlineData("payload=")]
+    public void Sanitizer_covers_escaped_and_unterminated_payloads(string raw)
+    {
+        MessageBridge.Domain.Privacy.ErrorSanitizer.Sanitize(raw).ShouldBe("payload=[REDACTED_PAYLOAD]");
+    }
+
     [Theory]
     [InlineData("password=super_secret", "[REDACTED_PASSWORD]")]
     [InlineData("access_token=abc123", "[REDACTED_ACCESS_TOKEN]")]

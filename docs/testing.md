@@ -1,5 +1,7 @@
 # Testing Guide
 
+Set `DOTNET_ENVIRONMENT=Test` for local integration tests. The suite uses Testcontainers and fake HTTP. To use a cached RabbitMQ delayed exchange plugin v4.0.7 set `MESSAGEBRIDGE_RABBITMQ_PLUGIN` to its absolute path. The fixture verifies the pinned SHA-256 digest. Keep the [authorized Meta test](phase-1.md) outside CI.
+
 Complete reference for local unit tests, Docker-backed integration tests, coverage gates, CI behavior, and troubleshooting.
 
 ## Prerequisites
@@ -136,31 +138,39 @@ open artifacts/coverage-unit/coverage.cobertura.xml
 # or use any XML viewer; report files are at artifacts/coverage-unit/
 ```
 
-### Generate Reports for Both Unit and Integration
+### Quality checks and coverage
 
-The repository provides a coverage automation script. This runs unit tests with thresholds, integration tests without thresholds, and generates HTML reports:
+Use the SDK in global.json, Docker, Python 3.10+, Node 24 and Bun 1.4.5. From the repository root run
 
 ```bash
+dotnet restore MessageBridge.sln
+dotnet build MessageBridge.sln -c Release --no-restore
+dotnet format MessageBridge.sln --verify-no-changes --no-restore
+bash scripts/quality/test-analyzer.sh
+python3 scripts/quality/dependencies.py
+python3 -B scripts/quality/test_dependencies.py
+bun install --frozen-lockfile --ignore-scripts
+node --test scripts/quality/*.test.mjs
+bun run lint
 bash eng/verify-coverage.sh
 ```
 
-**Output locations**:
-- Unit coverage (with threshold validation): `artifacts/coverage-unit/report/summary.html`
-- Integration coverage (informational): `artifacts/coverage-integration/report/summary.html`
+The Roslyn analyzer and TypeScript lint rules limit files to 500 lines, methods or functions to 80 lines,
+parameters to six, nesting to four levels and non-URL lines to 140 characters. Generated code is exempt.
+The build checks complexity and coupling. The dependency check compares project references to the
+allowed layer dependencies in `scripts/quality/dependencies.py`. Architecture tests verify Wolverine
+dispatch wiring, FluentValidation registrations and ErrorOr handler results. Frontend checks cover
+TypeScript, Angular templates and styles under `src/frontend`. Synthetic fixtures exercise the rules
+even when there are no frontend application files.
 
-**Exit code**:
-- `0` if unit coverage passes thresholds
-- Non-zero if unit coverage falls below required thresholds
+| Suite | Minimum line coverage | Minimum branch coverage | Minimum line coverage per project |
+| --- | --- | --- | --- |
+| Unit | 93% | 90% | 93% |
+| Unit and integration combined | 93% | 93% | 93% |
 
-### Coverage Thresholds
-
-Unit test coverage is validated against thresholds. Review the validator configuration:
-
-```bash
-cat eng/coverage/validator.py
-```
-
-If thresholds are too strict during development, document the reason in the PR description and request a review. Thresholds are not changed dynamically; they must be updated in `eng/coverage/validator.py`.
+ReportGenerator merges raw Cobertura results before the combined check. Each gate fails independently.
+Open `artifacts/coverage-unit/report/summary.html`, `artifacts/coverage-integration/report/summary.html`
+or `artifacts/coverage-combined/summary.html` for the reports. The standalone integration report is informational.
 
 ## Local Application Services (Docker Compose)
 
@@ -288,11 +298,14 @@ review against `main`.
 | buf-checks | — | Protobuf schema linting and breaking-change detection |
 | samples | — | Build the sample client application |
 | package-generation | — | Generate NuGet packages |
+| quality | — | Layer dependencies, ESLint, Stylelint and rule tests |
+| coverage | — | Merge unit and integration reports and enforce thresholds |
+| workflow-contracts | 5 min | Image build and vulnerability policy checks |
+| worker-image | 60 min | Multi-platform worker build, smoke test and Trivy |
+| migration-image | 60 min | Multi-platform migration build, smoke test and Trivy |
 
-Only `unit-tests` and `integration-tests` currently declare job-level timeout
-ceilings (`20` and `45` minutes) in `_validation.yml`. The other jobs have no
-explicit job-level timeout configured and therefore use GitHub Actions' default
-timeout.
+These jobs have read-only repository permissions. CI builds packages and images locally and uploads
+test and scan artifacts. It has no release, deployment or infrastructure jobs.
 
 **Runtime targets** (not enforced; informational):
 - Unit tests: ~5–10 minutes
@@ -317,7 +330,7 @@ timeout.
 
 **Artifact retention**: 14 days
 
-**On failure**: PR merge to main failed. Investigate artifacts, fix, and push a new commit to main.
+**On failure**: Inspect the failed check and submit a fix through a pull request.
 
 ### Artifact Locations in CI
 
@@ -368,7 +381,7 @@ On first run, pulling container images (`postgres:17-alpine`, `rabbitmq:4.0-mana
 
 - **Unit tests CI timeout**: 20 minutes (target: 8–10 minutes)
 - **Integration tests CI timeout**: 45 minutes (target: 30–40 minutes)
-- **PR validation concurrency**: 7 jobs (format, build, unit, integration, buf, samples, packages)
+- The combined coverage job waits for both test jobs.
 - **Artifact retention**: 14 days
 
 If CI jobs consistently exceed targets, investigate:

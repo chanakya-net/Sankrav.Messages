@@ -1,4 +1,4 @@
-﻿namespace MessageBridge.Infrastructure;
+namespace MessageBridge.Infrastructure;
 
 public class Class1
 {

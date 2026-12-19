@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json;
 using MessageBridge.Publisher.EntityFrameworkCore.Outbox;
 using MessageBridge.Publisher.Internal;
@@ -14,17 +14,21 @@ public sealed class MessageBridgeOutboxDispatcherHostedService<TContext> : Backg
     private readonly IDbContextFactory<TContext> _contextFactory;
     private readonly IMessageBridgePublisherTransport _transport;
     private readonly MessageBridgeOutboxOptions _options;
+    private readonly IDataProtectionProvider? _protection;
     private readonly TimeSpan _pollDelay;
     private readonly TimeSpan _retryDelay;
 
     public MessageBridgeOutboxDispatcherHostedService(
         IDbContextFactory<TContext> contextFactory,
         IMessageBridgePublisherTransport transport,
-        IOptions<MessageBridgeOutboxOptions> options)
+        IOptions<MessageBridgeOutboxOptions> options,
+        IDataProtectionProvider? protection = null)
     {
+        ArgumentNullException.ThrowIfNull(options);
         _contextFactory = contextFactory;
         _transport = transport;
         _options = options.Value;
+        _protection = protection;
         _pollDelay = TimeSpan.FromMilliseconds(_options.PollIntervalMilliseconds);
         _retryDelay = TimeSpan.FromMilliseconds(_options.RetryDelayMilliseconds);
     }
@@ -41,76 +45,73 @@ public sealed class MessageBridgeOutboxDispatcherHostedService<TContext> : Backg
     private async Task DispatchPendingMessagesAsync(CancellationToken cancellationToken)
     {
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
-        var pending = await context.Set<MessageBridgeOutboxMessage>()
-            .Where(message => message.PublishedAtUtc == null)
+        var now = DateTime.UtcNow;
+        var ids = await Eligible(context, now)
+            .OrderBy(m => m.CreatedAtUtc)
+            .ThenBy(m => m.Id)
+            .Select(m => m.Id)
             .Take(_options.BatchSize)
-            .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        if (pending.Count == 0)
-        {
-            return;
-        }
-
-        var successfulIds = await PublishPendingAsync(pending, cancellationToken);
-        if (successfulIds.Length == 0)
-        {
-            return;
-        }
-
-        await using var updateContext = await _contextFactory.CreateDbContextAsync(cancellationToken);
-        var now = DateTime.UtcNow;
-        int updatedCount;
-        try
-        {
-            updatedCount = await updateContext.Set<MessageBridgeOutboxMessage>()
-                .Where(message => successfulIds.Contains(message.Id))
-                .ExecuteUpdateAsync(
-                    updater => updater.SetProperty(message => message.PublishedAtUtc, now),
-                    cancellationToken);
-        }
-        catch (InvalidOperationException)
-        {
-            updatedCount = 0;
-        }
-
-        if (updatedCount == 0)
-        {
-            var messagesToUpdate = pending
-                .Where(message => successfulIds.Contains(message.Id))
-                .ToList();
-            foreach (var message in messagesToUpdate)
-            {
-                message.PublishedAtUtc = now;
-            }
-            updateContext.UpdateRange(messagesToUpdate);
-            await updateContext.SaveChangesAsync(cancellationToken);
-        }
-    }
-
-    private async Task<string[]> PublishPendingAsync(
-        IReadOnlyCollection<MessageBridgeOutboxMessage> pending,
-        CancellationToken cancellationToken)
-    {
-        var published = new ConcurrentBag<string>();
-        var options = new ParallelOptions
+        await Parallel.ForEachAsync(ids, new ParallelOptions
         {
             MaxDegreeOfParallelism = _options.Concurrency,
-            CancellationToken = cancellationToken,
-        };
-
-        await Parallel.ForEachAsync(pending, options, async (message, token) =>
-        {
-            var wasPublished = await PublishWithRetriesAsync(message, token);
-            if (wasPublished)
-            {
-                published.Add(message.Id);
-            }
-        });
-
-        return [.. published];
+            CancellationToken = cancellationToken
+        }, DispatchOneAsync);
     }
 
+    private static IQueryable<MessageBridgeOutboxMessage> Eligible(TContext context, DateTime now) =>
+        context.Set<MessageBridgeOutboxMessage>().Where(m => m.PublishedAtUtc == null &&
+            (m.NextAttemptUtc == null || m.NextAttemptUtc <= now) &&
+            (m.LeaseUntilUtc == null || m.LeaseUntilUtc <= now));
+
+    private async ValueTask DispatchOneAsync(string id, CancellationToken token)
+    {
+        await using var db = await _contextFactory.CreateDbContextAsync(token);
+        var row = await Eligible(db, DateTime.UtcNow).SingleOrDefaultAsync(m => m.Id == id, token);
+        if (row is null)
+        {
+            return;
+        }
+
+        // A concurrency token fences both competing claims and late lease owners.
+        row.LeaseId = Guid.NewGuid();
+        row.LeaseUntilUtc = DateTime.UtcNow.AddMinutes(2);
+        try
+        {
+            await db.SaveChangesAsync(token);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(105));
+            if (await PublishWithRetriesAsync(row, deadline.Token))
+            {
+                row.PublishedAtUtc = DateTime.UtcNow;
+                row.NextAttemptUtc = null;
+                if (row.ProtectionVersion != null)
+                {
+                    row.Payload = [];
+                }
+            }
+            else
+            {
+                row.NextAttemptUtc = DateTime.UtcNow.Add(_retryDelay);
+            }
+
+            row.LeaseId = null;
+            row.LeaseUntilUtc = null;
+            await db.SaveChangesAsync(token);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Another dispatcher won the claim or recovered an expired lease.
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            // The deadline expired. Recovery uses the original row and request ID.
+        }
+    }
+
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "A transport implementation may throw any exception. Retain the outbox row on every publish failure.")]
     private async Task<bool> PublishWithRetriesAsync(MessageBridgeOutboxMessage message, CancellationToken cancellationToken)
     {
         var retryDelay = _retryDelay;
@@ -132,7 +133,13 @@ public sealed class MessageBridgeOutboxDispatcherHostedService<TContext> : Backg
                     message.MessageId,
                     message.CorrelationId,
                     ParseHeaders(message.Headers),
-                    message.Payload);
+                    message.ProtectionVersion switch
+                    {
+                        null => message.Payload,
+                        1 when _protection != null => MessageBridgeOutboxWriter.Protector(_protection, message)
+                            .Unprotect(message.Payload),
+                        _ => throw new InvalidDataException("Unsupported outbox protection.")
+                    });
 
                 await _transport.PublishAsync(envelope, cancellationToken);
                 return true;
@@ -165,7 +172,7 @@ public sealed class MessageBridgeOutboxDispatcherHostedService<TContext> : Backg
             return JsonSerializer.Deserialize<Dictionary<string, string>>(headers)
                 ?? [];
         }
-        catch
+        catch (JsonException)
         {
             return [];
         }

@@ -18,6 +18,7 @@ public static class MessageBridgeCommandSerialization
 
     public static MessageBridgeCommandPayload Serialize(IMessage message)
     {
+        ArgumentNullException.ThrowIfNull(message);
         var descriptor = MessageBridgeCommandRegistry.GetRequired(message.GetType());
         return Serialize(message, descriptor);
     }
@@ -31,6 +32,7 @@ public static class MessageBridgeCommandSerialization
 
     public static IMessage Deserialize(ReadOnlyMemory<byte> body, MessageBridgeCommandDescriptor descriptor)
     {
+        ArgumentNullException.ThrowIfNull(descriptor);
         return descriptor.Deserialize(body.ToArray());
     }
 

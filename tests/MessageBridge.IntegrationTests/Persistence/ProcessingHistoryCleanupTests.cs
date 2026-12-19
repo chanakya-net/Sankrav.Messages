@@ -31,7 +31,7 @@ public sealed class ProcessingHistoryCleanupTests(IntegrationEnvironmentFixture 
         await scenario.DbContext.SaveChangesAsync();
 
         var factory = new TestHistoryCleanupDbContextFactory(options);
-        var cleanup = CreateCleanup(factory, enabled: true);
+        using var cleanup = CreateCleanup(factory, enabled: true);
         try
         {
             await cleanup.StartAsync(default);
@@ -61,7 +61,7 @@ public sealed class ProcessingHistoryCleanupTests(IntegrationEnvironmentFixture 
         await scenario.DbContext.SaveChangesAsync();
 
         var factory = new TestHistoryCleanupDbContextFactory(options);
-        var cleanup = CreateCleanup(factory, enabled: false);
+        using var cleanup = CreateCleanup(factory, enabled: false);
         try
         {
             await cleanup.StartAsync(default);
@@ -96,7 +96,7 @@ public sealed class ProcessingHistoryCleanupTests(IntegrationEnvironmentFixture 
         await scenario.DbContext.SaveChangesAsync();
 
         var factory = new TestHistoryCleanupDbContextFactory(options);
-        var cleanup = new ProcessingHistoryCleanupService(
+        using var cleanup = new ProcessingHistoryCleanupService(
             factory,
             Options.Create(new MessageProcessingHistoryOptions
             {
@@ -133,11 +133,12 @@ public sealed class ProcessingHistoryCleanupTests(IntegrationEnvironmentFixture 
         scenario.DbContext.MessageProcessingRecords.AddRange(
             BuildRecord("wamid.prod-169hr-old", ProcessingStatus.Completed, now.AddHours(-169), now.AddHours(-169), now.AddHours(-169)),
             BuildRecord("wamid.prod-167hr-old", ProcessingStatus.Completed, now.AddHours(-167), now.AddHours(-167), now.AddHours(-167)),
-            BuildRecord("wamid.prod-167hr-abandoned", ProcessingStatus.Abandoned, now.AddHours(-167), now.AddHours(-167), now.AddHours(-167)));
+            BuildRecord("wamid.prod-167hr-abandoned", ProcessingStatus.Abandoned,
+                now.AddHours(-167), now.AddHours(-167), now.AddHours(-167)));
         await scenario.DbContext.SaveChangesAsync();
 
         var factory = new TestHistoryCleanupDbContextFactory(options);
-        var cleanup = new ProcessingHistoryCleanupService(
+        using var cleanup = new ProcessingHistoryCleanupService(
             factory,
             Options.Create(new MessageProcessingHistoryOptions
             {
@@ -178,7 +179,7 @@ public sealed class ProcessingHistoryCleanupTests(IntegrationEnvironmentFixture 
         await scenario.DbContext.SaveChangesAsync();
 
         var factory = new TestHistoryCleanupDbContextFactory(options);
-        var cleanup = new ProcessingHistoryCleanupService(
+        using var cleanup = new ProcessingHistoryCleanupService(
             factory,
             Options.Create(new MessageProcessingHistoryOptions
             {
@@ -273,7 +274,7 @@ public sealed class ProcessingHistoryCleanupTests(IntegrationEnvironmentFixture 
             $"Record '{messageId}' was not removed in time.");
     }
 
-    private static IHostEnvironment BuildEnvironment(string environmentName) =>
+    private static TestHostEnvironment BuildEnvironment(string environmentName) =>
         new TestHostEnvironment(environmentName);
 }
 
@@ -309,6 +310,9 @@ internal sealed class TestHistoryCleanupDbContextFactory(
 {
     public MessageBridgeDbContext CreateDbContext() => new(options);
 
-    public ValueTask<MessageBridgeDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-        new(CreateDbContext());
+    public Task<MessageBridgeDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(CreateDbContext());
+    }
 }

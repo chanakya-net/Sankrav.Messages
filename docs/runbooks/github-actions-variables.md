@@ -1,3 +1,5 @@
+> **Historical reference.** The current pipeline only builds and validates. Release, infrastructure and deployment workflows mentioned here have been removed.
+
 # GitHub Actions Repository Variables Runbook
 
 Use this runbook to configure the repository variables consumed by the

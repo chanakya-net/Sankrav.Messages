@@ -24,6 +24,7 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        ArgumentNullException.ThrowIfNull(configuration);
         services.AddMessageBridgeMassTransit(configuration);
         services.AddMessageBridgeProcessingStore(configuration);
         services.AddMessageBridgeProviders(configuration);
@@ -54,7 +55,19 @@ public static class DependencyInjection
             .ValidateDataAnnotations()
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<ProviderOptions>, ProviderOptionsValidator>();
-        services.AddSingleton<IWhatsAppMessageSender, PlaceholderWhatsAppMessageSender>();
+        services.AddDataProtection();
+        services.AddOptions<WhatsAppOptions>().Bind(configuration.GetSection(WhatsAppOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<WhatsAppOptions>, WhatsAppOptionsValidator>();
+        services.AddHttpClient<MetaCloudApiSender>((sp, client) =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(sp.GetRequiredService<IOptions<WhatsAppOptions>>().Value.TimeoutSeconds);
+            client.MaxResponseContentBufferSize = 65536;
+        }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() =>
+            new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+        services.AddSingleton<Func<MetaCloudApiSender>>(sp => sp.GetRequiredService<MetaCloudApiSender>);
+        services.AddSingleton<IWhatsAppMessageSender, DurableWhatsAppSender>();
+        services.AddHostedService<WhatsAppRecoveryService>();
         services.AddSingleton<IEmailConfirmationSender, PlaceholderEmailConfirmationSender>();
 
         return services;
@@ -78,6 +91,7 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        ArgumentNullException.ThrowIfNull(configuration);
         services.AddOptions<DatabaseOptions>()
             .Bind(configuration.GetSection(DatabaseOptions.SectionName))
             .ValidateOnStart();

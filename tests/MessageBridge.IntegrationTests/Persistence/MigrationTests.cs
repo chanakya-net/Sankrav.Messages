@@ -23,7 +23,7 @@ public sealed class MigrationTests(IntegrationEnvironmentFixture fixture)
     private readonly IntegrationEnvironmentFixture _fixture = fixture;
     private static readonly string RepoRoot = LocateRepoRoot();
     private static readonly string[] MigrationPlatforms = ["linux/amd64", "linux/arm64"];
-    private static readonly Dictionary<string, string> BuiltImages = new();
+    private static readonly Dictionary<string, string> BuiltImages = [];
     private static readonly SemaphoreSlim MigrationImageBuildGate = new(1, 1);
 
     [Fact]
@@ -64,15 +64,16 @@ public sealed class MigrationTests(IntegrationEnvironmentFixture fixture)
         }
     }
 
-    public static IEnumerable<object[]> SupportedMigrationPlatforms()
+    public static TheoryData<string> SupportedMigrationPlatforms()
     {
-        return MigrationPlatforms.Select(platform => new object[] { platform });
+        return [.. MigrationPlatforms];
     }
 
     [Theory]
     [MemberData(nameof(SupportedMigrationPlatforms))]
     public async Task Migration_image_applies_migrations_for_supported_architectures(string platform)
     {
+        ArgumentNullException.ThrowIfNull(platform);
         var (connectionString, databaseName) = await _fixture.CreateDatabaseAsync();
         var imageTag = await BuildMigrationImageAsync(platform);
 
@@ -93,6 +94,7 @@ public sealed class MigrationTests(IntegrationEnvironmentFixture fixture)
     [MemberData(nameof(SupportedMigrationPlatforms))]
     public async Task Migration_image_fails_with_invalid_connection_credentials(string platform)
     {
+        ArgumentNullException.ThrowIfNull(platform);
         var (connectionString, databaseName) = await _fixture.CreateDatabaseAsync();
         var imageTag = await BuildMigrationImageAsync(platform);
 
@@ -143,6 +145,7 @@ public sealed class MigrationTests(IntegrationEnvironmentFixture fixture)
 
     private static async Task<string> BuildMigrationImageAsync(string platform)
     {
+        ArgumentNullException.ThrowIfNull(platform);
         if (BuiltImages.TryGetValue(platform, out var existing))
         {
             return existing;

@@ -25,6 +25,7 @@ public static class ObservabilityRegistration
         this IServiceCollection services,
         IConfiguration configuration)
     {
+        ArgumentNullException.ThrowIfNull(configuration);
         var options = new ObservabilityOptions();
         configuration.GetSection(ObservabilityOptions.SectionName).Bind(options);
 
@@ -89,7 +90,9 @@ public static class ObservabilityRegistration
         tracing.AddSource("MassTransit");
 
         if (string.IsNullOrWhiteSpace(options.OtlpEndpoint))
+        {
             return;
+        }
 
         tracing.AddOtlpExporter(exporter => ConfigureOtlpExporter(exporter, options));
     }
@@ -99,7 +102,9 @@ public static class ObservabilityRegistration
         metrics.AddRuntimeInstrumentation();
         metrics.AddAspNetCoreInstrumentation();
         if (string.IsNullOrWhiteSpace(options.OtlpEndpoint))
+        {
             return;
+        }
 
         metrics.AddOtlpExporter(exporter => ConfigureOtlpExporter(exporter, options));
     }
@@ -108,6 +113,8 @@ public static class ObservabilityRegistration
         OtlpExporterOptions exporter,
         ObservabilityOptions options)
     {
+        ArgumentNullException.ThrowIfNull(exporter);
+        ArgumentNullException.ThrowIfNull(options);
         exporter.Endpoint = new Uri(options.OtlpEndpoint!);
         exporter.Protocol = OtlpExportProtocol.HttpProtobuf;
     }
@@ -146,6 +153,7 @@ public sealed class RabbitMqReadinessProbe : IRabbitMqReadinessProbe
 
     public RabbitMqReadinessProbe(IOptions<RabbitMqOptions> rabbitOptions)
     {
+        ArgumentNullException.ThrowIfNull(rabbitOptions);
         _rabbitOptions = rabbitOptions.Value;
     }
 
@@ -205,6 +213,8 @@ public sealed class RabbitMqReadinessHealthCheck : IHealthCheck
         _probe = probe;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "All probe failures must return sanitized unhealthy results without exposing credentials.")]
     public async Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context,
         CancellationToken cancellationToken = default)
@@ -234,6 +244,8 @@ public sealed class PostgresReadinessHealthCheck : IHealthCheck
         _probe = probe;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
+        Justification = "All probe failures must return sanitized unhealthy results without exposing credentials.")]
     public async Task<HealthCheckResult> CheckHealthAsync(
         HealthCheckContext context,
         CancellationToken cancellationToken = default)

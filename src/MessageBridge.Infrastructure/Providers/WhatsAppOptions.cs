@@ -1,0 +1,67 @@
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Options;
+
+namespace MessageBridge.Infrastructure.Providers;
+
+public enum WhatsAppMode { Disabled, Simulated, MetaTest, MetaLive }
+
+public sealed class WhatsAppOptions
+{
+    public const string SectionName = "MessageBridge:WhatsApp";
+    public WhatsAppMode Mode { get; set; }
+    public string GraphVersion { get; set; } = "";
+    public string PhoneNumberId { get; set; } = "";
+    public string WabaId { get; set; } = "";
+    public string AllowedTestSenderId { get; set; } = "";
+    public string AllowedTestRecipient { get; set; } = "";
+    public string TokenEnvironmentVariable { get; set; } = "";
+    public string DigestKeyEnvironmentVariable { get; set; } = "";
+    public int TimeoutSeconds { get; set; } = 15;
+    public string HelloWorldLocale { get; set; } = "en_US";
+
+    internal string? Token => Environment.GetEnvironmentVariable(TokenEnvironmentVariable);
+    internal string? DigestKey => Environment.GetEnvironmentVariable(DigestKeyEnvironmentVariable);
+}
+
+public sealed partial class WhatsAppOptionsValidator : IValidateOptions<WhatsAppOptions>
+{
+    public ValidateOptionsResult Validate(string? name, WhatsAppOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.TimeoutSeconds is < 1 or > 60)
+        {
+            return ValidateOptionsResult.Fail("WhatsApp timeout must be between 1 and 60 seconds.");
+        }
+
+        if (options.Mode is WhatsAppMode.Disabled or WhatsAppMode.Simulated)
+        {
+            return ValidateOptionsResult.Success;
+        }
+
+        if (options.Mode != WhatsAppMode.MetaTest)
+        {
+            return ValidateOptionsResult.Fail("Live WhatsApp dispatch is locked.");
+        }
+
+        if (options.GraphVersion != "v25.0" || options.HelloWorldLocale != "en_US" ||
+            !MatchAssetId().IsMatch(options.PhoneNumberId) ||
+            !MatchAssetId().IsMatch(options.WabaId) ||
+            options.AllowedTestSenderId != options.PhoneNumberId ||
+            !RecipientFormat().IsMatch(options.AllowedTestRecipient) ||
+            string.IsNullOrWhiteSpace(options.TokenEnvironmentVariable) ||
+            string.IsNullOrWhiteSpace(options.DigestKeyEnvironmentVariable) ||
+            options.Token is not { Length: >= 32 } token || token.Any(char.IsWhiteSpace) ||
+            options.DigestKey is not { Length: >= 32 } key || key == token)
+        {
+            return ValidateOptionsResult.Fail("Incomplete or invalid WhatsApp test policy or secret references.");
+        }
+
+        return ValidateOptionsResult.Success;
+    }
+
+    [GeneratedRegex(@"\A\+[1-9][0-9]{1,14}\z")]
+    private static partial Regex RecipientFormat();
+
+    [GeneratedRegex(@"\A[1-9][0-9]{4,24}\z")]
+    private static partial Regex MatchAssetId();
+}

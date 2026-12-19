@@ -19,6 +19,7 @@ public sealed class ObservabilityOptionsValidator : IValidateOptions<Observabili
 {
     public ValidateOptionsResult Validate(string? name, ObservabilityOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
         var failures = new List<string>();
 
         if (string.IsNullOrWhiteSpace(options.ServiceName))
