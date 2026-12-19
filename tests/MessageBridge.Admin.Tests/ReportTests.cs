@@ -30,6 +30,34 @@ public sealed class ReportTests
     };
 
     [Fact]
+    public async Task History_rejects_invalid_filters_and_cross_endpoint_cursor_reuse()
+    {
+        await using var host = new AdminHost();
+        await host.SeedAsync();
+        using var client = host.Browser();
+        await AdminHost.SignInAsync(client, "alpha");
+        string[] queries =
+        [
+            "from=2026-02-01&to=2026-01-01",
+            "size=0",
+            "order=invalid",
+            "tenant=shop%0Aname",
+            "correlation=" + new string('x', 129),
+            "cursor=invalid&snapshot=invalid"
+        ];
+        foreach (var query in queries)
+        {
+            (await client.GetAsync("/v1/messages?" + query)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
+        (await client.GetAsync("/v1/usage?cursor=invalid")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await client.GetAsync($"/v1/messages/{Guid.NewGuid()}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        var usage = await client.GetFromJsonAsync<JsonElement>("/v1/usage?from=2026-01-01&to=2026-01-31");
+        var token = usage.GetProperty("metadata").GetProperty("snapshot").GetString();
+        using var changed = await client.GetAsync("/v1/messages?from=2026-01-01&to=2026-02-01&snapshot=" + token);
+        changed.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Snapshot_keeps_ist_dates_allows_resorting_and_expires()
     {
         var clock = new Clock();
