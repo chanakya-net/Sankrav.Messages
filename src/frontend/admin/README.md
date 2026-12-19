@@ -14,13 +14,22 @@ node --test scripts/quality/*.test.mjs
 bun run lint
 bun run test
 bun run build
+bun x playwright install chromium
+bun run test:ui
 ```
 
 Build before running the Admin host, its .NET tests, or a local publish. The build replaces
 `src/MessageBridge.Admin/wwwroot` with generated assets. Keep all source files here in
 `src/frontend/admin/src`. The Admin Dockerfile builds assets in a separate stage.
 
-Follow the [local catalog setup](../../../docs/phase-2.md) to migrate a disposable database and seed a
+## Browser checks
+
+`bun run test:ui` exercises the compiled Angular bundle on desktop Chromium and an emulated Pixel 7.
+The Playwright fixtures serve the local build with the Admin content security policy, intercept API
+requests and fail unexpected traffic. No account or database is needed. CI runs both profiles.
+Failed runs keep local traces and screenshots under `.ui-audit/test-results`.
+
+For a separate end-to-end check against the real Admin host, follow the [local catalog setup](../../../docs/phase-2.md) to migrate a disposable database and seed a
 simulation. For the browser test, install Chromium with `bun x playwright install chromium` or point
 `MB_CHROMIUM` to a compatible executable. Set `MB_TEST_OPERATOR` and `MB_TEST_PASSWORD` for the
 temporary operator, then run `bun run test:browser`. It defaults to `https://localhost:5187`.

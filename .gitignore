@@ -443,3 +443,4 @@ node_modules/
 /src/frontend/admin/.angular/
 /src/frontend/admin/dist/
 /src/frontend/admin/out-tsc/
+/src/frontend/admin/.ui-audit/

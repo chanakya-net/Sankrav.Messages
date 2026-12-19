@@ -257,6 +257,8 @@ jobs:
       - run: bun run lint
       - run: bun run test
       - run: bun run build
+      - run: bun x playwright install --with-deps chromium
+      - run: bun run test:ui
 
   coverage:
     name: Combined coverage

@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "build": "ng build",
-    "test": "ng test --watch=false"
+    "test": "ng test --watch=false",
+    "test:ui": "tsc -p tsconfig.browser.json && playwright test"
   },
   "dependencies": {
     "@angular/common": "^22.3.4",
@@ -25,8 +26,10 @@
     "@angular/build": "^22.3.2",
     "@angular/cli": "^22.3.2",
     "@angular/compiler-cli": "^22.3.4",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24",
+    "jsdom": "^28.0.0",
     "typescript": "~6.0.3",
-    "vitest": "^4.0.8",
-    "jsdom": "^28.0.0"
+    "vitest": "^4.0.8"
   }
 }
