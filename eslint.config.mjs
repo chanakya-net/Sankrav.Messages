@@ -1,3 +1,4 @@
+import { rules } from './scripts/quality/angular-rules.mjs';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import js from '@eslint/js';
 import ts from 'typescript-eslint';
@@ -11,7 +12,10 @@ export default defineConfig(
     files: ['src/frontend/**/*.{ts,mts,cts}'],
     extends: [js.configs.recommended, ts.configs.recommended, angular.configs.tsRecommended],
     processor: angular.processInlineTemplates,
+    plugins: { messagebridge: { rules } },
     rules: {
+      'messagebridge/external-template': 'error',
+      'messagebridge/function-count': 'error',
       'complexity': ['error', 15],
       'max-depth': ['error', limits.depth],
       'max-params': ['error', limits.parameters],

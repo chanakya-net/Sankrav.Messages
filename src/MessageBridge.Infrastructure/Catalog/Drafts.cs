@@ -7,7 +7,7 @@ namespace MessageBridge.Infrastructure.Catalog;
 
 public sealed partial class TemplateCatalog
 {
-    public async Task<List<Issue>> InspectAsync(Draft d, bool sample)
+    public async Task<List<Issue>> InspectAsync(Draft d, bool sample, bool forSubmission = true)
     {
         ArgumentNullException.ThrowIfNull(d);
         if (d.BodyFields.Contains(null!) || d.HeaderFields.Contains(null!) || d.Buttons.Contains(null!))
@@ -16,6 +16,14 @@ public sealed partial class TemplateCatalog
         }
         var apps = await Products.ToListAsync();
         var issues = TemplateSchema.Inspect(d, [.. apps.SelectMany(a => a.Prefixes)], sample);
+        if (forSubmission)
+        {
+            issues.AddRange(TemplateSchema.SubmissionIssues(d));
+            if (!settings.Simulation && await DuplicateAsync(d))
+            {
+                issues.Add(new("body", "This body and footer already exist in this language. Reuse the template or change the wording."));
+            }
+        }
         if (!settings.Locales.Contains(d.Locale))
         {
             issues.Add(new("locale", "Choose a configured locale.", true));
@@ -25,6 +33,21 @@ public sealed partial class TemplateCatalog
             issues.Add(new("proposed", "Unknown application.", true));
         }
         return issues;
+    }
+
+    private async Task<bool> DuplicateAsync(Draft draft)
+    {
+        var known = Revisions.Where(r => r.Locale == draft.Locale && r.Status != "Rejected" &&
+            (r.ProviderId != null || r.Status == "Submitting")).Select(r => r.Content);
+        await foreach (var content in known.AsAsyncEnumerable())
+        {
+            var other = System.Text.Json.JsonSerializer.Deserialize<Draft>(content)!;
+            if (other.Body.Trim() == draft.Body.Trim() && other.Footer.Trim() == draft.Footer.Trim())
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void Validate(List<Issue> issues, bool complete)

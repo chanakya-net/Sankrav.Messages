@@ -1,0 +1,66 @@
+import { join } from 'node:path';
+import { test as base, expect, type Route } from '@playwright/test';
+
+const root = join(process.cwd(), '../../MessageBridge.Admin/wwwroot');
+const policy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+export const id = 'aaaaaaaa-bbbb-cccc-dddd-000000000001';
+export const path = '/v1/template-revisions/' + id;
+export const session = {
+  login: 'operator', expires: 'later', scope: 'simulation:local', locales: ['en-IN', 'hi-IN'], simulation: true,
+  csrf: 'fixture-token', freshMinutes: 60, maxBytes: 1024,
+};
+const apps = ['garage', 'retail'];
+const draft = {
+  name: 'Receipt', key: 'receipt', purpose: 'Payments', locale: 'en-IN', variant: 'Text', named: true,
+  header: '', body: 'Thank you', footer: '', headerFields: [], bodyFields: [], buttons: [], proposed: [],
+};
+export const revision = {
+  id, draft, key: draft.key, locale: draft.locale, variant: draft.variant, status: 'Approved', version: 5,
+  category: 'UTILITY', observed: new Date().toISOString(), number: 2, providerName: 'receipt',
+};
+export const catalog = {
+  rows: [{ ...revision, name: draft.name, state: revision.status, active: { retail: 1 } }], apps, more: false,
+};
+const impact = {
+  asOf: revision.observed, usage: [],
+  rows: apps.map(applicationId => ({ applicationId, waiting: 0, grant: null, current: null, previous: null })),
+};
+const responses: Record<string, unknown> = {
+  '/v1/session': session,
+  '/auth/start': { csrf: 'anonymous', environment: 'simulation' },
+  '/v1/templates': catalog,
+  [path]: { revision, issues: [], operation: null },
+  [path + '/impact']: impact,
+  [path + '/history']: [{ action: 'Created', actor: 'operator', at: revision.observed, version: 1 }],
+  '/v1/templates/receipt/revisions': [revision],
+};
+
+async function handle(route: Route, failures: string[]): Promise<void> {
+  const url = new URL(route.request().url());
+  const key = url.pathname;
+  if (url.origin === 'https://admin.test') {
+    if (['/', '/templates', '/sign-in'].includes(key)) {
+      return route.fulfill({ path: join(root, 'index.html'), headers: { 'Content-Security-Policy': policy } });
+    }
+    if (/^\/(main|styles)-[\w-]+\.(js|css)$/.test(key)) return route.fulfill({ path: join(root, key) });
+    if (key === '/v1/session/activity') return route.fulfill({ status: 204 });
+    if (route.request().method() === 'GET' && Object.hasOwn(responses, key)) return route.fulfill({ json: responses[key] });
+  }
+  failures.push('Unexpected request ' + url.href);
+  await route.abort();
+}
+
+export const test = base.extend({
+  page: async ({ page }, use) => {
+    const failures: string[] = [];
+    page.on('pageerror', error => failures.push(error.message));
+    page.on('console', message => {
+      if (message.type() === 'error' && !message.text().startsWith('Failed to load resource:')) failures.push(message.text());
+    });
+    await page.route('**/*', route => handle(route, failures));
+    await use(page);
+    expect(failures).toEqual([]);
+  },
+});
+
+export { expect };

@@ -3,6 +3,15 @@
 ARG DOTNET_SDK_IMAGE_DIGEST=75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e
 ARG DOTNET_ASPNET_IMAGE_DIGEST=44ee062b7ff756a70e1f7afd2320bb9239706662595e6eea8416b8c5b12a9dfa
 
+FROM --platform=$BUILDPLATFORM node:24-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c AS frontend
+WORKDIR /ui
+RUN npm install --global bun@1.4.5
+COPY package.json bun.lock ./
+COPY src/frontend/admin/package.json src/frontend/admin/
+RUN bun install --frozen-lockfile --ignore-scripts
+COPY src/frontend/ src/frontend/
+RUN bun run build
+
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0@sha256:${DOTNET_SDK_IMAGE_DIGEST} AS build
 ARG BUILDARCH
 ARG TARGETARCH
@@ -34,6 +43,7 @@ RUN DOTNET_NOLOGO=1 PROTOC=/tmp/protoc/bin/protoc \
 COPY Directory.Build.targets .editorconfig ./
 COPY scripts/quality/SourceSizeAnalyzer.cs scripts/quality/
 COPY src/ src/
+COPY --from=frontend /ui/src/MessageBridge.Admin/wwwroot/ src/MessageBridge.Admin/wwwroot/
 RUN DOTNET_NOLOGO=1 PROTOC=/tmp/protoc/bin/protoc \
     dotnet publish src/MessageBridge.Admin/MessageBridge.Admin.csproj \
     --os linux-musl --arch "$TARGETARCH" --no-self-contained \
@@ -42,10 +52,20 @@ RUN DOTNET_NOLOGO=1 PROTOC=/tmp/protoc/bin/protoc \
     --output /app/publish \
     /p:UseAppHost=false
 
-RUN test -s /app/publish/wwwroot/index.html && test -s /app/publish/wwwroot/editor.js
+RUN test -s /app/publish/wwwroot/index.html && test -s /app/publish/wwwroot/main-*.js && test -s /app/publish/wwwroot/styles-*.css
 
 FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/aspnet:10.0-alpine3.25-extra@sha256:${DOTNET_ASPNET_IMAGE_DIGEST} AS runtime-deps
 RUN --mount=type=bind,source=eng/container-rootfs.sh,target=/prepare.sh sh /prepare.sh
+
+# Local Compose needs certificate generation and an HTTPS health probe.
+# Keep these tools out of the final deployment image.
+FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/aspnet:10.0-alpine3.25-extra@sha256:${DOTNET_ASPNET_IMAGE_DIGEST} AS local
+RUN apk add --no-cache openssl curl krb5-libs && mkdir /local && chown 1654:1654 /local && chmod 700 /local
+WORKDIR /app
+COPY --from=build /app/publish ./
+COPY eng/local-admin.sh /app/local-admin.sh
+USER 1654
+ENTRYPOINT ["/bin/sh", "/app/local-admin.sh"]
 
 FROM scratch AS runtime
 COPY --from=runtime-deps /rootfs/ /

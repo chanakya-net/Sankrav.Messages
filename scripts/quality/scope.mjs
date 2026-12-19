@@ -10,6 +10,7 @@ export const ignored = [
 export const limits = {
   lines: 500,
   functionLines: 80,
+  functions: 20,
   parameters: 6,
   lineLength: 140,
   depth: 4,

@@ -14,7 +14,7 @@ if (args is ["product", ..])
     await scope.ServiceProvider.GetRequiredService<TemplateCatalog>().ProvisionProductAsync(args[1]);
     return;
 }
-if (args is ["seed"] or ["account", _] or ["disable", _])
+if (args is ["local-bootstrap"] or ["metatest-bootstrap"] or ["seed"] or ["account", _] or ["disable", _])
 {
     await using var scope = app.Services.CreateAsyncScope();
     await scope.ServiceProvider.GetRequiredService<OperatorAccess>().ProvisionAsync(args, Console.In);

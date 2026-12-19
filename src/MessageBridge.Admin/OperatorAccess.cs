@@ -16,7 +16,9 @@ internal sealed record Login(string Account, string Password);
 internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog catalog, CatalogSettings settings,
     PasswordHasher<OperatorAccount> hasher, IConfiguration config, IDataProtectionProvider keys)
 {
-    private const string Cookie = "__Host-mb-session";
+    private static readonly string[] MediaVariants = ["Image", "Attachment"];
+    private string Cookie => settings.Sender.Mode == Infrastructure.Providers.WhatsAppMode.MetaTest
+        ? "__Host-mb-meta-session" : "__Host-mb-session";
     private readonly IDataProtector _protector = keys.CreateProtector("operator.v1");
     private readonly int _idle = Math.Clamp(config.GetValue("Admin:IdleMinutes", 30), 1, 240);
     private readonly int _absolute = Math.Clamp(config.GetValue("Admin:AbsoluteMinutes", 480), 1, 1440);
@@ -24,9 +26,23 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog 
 
     internal async Task ProvisionAsync(string[] args, TextReader input)
     {
-        if (args[0] == "seed")
+        if (args[0] == "metatest-bootstrap")
+        {
+            if (!TestMessages.Enabled(settings, config))
+            {
+                throw new InvalidOperationException("MetaTest configuration required.");
+            }
+            await catalog.ProvisionProductAsync(TestMessages.Application);
+            await CreateFirstOperatorAsync();
+            return;
+        }
+        if (args[0] is "seed" or "local-bootstrap")
         {
             await CatalogFixtures.SeedAsync(db, settings);
+            if (args[0] == "local-bootstrap")
+            {
+                await CreateFirstOperatorAsync();
+            }
             return;
         }
         var name = args[1];
@@ -66,6 +82,25 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog 
             session.Revoked = true;
         }
         Audit(name, args[0] == "account" ? "Provisioned" : "Disabled account");
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+    }
+
+    // Only the isolated Compose bootstrap commands invoke this method.
+    private async Task CreateFirstOperatorAsync()
+    {
+        await using var tx = await catalog.LockAsync();
+        if (await db.Set<OperatorAccount>().AnyAsync(a => a.Scope == settings.Scope))
+        {
+            return;
+        }
+        var directory = config["Admin:LocalDirectory"] ?? throw new InvalidOperationException("Missing local directory.");
+        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        var account = new OperatorAccount { Scope = settings.Scope, Login = "local-admin", Enabled = true, PasswordHash = "" };
+        account.PasswordHash = hasher.HashPassword(account, password);
+        db.Add(account);
+        Audit(account.Login, "Provisioned");
+        await File.WriteAllTextAsync(Path.Combine(directory, "initial-password"), password + Environment.NewLine);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }
@@ -167,6 +202,9 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog 
         s.Account.Login,
         settings.Environment,
         settings.Scope,
+        TestRecipient = TestMessages.Enabled(settings, config) ? "••••" + settings.Sender.AllowedTestRecipient[^4..] : null,
+        TestMedia = MediaVariants.Where(v => UtilityWire.ValidId(config["Admin:TestFiles:" + v])).ToArray(),
+        settings.ProviderWrites,
         settings.Locales,
         settings.Simulation,
         settings.MaxBytes,

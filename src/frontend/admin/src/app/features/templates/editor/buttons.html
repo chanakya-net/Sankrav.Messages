@@ -1,0 +1,19 @@
+<h3>Buttons</h3>
+<div id="buttons" class="stack">
+  @for (button of buttons(); track button) {
+    <fieldset class="stack">
+      <legend>Index {{ button.index }}</legend>
+      <div class="grid">
+        <label>Type<select name="type" [(ngModel)]="button.type"><option>URL</option><option>QUICK_REPLY</option></select></label>
+        <label>Label<input name="label" maxlength="25" [(ngModel)]="button.label"></label>
+      </div>
+      <label>Approved HTTPS prefix · URL only<input name="prefix" [(ngModel)]="button.prefix"></label>
+      <div class="grid">
+        <label>Example suffix or payload<input name="example" [(ngModel)]="button.example"></label>
+        <label>Limit<input name="limit" type="number" max="256" min="1" [(ngModel)]="button.limit"></label>
+      </div>
+      <button type="button" (click)="remove($index)">Remove</button>
+    </fieldset>
+  }
+</div>
+<button type="button" id="add" [disabled]="buttons().length >= 10" (click)="add()">+ Add button</button>

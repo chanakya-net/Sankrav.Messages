@@ -1,0 +1,117 @@
+import { bodyWarning, nextVariable } from '../parameters';
+import { TestMessage } from '../test-message';
+import { JsonPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, inject, input, linkedSignal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Dialog } from '../../../shared/dialog';
+import { fields, preview, title } from '../draft';
+import { variants, type EditorData } from '../models';
+import { Publication } from '../publication/publication';
+import { CatalogFacade } from '../store/catalog.facade';
+import { Buttons } from './buttons';
+import { DraftWriter } from './draft-writer';
+import { Review } from './review';
+import { Variables } from './variables';
+
+@Component({
+  selector: 'mb-editor',
+  providers: [DraftWriter],
+  imports: [TestMessage, Buttons, FormsModule, JsonPipe, Variables, Review, Publication],
+  templateUrl: './editor.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class Editor {
+  readonly data = input.required<EditorData>();
+  readonly catalog = inject(CatalogFacade);
+  readonly session = this.catalog.session;
+  private readonly dialog = inject(Dialog);
+  readonly draft = linkedSignal(() => structuredClone(this.data().draft));
+  readonly variants = variants;
+  readonly title = title;
+  readonly preview = preview;
+  readonly bodyWarning = bodyWarning;
+  readonly writer = inject(DraftWriter);
+  readonly issues = linkedSignal(() => this.data().saved?.issues.map(issue => issue.message).join(' ') ?? '');
+  file?: File;
+
+  media(): boolean {
+    return ['Image', 'Attachment'].includes(this.draft().variant);
+  }
+
+  changed(): void {
+    const draft = this.draft();
+    draft.headerFields = fields(draft.header, draft.headerFields);
+    draft.bodyFields = fields(draft.body, draft.bodyFields);
+    this.session.dirtyState(true);
+    this.issues.set('Unsaved changes. Save before submission.');
+  }
+
+  variantChanged(): void {
+    this.file = undefined;
+    if (this.media()) this.draft().header = '';
+    this.changed();
+  }
+
+  propose(app: string, selected: boolean): void {
+    const draft = this.draft();
+    const apps = new Set(draft.proposed);
+    if (selected) apps.add(app);
+    else apps.delete(app);
+    draft.proposed = [...apps];
+    this.changed();
+  }
+
+  insert(body: HTMLTextAreaElement): void {
+    const draft = this.draft();
+    const value = '{{' + nextVariable(draft) + '}}';
+    body.setRangeText(value, body.selectionStart, body.selectionEnd, 'end');
+    body.dispatchEvent(new Event('input', { bubbles: true }));
+    body.focus();
+  }
+
+  async leave(next: () => void): Promise<void> {
+    if (this.session.dirty()) {
+      const choice = await this.dialog.ask('Unsaved changes', 'Keep editing or save this version before leaving.',
+        ['Stay', 'Discard', 'Save draft']);
+      if (!choice) return;
+      if (choice === 2) {
+        await this.session.run(async () => {
+          await this.writer.persist(this.data(), this.draft(), this.file);
+        });
+        if (this.session.dirty() || !this.session.account()) return;
+      }
+    }
+    next();
+  }
+
+  back(): void {
+    void this.leave(this.catalog.list.bind(this.catalog));
+  }
+
+  switchRevision(select: HTMLSelectElement): void {
+    const id = select.value;
+    select.value = this.data().saved?.revision.id ?? '';
+    void this.leave(() => this.catalog.open(id));
+  }
+
+  copy(): void {
+    void this.leave(() => this.catalog.create(undefined, this.data().draft));
+  }
+
+  validate(panel: HTMLElement): void {
+    void this.session.run(async () => {
+      await this.writer.validate(this.data(), this.draft(), this.file);
+      this.issues.set('Local checks passed. Meta reviews content after submission.');
+      requestAnimationFrame(() => panel.focus());
+    });
+  }
+
+  save(): void {
+    void this.session.run(async () => {
+      const imported = this.data().provider;
+      const id = await this.writer.persist(this.data(), this.draft(), this.file);
+      await this.catalog.load(id);
+      this.session.setNotice(imported ? 'Mapping imported. Check eligibility.' : 'Draft saved. No submission was made.');
+    });
+  }
+}

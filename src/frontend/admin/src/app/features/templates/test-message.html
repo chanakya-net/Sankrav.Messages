@@ -1,0 +1,21 @@
+@if (recipient(); as destination) {
+  <section class="panel stack" aria-label="MetaTest">
+    <div class="row">
+      <div>
+        <span class="eye">MetaTest · Real WhatsApp message</span>
+        <p>{{ label() }} → {{ destination }}</p>
+      </div>
+      <button type="button" (click)="confirm()" [disabled]="!!requirement() || session.pending()">Send Test Message</button>
+    </div>
+    @if (requirement(); as hint) { <small>{{ hint }}</small> }
+    @if (receipt(); as result) {
+      <div class="actions">
+        <div role="status">
+          <strong>{{ result.state }}</strong> {{ descriptions[result.state] }}
+          <br><small>Request {{ result.requestId }}</small>
+        </div>
+        <button (click)="check(result.requestId)" [disabled]="session.pending()">Check status</button>
+      </div>
+    }
+  </section>
+}

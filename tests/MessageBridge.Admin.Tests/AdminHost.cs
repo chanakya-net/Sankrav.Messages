@@ -14,7 +14,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace MessageBridge.Admin.Tests;
 
-internal sealed class AdminHost : WebApplicationFactory<OperatorAccess>
+internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher? publisher = null) : WebApplicationFactory<OperatorAccess>
 {
     private readonly string _name = Guid.NewGuid().ToString();
     internal const string Password = "synthetic local password";
@@ -28,6 +28,10 @@ internal sealed class AdminHost : WebApplicationFactory<OperatorAccess>
         builder.UseSetting("Admin:KeyDirectory", Path.Combine(Path.GetTempPath(), _name));
         builder.ConfigureServices(services =>
         {
+            if (publisher != null)
+            {
+                services.AddSingleton(publisher);
+            }
             services.RemoveAll<IDbContextOptionsConfiguration<MessageBridgeDbContext>>();
             services.RemoveAll<DbContextOptions<MessageBridgeDbContext>>();
             services.AddDbContext<MessageBridgeDbContext>(o => o.UseInMemoryDatabase(_name)

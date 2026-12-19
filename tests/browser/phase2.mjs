@@ -15,6 +15,9 @@ const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { 
 const p = await context.newPage()
 const button = (name) => p.getByRole('button', { name, exact: true })
 const errors = []
+p.on('console', message => {
+  if (message.type() === 'error' && !message.text().startsWith('Failed to load resource:')) errors.push(message.text())
+})
 p.on('pageerror', (e) => errors.push(e.name))
 p.setDefaultTimeout(15000)
 async function confirm(name) {
@@ -160,8 +163,10 @@ try {
   const other = await context.newPage()
   await other.goto(p.url())
   await other.locator('#preview').waitFor()
+  await p.route('**/auth/sign-out', route => route.fulfill({ status: 503 }), { times: 1 })
   await button('Sign out').click()
   await confirm('Sign out')
+  await button('Retry sign-out').click()
   await p.locator('[name=account]').waitFor()
   await other.locator('[name=account]').waitFor()
   assert.equal((await context.request.get(new URL('/v1/templates', origin).href)).status(), 401)

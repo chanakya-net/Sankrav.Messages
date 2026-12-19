@@ -20,6 +20,7 @@ internal static class CatalogApi
         app.MapGet("/product/manifest", Manifest);
         app.MapPost("/product/files", RegisterAsync);
         var api = app.MapGroup("/v1").AddEndpointFilter(AccessRoutes.Protect);
+        TestMessages.Map(api);
         MapReads(api);
         MapWrites(api);
     }
@@ -58,7 +59,7 @@ internal static class CatalogApi
             return new
             {
                 Revision = r,
-                Issues = await repo.InspectAsync(r.Draft, r.SampleType != null),
+                Issues = await repo.InspectAsync(r.Draft, r.SampleType != null, forSubmission: r.Status == "Draft"),
                 Operation = await repo.Operations.Where(x => x.RevisionId == id).OrderByDescending(x => x.Created).FirstOrDefaultAsync()
             };
         });

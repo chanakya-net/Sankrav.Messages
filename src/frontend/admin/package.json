@@ -1,0 +1,35 @@
+{
+  "name": "messagebridge-admin",
+  "private": true,
+  "scripts": {
+    "build": "ng build",
+    "test": "ng test --watch=false",
+    "test:ui": "tsc -p tsconfig.browser.json && playwright test"
+  },
+  "dependencies": {
+    "@angular/common": "^22.3.4",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
+    "@angular/forms": "^22.3.4",
+    "@angular/platform-browser": "^22.3.4",
+    "@angular/cdk": "^22.3.4",
+    "@lucide/angular": "^1.84.0",
+    "@ngrx/signals": "^22.0.1",
+    "@spartan-ng/brain": "^1.11.0",
+    "@tailwindcss/postcss": "^4.3.5",
+    "tailwindcss": "^4.3.5",
+    "postcss": "^8.5.8",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.9.1"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.3.2",
+    "@angular/cli": "^22.3.2",
+    "@angular/compiler-cli": "^22.3.4",
+    "@playwright/test": "1.66.1",
+    "@types/node": "24",
+    "jsdom": "^28.0.0",
+    "typescript": "~6.0.3",
+    "vitest": "^4.0.8"
+  }
+}

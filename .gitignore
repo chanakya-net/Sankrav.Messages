@@ -438,3 +438,9 @@ FodyWeavers.xsd
 
 node_modules/
 .DS_Store
+
+/src/MessageBridge.Admin/wwwroot/
+/src/frontend/admin/.angular/
+/src/frontend/admin/dist/
+/src/frontend/admin/out-tsc/
+/src/frontend/admin/.ui-audit/

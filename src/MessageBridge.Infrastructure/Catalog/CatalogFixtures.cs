@@ -9,7 +9,7 @@ namespace MessageBridge.Infrastructure.Catalog;
 public static partial class CatalogFixtures
 {
     public static Draft Receipt => Example("payment_received", "Payment received",
-        "Sankrav · {{merchant}} received {{amount}} on {{date}}. Receipt {{receipt}}.");
+        "Sankrav · {{merchant}} received your payment of {{amount}} on {{date}}. Your receipt number is {{receipt}}.");
 
     public static IEnumerable<Draft> Examples()
     {
@@ -17,7 +17,7 @@ public static partial class CatalogFixtures
         yield return Receipt with { Locale = "en-GB" };
         yield return Receipt with { Variant = "Attachment" };
         var invoice = Example("invoice_ready", "Invoice ready",
-            "Sankrav · {{customer}}, your invoice {{invoice}} from {{merchant}} totals {{total}}.");
+            "Sankrav · {{customer}}, your invoice {{invoice}} from {{merchant}} has a total amount of {{total}}.");
         yield return invoice with { Variant = "Attachment" };
         foreach (var product in new[] { "retail", "garage" })
         {
@@ -28,15 +28,18 @@ public static partial class CatalogFixtures
                 Proposed = [product]
             };
         }
-        yield return Example("payment_due", "Payment due", "Sankrav · {{merchant}} invoice {{invoice}} for {{total}} is due {{date}}.");
-        yield return Example("order_status", "Order status", "Sankrav · {{merchant}} order {{order}} is {{status}} as of {{time}}.");
+        yield return Example("payment_due", "Payment due",
+            "Sankrav · {{merchant}} has issued invoice {{invoice}} for {{total}}. Your payment is due on {{date}}.");
+        yield return Example("order_status", "Order status",
+            "Sankrav · {{merchant}} reports that your order {{order}} is {{status}} as of {{time}} today.");
         yield return Example("appointment_reminder", "Appointment reminder",
-            "Sankrav · {{merchant}} appointment {{booking}} on {{date}} at {{time}}.") with
+            "Sankrav · {{merchant}} has scheduled your appointment {{booking}} on {{date}} at {{time}}. Please confirm.") with
         {
             Buttons = [new(0, "QUICK_REPLY", "Confirm", "", "confirm-42", 64)]
         };
         yield return Example("service_update", "Service update",
-            "Sankrav · {{merchant}} job {{job}} is {{status}}. Next step {{action}}.");
+            "Sankrav · Service update from {{merchant}}. Your job {{job}} is now {{status}}. Next step: {{action}}. " +
+            "Please contact us with any questions.");
     }
 
     private static string Prefix(string app) => $"https://{app}.example.com/invoices/";

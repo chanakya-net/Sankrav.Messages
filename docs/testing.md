@@ -170,8 +170,9 @@ parameters to six, nesting to four levels and non-URL lines to 140 characters. G
 The build checks complexity and coupling. The dependency check compares project references to the
 allowed layer dependencies in `scripts/quality/dependencies.py`. Architecture tests verify Wolverine
 dispatch wiring, FluentValidation registrations and ErrorOr handler results. Frontend checks cover
-TypeScript, Angular templates and styles under `src/frontend`. Synthetic fixtures exercise the rules
-even when there are no frontend application files.
+TypeScript, Angular templates and styles under `src/frontend`. ESLint requires an external HTML template
+for every component and limits each TypeScript file to 20 functions, including callbacks and methods.
+See the [frontend guide](../src/frontend/admin/README.md) for the Angular build, tests and browser workflow.
 
 | Suite | Minimum line coverage | Minimum branch coverage | Minimum line coverage per project |
 | --- | --- | --- | --- |

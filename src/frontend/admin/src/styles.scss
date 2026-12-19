@@ -318,16 +318,16 @@ dialog {
 dialog::backdrop {
   background: #102f3175;
 }
-#alert:not([hidden]),
-#activity-notice:not(:empty),
-#notice:not(:empty) {
+.alert:not([hidden]),
+.activity-notice:not(:empty),
+.notice:not(:empty) {
   border-radius: 8px;
   background: #dbf4ec;
   padding: 12px;
   margin-bottom: 16px;
 }
-#activity-notice:not(:empty),
-#alert:not([hidden]) {
+.activity-notice:not(:empty),
+.alert:not([hidden]) {
   background: #ffebe5;
   color: #8b251e;
 }
@@ -384,5 +384,5 @@ fieldset {
   }
 }
 [hidden] {
-  display: none !important;
+  display: none;
 }

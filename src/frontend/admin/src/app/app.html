@@ -1,0 +1,47 @@
+<header>
+  <div class="bar">
+    <div class="brand"><span class="mark">M</span> MessageBridge</div>
+    <div class="actions">
+      @if (state.label()) { <span class="pill">{{ state.label() }}</span> }
+      @if (state.account(); as account) {
+        <span>{{ account.login }}</span>
+        <button [disabled]="state.pending()" (click)="session.signOut()">Sign out</button>
+      }
+    </div>
+  </div>
+</header>
+<main>
+  @if (state.error()) {
+    <div #alert class="alert" role="alert" tabindex="-1">
+      {{ state.error() }}
+      @for (issue of state.issues(); track $index) {
+        <button (click)="focus(issue.field)">{{ issue.field }} · {{ issue.message }}</button>
+      }
+      @if (state.retry()) { <button (click)="reload()">Reload saved state</button> }
+    </div>
+  }
+  <div class="notice" role="status">{{ state.notice() }}</div>
+  <div class="activity-notice" id="activity-notice" role="status">{{ state.activity() }}</div>
+  @if (state.account(); as account) {
+    @for (user of [account]; track user) { <mb-templates /> }
+  } @else if (state.retryLogout()) {
+    <button (click)="session.signOut()">Retry sign-out</button>
+  } @else if (state.environment()) {
+    <mb-sign-in />
+  } @else if (!state.error()) {
+    <p role="status">Checking access…</p>
+  }
+</main>
+@if (dialog.question(); as question) {
+  <dialog #modal aria-labelledby="dialog-title" (cancel)="dialog.close()">
+    <section class="stack">
+      <h2 id="dialog-title">{{ question.title }}</h2>
+      <p>{{ question.description }}</p>
+      <div class="actions">
+        @for (choice of question.choices; track choice) {
+          <button [class.primary]="$index > 0" (click)="dialog.close($index)">{{ choice }}</button>
+        }
+      </div>
+    </section>
+  </dialog>
+}
