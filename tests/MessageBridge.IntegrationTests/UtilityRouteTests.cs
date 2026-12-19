@@ -148,14 +148,24 @@ public sealed class UtilityRouteTests(IntegrationEnvironmentFixture fixture)
         var outbox = scope.ServiceProvider.GetRequiredService<OutboxTestDbContext>();
         await outbox.Database.ExecuteSqlRawAsync(outbox.Database.GenerateCreateScript());
         var writer = scope.ServiceProvider.GetRequiredService<IMessageBridgeOutboxWriter>();
+        await using (var tx = await outbox.Database.BeginTransactionAsync())
+        {
+            (await writer.EnqueueUtilityAsync(command)).IsError.ShouldBeFalse();
+            await outbox.SaveChangesAsync();
+            await tx.RollbackAsync();
+        }
+        outbox.ChangeTracker.Clear();
+        (await outbox.Set<MessageBridgeOutboxMessage>().AnyAsync()).ShouldBeFalse();
         (await writer.EnqueueUtilityAsync(command)).IsError.ShouldBeFalse();
         await outbox.SaveChangesAsync();
         var row = await outbox.Set<MessageBridgeOutboxMessage>().SingleAsync();
         row.PublishedAtUtc.ShouldBeNull();
+        row.DispatchScope.ShouldNotBeNull().ShouldContain(UtilityWire.Route(command.ApplicationId));
+        row.DispatchScope.ShouldContain(command.TenantId);
         System.Text.Encoding.UTF8.GetString(row.Payload).ShouldNotContain("demo%2Fvalue");
     }
 
-    private static SendUtilityCommand Link(string app)
+    internal static SendUtilityCommand Link(string app)
     {
         var command = new SendUtilityCommand
         {
@@ -175,7 +185,7 @@ public sealed class UtilityRouteTests(IntegrationEnvironmentFixture fixture)
         return command;
     }
 
-    private static async Task PrepareAsync(IServiceProvider services, MessageBridgeDbContext db, string app)
+    internal static async Task PrepareAsync(IServiceProvider services, MessageBridgeDbContext db, string app)
     {
         var settings = services.GetRequiredService<CatalogSettings>();
         await CatalogFixtures.SeedAsync(db, settings);
@@ -198,7 +208,7 @@ public sealed class UtilityRouteTests(IntegrationEnvironmentFixture fixture)
 
 internal sealed class UtilityHost(IntegrationEnvironmentFixture fixture)
 {
-    internal IHost Configure(string app, string prefix, string variable, string connection)
+    internal IHost Configure(string app, string prefix, string variable, string connection, bool governed = false)
     {
         var builder = Host.CreateApplicationBuilder();
         var values = IntegrationEnvironmentFixture.CreateDatabaseSettings(connection);
@@ -208,6 +218,12 @@ internal sealed class UtilityHost(IntegrationEnvironmentFixture fixture)
         values.Add("MessageBridge:WhatsApp:DigestKeyEnvironmentVariable", variable + "_digest");
         values.Add($"Utility:Bindings:{app}:KeyVariable", variable);
         values.Add($"Utility:Bindings:{app}:Policy", "Allow");
+        if (governed)
+        {
+            values.Add("Utility:Environment", prefix);
+            values.Add("Utility:Rules:Enabled", "true");
+            builder.Services.AddHostedService<Infrastructure.Delivery.DeliveryWorker>();
+        }
         builder.Configuration.AddInMemoryCollection(values);
         var services = builder.Services;
         services.AddMessageBridgeMassTransit(builder.Configuration);

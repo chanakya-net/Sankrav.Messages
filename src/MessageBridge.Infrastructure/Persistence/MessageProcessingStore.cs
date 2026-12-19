@@ -59,7 +59,7 @@ public sealed class MessageProcessingStore(MessageBridgeDbContext dbContext) : I
         var record = await dbContext.MessageProcessingRecords
             .AsNoTracking()
             .SingleOrDefaultAsync(
-                item => item.MessageId == messageId && item.MessageType == messageType,
+                item => item.DispatchScope == null && item.MessageId == messageId && item.MessageType == messageType,
                 cancellationToken);
 
         return record is null ? null : ToSnapshot(record);
@@ -73,7 +73,7 @@ public sealed class MessageProcessingStore(MessageBridgeDbContext dbContext) : I
         CancellationToken cancellationToken = default)
     {
         var record = await dbContext.MessageProcessingRecords.SingleAsync(
-            item => item.MessageId == messageId && item.MessageType == messageType,
+            item => item.DispatchScope == null && item.MessageId == messageId && item.MessageType == messageType,
             cancellationToken);
 
         if (status == ProcessingStatus.Failed && (record.Status is ProcessingStatus.Completed or ProcessingStatus.Rejected

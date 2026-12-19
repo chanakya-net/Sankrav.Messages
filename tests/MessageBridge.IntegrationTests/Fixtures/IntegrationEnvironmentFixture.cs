@@ -191,6 +191,21 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
     /// <summary>Raw RabbitMQ connection string, for tests that need to connect to the broker.</summary>
     public string GetRabbitMqConnectionString() => _rabbitMq!.GetConnectionString();
 
+    internal async Task AddProducerAsync(string principal, string password, string prefix, string app)
+    {
+        var created = await _rabbitMq!.ExecAsync(["rabbitmqctl", "add_user", principal, password]);
+        if (created.ExitCode != 0)
+        {
+            throw new InvalidOperationException("Could not provision synthetic broker user");
+        }
+        var grant = await _rabbitMq.ExecAsync(["rabbitmqctl", "set_permissions", "-p", "/", principal, "^$",
+            $"^{prefix}-utility-v2-{app}$", $"^{prefix}-delivery-{app}$"]);
+        if (grant.ExitCode != 0)
+        {
+            throw new InvalidOperationException("Could not isolate synthetic broker user");
+        }
+    }
+
     public static Dictionary<string, string?> CreateDatabaseSettings(string connectionString)
     {
         var builder = new NpgsqlConnectionStringBuilder(connectionString);

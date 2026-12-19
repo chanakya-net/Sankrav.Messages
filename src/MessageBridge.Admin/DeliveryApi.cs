@@ -54,9 +54,27 @@ internal sealed partial class DeliveryApi(MessageBridgeDbContext db, TemplateCat
         public int Attempts { get; init; }
     }
 
+    internal sealed class DispatchState
+    {
+        public required WhatsAppDispatch Dispatch { get; init; }
+        public required string Fallback { get; init; }
+    }
+
+    // Keep the fallback in the SQL expression for both operator and product status queries.
+    internal static IQueryable<DispatchState> WithFallback(IQueryable<WhatsAppDispatch> dispatches) =>
+        dispatches.Select(d => new DispatchState
+        {
+            Dispatch = d,
+            Fallback = d.Legacy && d.State == "Held" ? "Unverified" :
+                d.Reason == "RequestExpired" ? "Expired" : d.State == "Held" ? "Unknown" :
+                d.State == "Preparing" || d.State == "RetryScheduled" ? "Pending" :
+                d.State == "Parked" ? "Failed" : d.State == "Blocked" ? "Suppressed" : d.State
+        });
+
     private IQueryable<Row> Rows(HttpContext c)
     {
-        return from d in Visible(c)
+        return from entry in WithFallback(Visible(c))
+               let d = entry.Dispatch
                join p in db.MessageProcessingRecords on d.ProcessingId equals p.Id
                join v in db.Set<DeliveryView>() on d.Id equals v.DispatchId into groupView
                from v in groupView.DefaultIfEmpty()
@@ -69,10 +87,7 @@ internal sealed partial class DeliveryApi(MessageBridgeDbContext db, TemplateCat
                    MessageId = p.MessageId,
                    CreatedAt = p.CreatedAt,
                    Processing = p.Status.ToString(),
-                   State = v != null ? v.State : d.Legacy && d.State == "Held" ? "Unverified" :
-                       d.Reason == "RequestExpired" ? "Expired" : d.State == "Held" ? "Unknown" :
-                       d.State == "Preparing" || d.State == "RetryScheduled" ? "Pending" :
-                       d.State == "Parked" ? "Failed" : d.State == "Blocked" ? "Suppressed" : d.State,
+                   State = v != null ? v.State : entry.Fallback,
                    Reason = v != null ? v.Reason : d.Reason,
                    Conflict = v != null && v.Conflict,
                    Attempts = db.Set<WhatsAppAttempt>().Count(a => a.DispatchId == d.Id)

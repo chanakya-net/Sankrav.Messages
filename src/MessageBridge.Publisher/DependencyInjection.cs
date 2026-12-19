@@ -26,6 +26,8 @@ public static class DependencyInjection
         services.AddSingleton<IValidateOptions<MessageBridgePublisherOptions>, MessageBridgePublisherOptionsValidator>();
         services.AddSingleton<IValidator<SendWhatsAppMessageRequest>, SendWhatsAppMessageRequestValidator>();
         services.AddSingleton<IValidator<SendEmailConfirmationRequest>, SendEmailConfirmationRequestValidator>();
+        services.AddSingleton<RestrictedProducer>();
+        services.AddSingleton<IContactPublisher>(sp => sp.GetRequiredService<RestrictedProducer>());
         services.AddSingleton<IMessageBridgePublisherTransport, MassTransitMessageBridgeTransport>();
         services.AddSingleton<DirectMessageBridgePublisher>();
         services.AddSingleton<IMessageBridgePublisher, DirectMessageBridgePublisher>();

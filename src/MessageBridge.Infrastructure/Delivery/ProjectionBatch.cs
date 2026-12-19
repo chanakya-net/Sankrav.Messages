@@ -11,6 +11,19 @@ internal sealed class ProjectionBatch(MessageBridgeDbContext db, CatalogSettings
     private readonly List<DeliveryItem> _bindings = [];
     private readonly List<WhatsAppAttempt> _attempts = [];
 
+    private async Task LockBudgetsAsync(IQueryable<WhatsAppDispatch> set, Guid[] ids)
+    {
+        if (settings.Rules.Enabled)
+        {
+            var apps = await set.Where(d => d.Scope == _scope && ids.Contains(d.Id)).Select(d => d.ApplicationId)
+                .Distinct().OrderBy(app => app).ToArrayAsync(ct);
+            foreach (var app in apps)
+            {
+                await new Governance.Accounts(db, settings).LockBudgetAsync(app);
+            }
+        }
+    }
+
     internal async Task<int> ApplyAsync(List<DeliveryItem> pending, Guid[]? rebuild = null)
     {
         var ids = await TargetsAsync(pending, rebuild);
@@ -19,6 +32,7 @@ internal sealed class ProjectionBatch(MessageBridgeDbContext db, CatalogSettings
             return 0;
         }
         var set = db.Set<WhatsAppDispatch>();
+        await LockBudgetsAsync(set, ids);
         var rows = db.Database.IsRelational()
             ? await set.FromSqlInterpolated($"""
                 SELECT * FROM whatsapp_dispatch WHERE "Scope" = {_scope} AND "Id" = ANY({ids})
@@ -47,6 +61,25 @@ internal sealed class ProjectionBatch(MessageBridgeDbContext db, CatalogSettings
         {
             Match(item, locked, facts);
         }
+        var views = await ViewsAsync(locked);
+        var records = rows.Select(d => d.ProcessingId).ToArray();
+        var processing = await db.MessageProcessingRecords.Where(r => records.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        var conflicts = Linked(facts, attempts);
+        foreach (var d in rows)
+        {
+            var evidence = new DeliveryProjection.Evidence(d, processing[d.ProcessingId], facts.Where(i => i.DispatchId == d.Id).ToList(),
+                attempts.Where(a => a.DispatchId == d.Id).ToList(), conflicts.Contains(d.Id));
+            if (settings.Rules.Enabled)
+            {
+                await new Governance.Accounts(db, settings).ApplyAsync(evidence);
+            }
+            DeliveryProjection.Project(db, evidence, views.GetValueOrDefault(d.Id), settings, now);
+        }
+        return rows.Count;
+    }
+
+    private async Task<Dictionary<Guid, DeliveryView>> ViewsAsync(Guid[] locked)
+    {
         var views = await db.Set<DeliveryView>().Where(v => locked.Contains(v.DispatchId)).ToDictionaryAsync(v => v.DispatchId, ct);
         var missing = locked.Except(views.Keys).ToArray();
         if (missing.Length > 0)
@@ -60,16 +93,7 @@ internal sealed class ProjectionBatch(MessageBridgeDbContext db, CatalogSettings
                 views.Add(version.Id, restored);
             }
         }
-        var records = rows.Select(d => d.ProcessingId).ToArray();
-        var processing = await db.MessageProcessingRecords.Where(r => records.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
-        var conflicts = Linked(facts, attempts);
-        foreach (var d in rows)
-        {
-            var evidence = new DeliveryProjection.Evidence(d, processing[d.ProcessingId], facts.Where(i => i.DispatchId == d.Id).ToList(),
-                attempts.Where(a => a.DispatchId == d.Id).ToList(), conflicts.Contains(d.Id));
-            DeliveryProjection.Project(db, evidence, views.GetValueOrDefault(d.Id), settings, now);
-        }
-        return rows.Count;
+        return views;
     }
 
     private async Task<Guid[]> TargetsAsync(List<DeliveryItem> pending, Guid[]? rebuild)

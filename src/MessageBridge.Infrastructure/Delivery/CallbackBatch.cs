@@ -25,12 +25,43 @@ public static class CallbackBatch
         var data = JsonSerializer.Serialize(items);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO delivery_inbox ("Id","Scope","Sender","ProviderId","Reference","Kind","Code","ProviderTime",
-                "Received","Match","Due","Alerted","TemplateLocale")
+                "Received","Match","Due","Alerted","TemplateLocale","Billable")
             SELECT "Id","Scope","Sender","ProviderId","Reference","Kind","Code","ProviderTime",
-                "Received","Match","Due",false,"TemplateLocale"
+                "Received","Match","Due",false,"TemplateLocale","Billable"
             FROM jsonb_populate_recordset(NULL::delivery_inbox, {data}::jsonb)
             ORDER BY "Id" ON CONFLICT ("Id") DO NOTHING
             """, token);
+    }
+
+    public static async Task StoreVerifiedAsync(MessageBridgeDbContext db, CatalogSettings settings,
+        JsonElement root, DeliveryItem[] items, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(settings);
+        if (!settings.Rules.Enabled || Text(root, "object") != "whatsapp_business_account")
+        {
+            await StoreAsync(db, items, ct);
+            return;
+        }
+        var contacts = new Governance.ContactPolicy(db, settings);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var changes = Children(root, "entry").Where(e => Text(e, "id") == settings.Sender.WabaId)
+            .SelectMany(e => Children(e, "changes")).Where(c => Text(c, "field") == "messages")
+            .Select(c => Field(c, "value")).Where(v => Text(Field(v, "metadata"), "phone_number_id") == settings.Sender.PhoneNumberId);
+        foreach (var message in changes.SelectMany(v => Children(v, "messages"))
+            .OrderBy(m => Text(m, "from"), StringComparer.Ordinal))
+        {
+            var phone = "+" + Text(message, "from");
+            if (Text(message, "id") is { Length: > 0 and <= 512 } id && Governance.ContactPolicy.Phone(phone))
+            {
+                var button = Text(Field(message, "button"), "payload") ??
+                    Text(Field(Field(message, "interactive"), "button_reply"), "id");
+                await contacts.InboundAsync(id, phone, Text(Field(message, "text"), "body"), button);
+            }
+        }
+        await StoreAsync(db, items, ct);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
     }
 
     public static DeliveryItem[] Parse(JsonElement root, CatalogSettings settings, DateTimeOffset now)
@@ -78,6 +109,33 @@ public static class CallbackBatch
             };
             yield break;
         }
+        if (known && field == "messages" && sender == settings.Sender.PhoneNumberId && settings.Rules.Enabled &&
+            Children(value, "messages").Length > 0)
+        {
+            foreach (var message in Children(value, "messages"))
+            {
+                if (Text(message, "id") is not { Length: > 0 and <= 512 } inbound ||
+                    !Governance.ContactPolicy.Phone("+" + Text(message, "from")))
+                {
+                    yield return Quarantine(message, scope, now);
+                    continue;
+                }
+                yield return new DeliveryItem
+                {
+                    Id = Fingerprint(scope, sender, "contact", inbound),
+                    Kind = "Contact",
+                    Scope = scope,
+                    Sender = sender,
+                    Received = now,
+                    Due = now,
+                    Match = "Recorded"
+                };
+            }
+            if (statuses.Length == 0)
+            {
+                yield break;
+            }
+        }
         if (!known || field != "messages" || sender != settings.Sender.PhoneNumberId || statuses.Length == 0)
         {
             yield return Quarantine(change, scope, now);
@@ -106,11 +164,15 @@ public static class CallbackBatch
         {
             return Quarantine(status, scope, now);
         }
+        var charge = Field(Field(status, "pricing"), "billable");
+        bool? billable = charge.ValueKind is JsonValueKind.True or JsonValueKind.False ? charge.GetBoolean() : null;
         var code = Field(error, "code");
         int? number = code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out var n) ? n : null;
         return new DeliveryItem
         {
-            Id = Fingerprint(scope, sender, id, kind, time, number, reference),
+            Id = billable.HasValue ? Fingerprint(scope, sender, id, kind, time, number, reference, billable)
+                : Fingerprint(scope, sender, id, kind, time, number, reference),
+            Billable = billable,
             Scope = scope,
             Sender = sender,
             ProviderId = id,

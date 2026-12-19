@@ -46,8 +46,14 @@ public sealed class ProcessingHistoryCleanupService : BackgroundService
 
     internal static async Task CleanupDeliveryAsync(MessageBridgeDbContext db, int limit, CancellationToken token)
     {
-        var cutoff = DateTimeOffset.UtcNow.AddDays(-30);
-        var expired = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var now = await Governance.DispatchTime.NowAsync(db);
+        var window = now.ToUnixTimeSeconds() / 60 - 1;
+        await db.Set<Governance.Permit>().Where(x => x.Bucket.StartsWith("recipient:") && x.Window < window)
+            .OrderBy(x => x.Window).Take(limit).ExecuteDeleteAsync(token);
+        var cutoff = now.AddDays(-30);
+        var expired = now.AddMinutes(-5);
+        await db.Set<Governance.ReadyWork>().Where(w => db.Set<WhatsAppDispatch>().Any(d => d.Id == w.DispatchId &&
+            d.State == "Blocked" && d.ExpiresAt <= expired)).OrderBy(w => w.Due).Take(limit).ExecuteDeleteAsync(token);
         await db.Set<DeliveryEvent>().Where(e => e.Published < cutoff).OrderBy(e => e.Published).Take(limit).ExecuteDeleteAsync(token);
         await db.Set<DeliveryItem>().Where(i => i.Match == "Scheduled" && i.Received < cutoff)
             .OrderBy(i => i.Received).Take(limit).ExecuteDeleteAsync(token);
@@ -66,7 +72,7 @@ public sealed class ProcessingHistoryCleanupService : BackgroundService
         var retentionHours = _environment.IsProduction()
             ? _options.ProductionRetentionHours
             : _options.DevelopmentRetentionHours;
-        var cutoff = DateTimeOffset.UtcNow - TimeSpan.FromHours(retentionHours);
+        var cutoff = (await Governance.DispatchTime.NowAsync(context)).AddHours(-retentionHours);
         if (context.Database.IsRelational())
         {
             await CleanupDeliveryAsync(context, _options.CleanupBatchSize, cancellationToken);

@@ -15,7 +15,7 @@ public sealed class MessageProcessingRecordConfiguration : IEntityTypeConfigurat
         builder.Property(r => r.TenantId).HasColumnName("tenant_id");
         builder.Property(r => r.CorrelationId).HasColumnName("correlation_id");
         builder.Property(r => r.Version).IsRowVersion();
-        builder.HasIndex(r => new { r.ApplicationId, r.TenantId, r.MessageType, r.MessageId })
+        builder.HasIndex(r => new { r.DispatchScope, r.ApplicationId, r.TenantId, r.MessageType, r.MessageId })
             .HasDatabaseName("ux_processing_scope").IsUnique();
 
         builder.Property(record => record.Id)
@@ -67,7 +67,7 @@ public sealed class MessageProcessingRecordConfiguration : IEntityTypeConfigurat
             .HasColumnName("processed_at");
 
         builder.HasIndex(record => new { record.MessageId, record.MessageType })
-            .IsUnique();
+            .IsUnique().HasFilter("\"DispatchScope\" IS NULL");
 
         builder.HasIndex(record => record.Status);
         builder.HasIndex(record => record.CreatedAt);

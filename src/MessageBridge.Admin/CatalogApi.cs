@@ -22,6 +22,15 @@ internal static class CatalogApi
         var api = app.MapGroup("/v1").AddEndpointFilter(AccessRoutes.Protect);
         TestMessages.Map(api);
         DeliveryApi.Map(api);
+        BudgetApi.Map(api);
+        app.MapPost("/product/contact", ContactAsync);
+        app.MapPost("/product/contact/renewal", RenewalAsync);
+        api.MapPost("/identity/rotate", async (HttpContext c, Infrastructure.Governance.ContactPolicy policy) =>
+        {
+            await policy.RotateAsync(c.User.Identity!.Name!);
+            return Results.NoContent();
+        });
+        app.MapGet("/product/status/{tenant}/{id:guid}", ProductStatusAsync);
         MapReads(api);
         MapWrites(api);
     }
@@ -144,9 +153,62 @@ internal static class CatalogApi
         return Results.NoContent();
     }
 
+    private static async Task<IResult> ProductStatusAsync(HttpContext c, string tenant, Guid id,
+        CatalogSettings settings, TemplateCatalog catalog, MessageBridgeDbContext db)
+    {
+        var app = Authenticate(c, settings, false);
+        if (app == null)
+        {
+            return Results.Unauthorized();
+        }
+        var product = await catalog.Registered.SingleOrDefaultAsync(x => x.ApplicationId == app);
+        if (product == null || !product.Tenants.Contains(tenant))
+        {
+            return Results.NotFound();
+        }
+        var result = await ProductStatusQuery(db, settings.Scope, app, tenant, id).SingleOrDefaultAsync();
+        return result == null ? Results.NotFound() : Results.Ok(result);
+    }
+
+    internal sealed record ProductStatus(Guid Id, string MessageId, string MessageType, DateTimeOffset? NextEligibleAt,
+        string State, string? Reason, int Version, bool Conflict);
+
+    internal static IQueryable<ProductStatus> ProductStatusQuery(MessageBridgeDbContext db, string scope,
+        string app, string tenant, Guid id) =>
+        from entry in DeliveryApi.WithFallback(db.Set<WhatsAppDispatch>())
+        let d = entry.Dispatch
+        join r in db.MessageProcessingRecords on d.ProcessingId equals r.Id
+        join view in db.Set<DeliveryView>() on d.Id equals view.DispatchId into views
+        from v in views.DefaultIfEmpty()
+        where d.Scope == scope && d.Id == id && !d.Legacy && d.ApplicationId == app && d.TenantId == tenant
+        select new ProductStatus(d.Id, r.MessageId, r.MessageType,
+            v == null ? d.NextEligibleAt : v.NextEligibleAt,
+            v == null ? entry.Fallback : v.State,
+            v == null ? d.Reason : v.Reason, v == null ? 0 : v.Version, v != null && v.Conflict);
+
+    private static async Task<IResult> RenewalAsync(HttpContext c, CatalogSettings settings,
+        Infrastructure.Governance.ContactPolicy policy, Infrastructure.Governance.ContactPolicy.Lookup query)
+    {
+        var app = Authenticate(c, settings, true);
+        return app == null ? Results.Unauthorized() : Results.Ok(new { barrier = await policy.RenewalAsync(app, query) });
+    }
+
+    private static async Task<IResult> ContactAsync(HttpContext c, CatalogSettings settings,
+        Infrastructure.Governance.ContactPolicy policy, Contracts.V2.ContactUpdate input)
+    {
+        var app = Authenticate(c, settings, true);
+        if (app == null)
+        {
+            return Results.Unauthorized();
+        }
+        await policy.UpdateAsync(app, input);
+        return Results.NoContent();
+    }
+
     private static string? Authenticate(HttpContext c, CatalogSettings settings, bool register)
     {
         var auth = c.Request.Headers.Authorization.ToString();
+        string? matched = null;
         foreach (var (app, binding) in settings.Bindings)
         {
             var variable = register ? binding.RegistrationKeyVariable : binding.ManifestKeyVariable;
@@ -154,10 +216,14 @@ internal static class CatalogApi
                 Environment.GetEnvironmentVariable(variable) is { Length: >= 32 } key &&
                 CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(auth), Encoding.UTF8.GetBytes("Bearer " + key)))
             {
-                return app;
+                if (matched != null)
+                {
+                    return null;
+                }
+                matched = app;
             }
         }
-        return null;
+        return matched;
     }
 
     private static async Task<object> ImpactAsync(Guid id, TemplateCatalog repo, MessageBridgeDbContext db)

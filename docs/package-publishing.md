@@ -1,5 +1,7 @@
 > **Historical reference.** The current pipeline only builds and validates. Release, infrastructure and deployment workflows mentioned here have been removed.
 
+The [Phase 4 package cutover](phase-4.md#cutover-order) requires a matching producer schema migration for DispatchScope. Keep old consumers offline after enabling scoped ID reuse.
+
 # Package Publishing
 
 ## Phase 2 package pairing

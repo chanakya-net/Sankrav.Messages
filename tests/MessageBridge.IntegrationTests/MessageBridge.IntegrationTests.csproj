@@ -37,6 +37,8 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <EmbeddedResource Include="../../scripts/db/phase4-outbox.sql" LogicalName="phase4-outbox.sql" />
+    <EmbeddedResource Include="../MessageBridge.Infrastructure.Tests/Utility/invoice.pdf" LogicalName="invoice.pdf" />
   </ItemGroup>
 
 </Project>

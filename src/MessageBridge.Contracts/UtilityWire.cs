@@ -62,7 +62,12 @@ public static partial class UtilityWire
     public static UtilityEnvelope Seal(SendUtilityCommand command, string route, string secret)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var plain = command.ToByteArray();
+        return Protect(command.ToByteArray(), route, secret);
+    }
+
+    public static UtilityEnvelope Protect(byte[] plain, string route, string secret)
+    {
+        ArgumentNullException.ThrowIfNull(plain);
         var buffer = new byte[28 + plain.Length];
         RandomNumberGenerator.Fill(buffer.AsSpan(0, 12));
         using var aes = new AesGcm(Convert.FromBase64String(secret), 16);
@@ -72,6 +77,11 @@ public static partial class UtilityWire
 
     public static SendUtilityCommand Open(UtilityEnvelope envelope, string route, string secret)
     {
+        return SendUtilityCommand.Parser.ParseFrom(Unprotect(envelope, route, secret));
+    }
+
+    public static byte[] Unprotect(UtilityEnvelope envelope, string route, string secret)
+    {
         ArgumentNullException.ThrowIfNull(envelope);
         if (envelope.Payload is not { Length: >= 28 and <= 65564 } bytes)
         {
@@ -80,7 +90,7 @@ public static partial class UtilityWire
         var plain = new byte[bytes.Length - 28];
         using var aes = new AesGcm(Convert.FromBase64String(secret), 16);
         aes.Decrypt(bytes.AsSpan(0, 12), bytes.AsSpan(28), bytes.AsSpan(12, 16), plain, Encoding.UTF8.GetBytes(route));
-        return SendUtilityCommand.Parser.ParseFrom(plain);
+        return plain;
     }
 
     [GeneratedRegex(@"\A[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}\z")]

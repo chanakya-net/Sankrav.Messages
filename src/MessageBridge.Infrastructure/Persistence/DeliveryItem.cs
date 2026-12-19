@@ -4,6 +4,7 @@ namespace MessageBridge.Infrastructure.Persistence;
 
 public sealed class DeliveryItem
 {
+    public bool? Billable { get; set; }
     public required string Id { get; set; }
     public required string Scope { get; set; }
     public string? TemplateLocale { get; set; }
@@ -66,6 +67,7 @@ public sealed class DeliveryView
     public bool Conflict { get; set; }
     public int Version { get; set; }
     public int Revision { get; set; }
+    public DateTimeOffset? NextEligibleAt { get; set; }
     public int SourceVersion { get; set; }
     public DateTimeOffset Updated { get; set; }
 }

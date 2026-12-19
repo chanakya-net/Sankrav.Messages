@@ -41,9 +41,46 @@ internal static class UtilityRoutes
         return Convert.TryFromBase64String(value, bytes, out var length) && length == 32 && Convert.ToBase64String(bytes) == value;
     }
 
+    internal static SendUtilityCommand Open(UtilityJob job, Binding binding)
+    {
+        var bytes = OpenBytes(new UtilityEnvelope(job.Ciphertext), job.Route, binding);
+        return SendUtilityCommand.Parser.ParseFrom(bytes);
+    }
+
+    internal static byte[] OpenBytes(UtilityEnvelope envelope, string route, Binding binding)
+    {
+        foreach (var variable in binding.PreviousKeyVariables.Values.Prepend(binding.KeyVariable))
+        {
+            if (Environment.GetEnvironmentVariable(variable) is not string key)
+            {
+                continue;
+            }
+            try
+            {
+                return UtilityWire.Unprotect(envelope, route, key);
+            }
+            catch (System.Security.Cryptography.CryptographicException)
+            {
+                // An in-flight envelope can still be authenticated by an explicitly overlapping version.
+            }
+        }
+        throw new System.Security.Cryptography.CryptographicException("Unrecognized utility key");
+    }
+
+    private static bool ValidOverlap(Binding binding, HashSet<string> keys, string digest)
+    {
+        return binding.KeyVersion > 0 && binding.PreviousKeyVariables.All(pair => pair.Key > 0 && pair.Key < binding.KeyVersion &&
+            Environment.GetEnvironmentVariable(pair.Value) is string old && old != digest && CanonicalKey(old) && keys.Add(old));
+    }
+
     internal static void Configure(IRabbitMqBusFactoryConfigurator bus, IBusRegistrationContext context,
         CatalogSettings settings, string prefix)
     {
+        if (settings.Rules.Enabled && (prefix != settings.Environment || !UtilityWire.ValidId(prefix)))
+        {
+            throw new InvalidOperationException("Governed ingress and status routes require the same environment");
+        }
+        ConfigureMigration(bus, context, settings, prefix);
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (app, binding) in settings.Bindings)
         {
@@ -51,7 +88,8 @@ internal static class UtilityRoutes
                 string.IsNullOrEmpty(binding.KeyVariable) || settings.Sender.DigestKey is not { Length: >= 32 } ||
                 settings.Sender.Mode is not (Providers.WhatsAppMode.MetaTest or Providers.WhatsAppMode.Simulated) ||
                 Environment.GetEnvironmentVariable(binding.KeyVariable) is not string key ||
-                key == settings.Sender.DigestKey || !CanonicalKey(key) || !keys.Add(key))
+                key == settings.Sender.DigestKey || !CanonicalKey(key) || !keys.Add(key) ||
+                !ValidOverlap(binding, keys, settings.Sender.DigestKey))
             {
                 throw new InvalidOperationException("Missing utility test route or secret.");
             }
@@ -59,17 +97,91 @@ internal static class UtilityRoutes
             bus.ReceiveEndpoint($"{prefix}-{name}", e =>
             {
                 e.ConfigureConsumeTopology = false;
+                e.PublishFaults = !settings.Rules.Enabled;
                 e.UseMessageRetry(r => r.Immediate(2));
-                e.Handler<UtilityEnvelope>(async c =>
+                if (settings.Rules.Enabled)
+                {
+                    e.Handler<ContactEnvelope>(c => ControlAsync(c, context, settings, app, prefix));
+                }
+                e.Handler<UtilityEnvelope>(c => ConsumeAsync(c, context, settings, app, prefix));
+            });
+        }
+    }
+
+    private static async Task ControlAsync(ConsumeContext<ContactEnvelope> c, IBusRegistrationContext context,
+        CatalogSettings settings, string app, string prefix)
+    {
+        ValidateHeaders(app, prefix, c.Headers.GetAll(), c.ResponseAddress, c.FaultAddress);
+        var route = prefix + ":" + UtilityWire.Route(app) + ":contact";
+        var plain = OpenBytes(new UtilityEnvelope(c.Message.Payload), route, settings.Bindings[app]);
+        var input = System.Text.Json.JsonSerializer.Deserialize<ContactUpdate>(plain)
+            ?? throw new InvalidDataException("Invalid control envelope");
+        using var scope = context.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<Persistence.MessageBridgeDbContext>();
+        await new Governance.ContactPolicy(db, settings).UpdateAsync(app, input);
+    }
+
+    private static async Task ConsumeAsync(ConsumeContext<UtilityEnvelope> c, IBusRegistrationContext context,
+        CatalogSettings settings, string app, string prefix)
+    {
+        if (settings.Rules.Enabled)
+        {
+            ValidateHeaders(app, prefix, c.Headers.GetAll(), c.ResponseAddress, c.FaultAddress);
+        }
+        using var scope = context.CreateScope();
+        var handler = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+        var job = new UtilityJob(app, prefix + ":" + UtilityWire.Route(app), c.Message.Payload);
+        var outcome = await handler.InvokeAsync<ErrorOr<string>>(job, c.CancellationToken);
+        if (outcome.IsError)
+        {
+            throw new InvalidDataException("Invalid utility envelope.");
+        }
+    }
+
+    internal static void ValidateHeaders(string app, string prefix, IEnumerable<KeyValuePair<string, object>> headers,
+        Uri? response, Uri? fault)
+    {
+        // Utility dispatch is one-way. No producer can nominate a destination for outcome or fault traffic.
+        if (response != null || fault != null)
+        {
+            throw new InvalidDataException("Unexpected utility return address.");
+        }
+        foreach (var (key, value) in headers)
+        {
+            var expected = key.ToLowerInvariant() switch
+            {
+                "x-application-id" or "applicationid" or "x-application" or "application-id" => app,
+                "x-environment" => prefix,
+                "routing-key" => UtilityWire.Route(app),
+                "reply-to" or "replyto" or "responseaddress" or "faultaddress" =>
+                    throw new InvalidDataException("Unexpected utility return address."),
+                _ => null
+            };
+            if (expected != null && !expected.Equals(value))
+            {
+                throw new InvalidDataException("Inconsistent utility route.");
+            }
+        }
+    }
+
+    private static void ConfigureMigration(IRabbitMqBusFactoryConfigurator bus, IBusRegistrationContext context,
+        CatalogSettings settings, string prefix)
+    {
+        if (settings.Rules.MigrationApplication is string migration)
+        {
+            if (!settings.Rules.Enabled || !settings.Bindings.ContainsKey(migration))
+            {
+                throw new InvalidOperationException("A migration route requires a single governed application");
+            }
+            bus.ReceiveEndpoint($"{prefix}-migration-{migration}", endpoint =>
+            {
+                endpoint.ConfigureConsumeTopology = false;
+                endpoint.PublishFaults = false;
+                endpoint.Handler<Contracts.V1.SendWhatsAppMessageCommand>(async c =>
                 {
                     using var scope = context.CreateScope();
-                    var handler = scope.ServiceProvider.GetRequiredService<IMessageBus>();
-                    var job = new UtilityJob(app, prefix + ":" + name, c.Message.Payload);
-                    var outcome = await handler.InvokeAsync<ErrorOr<string>>(job, c.CancellationToken);
-                    if (outcome.IsError)
-                    {
-                        throw new InvalidDataException("Invalid utility envelope.");
-                    }
+                    var db = scope.ServiceProvider.GetRequiredService<Persistence.MessageBridgeDbContext>();
+                    await new Governance.LegacyIntake(db, settings).ReceiveAsync(migration, c.Message);
                 });
             });
         }

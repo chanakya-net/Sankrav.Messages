@@ -418,6 +418,334 @@ namespace MessageBridge.Infrastructure.Migrations
                     b.ToTable("Revision");
                 });
 
+            modelBuilder.Entity("MessageBridge.Infrastructure.Governance.Allocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("App")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("End")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Freeze")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("Held")
+                        .HasPrecision(20, 8)
+                        .HasColumnType("numeric(20,8)");
+
+                    b.Property<decimal>("Limit")
+                        .HasPrecision(20, 8)
+                        .HasColumnType("numeric(20,8)");
+
+                    b.Property<bool>("Paused")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal?>("Renewal")
+                        .HasPrecision(20, 8)
+                        .HasColumnType("numeric(20,8)");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("Settled")
+                        .HasPrecision(20, 8)
+                        .HasColumnType("numeric(20,8)");
+
+                    b.Property<DateTimeOffset>("Start")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Scope", "App", "Start")
+                        .IsUnique();
+
+                    b.ToTable("spending_period", (string)null);
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Governance.ContactFact", b =>
+                {
+                    b.Property<string>("Scope")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Event")
+                        .HasColumnType("text");
+
+                    b.Property<string>("App")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("Effective")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("Late")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Notice")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Recipient")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("Recorded")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Renewal")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Tenant")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("Until")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Scope", "Event");
+
+                    b.HasIndex("Scope", "Recipient", "Kind");
+
+                    b.HasIndex("Scope", "App", "Tenant", "Reference");
+
+                    b.ToTable("contact_fact", (string)null);
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Governance.Coverage", b =>
+                {
+                    b.Property<Guid>("DispatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(20, 8)
+                        .HasColumnType("numeric(20,8)");
+
+                    b.Property<DateTimeOffset>("Created")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Outcome")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("Period")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Price")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("DispatchId", "Attempt");
+
+                    b.HasIndex("Period", "Outcome", "Created");
+
+                    b.ToTable("spending_hold", (string)null);
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Governance.IdentitySecret", b =>
+                {
+                    b.Property<string>("Scope")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<byte[]>("Wrapped")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.HasKey("Scope");
+
+                    b.ToTable("dispatch_identity", (string)null);
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Governance.Permit", b =>
+                {
+                    b.Property<string>("Scope")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Bucket")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("Window")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Scope", "Bucket");
+
+                    b.ToTable("dispatch_permit", (string)null);
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Governance.Posting", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("After")
+                        .HasPrecision(20, 8)
+                        .HasColumnType("numeric(20,8)");
+
+                    b.PrimitiveCollection<int[]>("Alerts")
+                        .IsRequired()
+                        .HasColumnType("integer[]");
+
+                    b.Property<decimal>("AllocationDelta")
+                        .HasPrecision(20, 8)
+                        .HasColumnType("numeric(20,8)");
+
+                    b.Property<int?>("Attempt")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Before")
+                        .HasPrecision(20, 8)
+                        .HasColumnType("numeric(20,8)");
+
+                    b.Property<string>("Digest")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("DispatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Evidence")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("HeldDelta")
+                        .HasPrecision(20, 8)
+                        .HasColumnType("numeric(20,8)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Operation")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long?>("OriginalEntry")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("Period")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Price")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Receipt")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("Recorded")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("SettledDelta")
+                        .HasPrecision(20, 8)
+                        .HasColumnType("numeric(20,8)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Period", "Id");
+
+                    b.HasIndex("Period", "Operation")
+                        .IsUnique();
+
+                    b.ToTable("spending_ledger", (string)null);
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Governance.ReadyWork", b =>
+                {
+                    b.Property<Guid>("DispatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("App")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("Due")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte[]>("Envelope")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<int>("KeyVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Merchant")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("DispatchId");
+
+                    b.HasIndex("Scope", "Due", "App", "Merchant");
+
+                    b.ToTable("dispatch_ready", (string)null);
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Governance.Turn", b =>
+                {
+                    b.Property<string>("Scope")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Group")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Last")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Scope", "Group");
+
+                    b.ToTable("dispatch_turn", (string)null);
+                });
+
             modelBuilder.Entity("MessageBridge.Infrastructure.Persistence.DeliveryEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -481,6 +809,9 @@ namespace MessageBridge.Infrastructure.Migrations
 
                     b.Property<int?>("Attempt")
                         .HasColumnType("integer");
+
+                    b.Property<bool?>("Billable")
+                        .HasColumnType("boolean");
 
                     b.Property<int?>("Code")
                         .HasColumnType("integer");
@@ -631,6 +962,9 @@ namespace MessageBridge.Infrastructure.Migrations
                     b.Property<bool>("Conflict")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTimeOffset?>("NextEligibleAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Reason")
                         .HasColumnType("text");
 
@@ -677,6 +1011,9 @@ namespace MessageBridge.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<string>("DispatchScope")
+                        .HasColumnType("text");
 
                     b.Property<string>("FailureReason")
                         .HasColumnType("text")
@@ -737,9 +1074,10 @@ namespace MessageBridge.Infrastructure.Migrations
                     b.HasIndex("Status");
 
                     b.HasIndex("MessageId", "MessageType")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"DispatchScope\" IS NULL");
 
-                    b.HasIndex("ApplicationId", "TenantId", "MessageType", "MessageId")
+                    b.HasIndex("DispatchScope", "ApplicationId", "TenantId", "MessageType", "MessageId")
                         .IsUnique()
                         .HasDatabaseName("ux_processing_scope");
 
@@ -892,6 +1230,9 @@ namespace MessageBridge.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("Governed")
+                        .HasColumnType("boolean");
+
                     b.Property<int?>("GrantEpoch")
                         .HasColumnType("integer");
 
@@ -904,6 +1245,9 @@ namespace MessageBridge.Infrastructure.Migrations
                     b.Property<string>("Locale")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("NextEligibleAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("ObjectVersion")
                         .HasColumnType("text");
@@ -920,6 +1264,9 @@ namespace MessageBridge.Infrastructure.Migrations
 
                     b.Property<bool>("ProjectionDue")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("Purpose")
+                        .HasColumnType("text");
 
                     b.Property<string>("Reason")
                         .HasColumnType("text");
@@ -1028,6 +1375,39 @@ namespace MessageBridge.Infrastructure.Migrations
                     b.HasOne("MessageBridge.Infrastructure.Catalog.Product", null)
                         .WithMany()
                         .HasForeignKey("Scope", "ApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Governance.Coverage", b =>
+                {
+                    b.HasOne("MessageBridge.Infrastructure.Governance.Allocation", null)
+                        .WithMany()
+                        .HasForeignKey("Period")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MessageBridge.Infrastructure.Persistence.WhatsAppAttempt", null)
+                        .WithOne()
+                        .HasForeignKey("MessageBridge.Infrastructure.Governance.Coverage", "DispatchId", "Attempt")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Governance.Posting", b =>
+                {
+                    b.HasOne("MessageBridge.Infrastructure.Governance.Allocation", null)
+                        .WithMany()
+                        .HasForeignKey("Period")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MessageBridge.Infrastructure.Governance.ReadyWork", b =>
+                {
+                    b.HasOne("MessageBridge.Infrastructure.Persistence.WhatsAppDispatch", null)
+                        .WithOne()
+                        .HasForeignKey("MessageBridge.Infrastructure.Governance.ReadyWork", "DispatchId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

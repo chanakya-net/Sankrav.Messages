@@ -65,6 +65,9 @@ public sealed class MessageBridgeOutboxWriter(DbContext context) : IMessageBridg
         {
             Id = Guid.NewGuid().ToString("N"),
             MessageId = envelope.MessageId,
+            DispatchScope = envelope.Headers["x-command-type"] == nameof(Contracts.V2.SendUtilityCommand)
+                ? JsonSerializer.Serialize(new[] { envelope.Headers["x-environment"], envelope.RoutingKey,
+                    envelope.Headers["x-tenant-id"], envelope.Headers["x-command-type"] }) : null,
             CorrelationId = envelope.CorrelationId,
             ExchangeName = envelope.ExchangeName,
             RoutingKey = envelope.RoutingKey,

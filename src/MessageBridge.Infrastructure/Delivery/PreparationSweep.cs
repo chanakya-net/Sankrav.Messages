@@ -36,13 +36,21 @@ internal sealed class PreparationSweep(IServiceScopeFactory services, CatalogSet
         var catalog = scope.ServiceProvider.GetRequiredService<TemplateCatalog>();
         var media = scope.ServiceProvider.GetRequiredService<MediaClient>();
         var dispatches = db.Set<WhatsAppDispatch>().Where(d => d.Scope == settings.Scope);
-        var now = DateTimeOffset.UtcNow;
         await using (var tx = await catalog.LockAsync())
         {
+            var now = await Governance.DispatchTime.NowAsync(db);
             var abandoned = await dispatches.Where(d => d.State == "Preparing" && d.PrepareUntil <= now)
                 .OrderBy(d => d.PrepareUntil).Take(100).ToListAsync(token);
             foreach (var d in abandoned)
             {
+                if (settings.Rules.Enabled && d.ExpiresAt > now &&
+                    await db.Set<Governance.ReadyWork>().AnyAsync(w => w.DispatchId == d.Id, token) &&
+                    !await db.Set<WhatsAppAttempt>().AnyAsync(a => a.DispatchId == d.Id, token))
+                {
+                    d.State = "Queued";
+                    d.Version++;
+                    continue;
+                }
                 d.State = "Blocked";
                 d.Reason = "PreparationInterrupted";
                 d.Version++;
@@ -52,8 +60,15 @@ internal sealed class PreparationSweep(IServiceScopeFactory services, CatalogSet
             }
             await catalog.CommitAsync(tx);
         }
+        await CleanupAsync(db, media, dispatches, token);
+    }
+
+    private async Task CleanupAsync(MessageBridgeDbContext db, MediaClient media, IQueryable<WhatsAppDispatch> dispatches,
+        CancellationToken token)
+    {
         var uploads = db.Set<MediaPreparation>().Where(m => m.Sender == settings.Sender.PhoneNumberId &&
-            dispatches.Any(d => d.Id == m.DispatchId && (d.State == "Blocked" || d.State == "Rejected" || d.State == "Parked")));
+            dispatches.Any(d => d.Id == m.DispatchId &&
+                (m.State == "Retired" || d.State == "Blocked" || d.State == "Rejected" || d.State == "Parked")));
         // Walk past failed deletes even when an entire page fails. Each receipt is attempted once per sweep.
         var pending = uploads.Where(m => m.MediaId != null && m.State != "Deleted");
         Guid? after = null;
@@ -74,8 +89,16 @@ internal sealed class PreparationSweep(IServiceScopeFactory services, CatalogSet
                     log.LogWarning("Media deletion failed for preparation {Preparation}. Retrying next interval.", item.Id);
                     continue;
                 }
-                item.State = "Deleted";
-                await db.SaveChangesAsync(token);
+                if (!db.Database.IsRelational())
+                {
+                    item.State = item.State == "Retired" ? "Retired" : "Deleted";
+                    item.MediaId = null;
+                    await db.SaveChangesAsync(token);
+                    continue;
+                }
+                await db.Set<MediaPreparation>().Where(m => m.Id == item.Id && m.MediaId == item.MediaId)
+                    .ExecuteUpdateAsync(u => u.SetProperty(m => m.State, m => m.State == "Retired" ? "Retired" : "Deleted")
+                        .SetProperty(m => m.MediaId, (string?)null), token);
             }
             if (unused.Count < 100)
             {

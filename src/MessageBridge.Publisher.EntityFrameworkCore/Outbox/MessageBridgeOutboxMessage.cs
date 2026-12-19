@@ -3,6 +3,7 @@ namespace MessageBridge.Publisher.EntityFrameworkCore.Outbox;
 public sealed class MessageBridgeOutboxMessage
 {
     public string Id { get; set; } = null!;
+    public string? DispatchScope { get; set; }
     public string MessageId { get; set; } = null!;
     public string CorrelationId { get; set; } = null!;
     public string ExchangeName { get; set; } = null!;

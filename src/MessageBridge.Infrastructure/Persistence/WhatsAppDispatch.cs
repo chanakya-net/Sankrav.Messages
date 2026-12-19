@@ -13,6 +13,9 @@ public sealed class WhatsAppDispatch
     public string? ObjectVersion { get; set; }
     public string? RequestDigest { get; set; }
     public string? Reason { get; set; }
+    public DateTimeOffset? NextEligibleAt { get; set; }
+    public string? Purpose { get; set; }
+    public bool Governed { get; set; }
     public DateTimeOffset? PrepareUntil { get; set; }
     public bool SimulatedHold { get; set; }
     public bool Legacy { get; set; }

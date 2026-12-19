@@ -7,6 +7,7 @@ public sealed class MessageProcessingRecord
 {
     public Guid Id { get; set; }
 
+    public string? DispatchScope { get; set; }
     public string? ApplicationId { get; set; }
     public string? TenantId { get; set; }
     public string? CorrelationId { get; set; }

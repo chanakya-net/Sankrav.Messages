@@ -29,6 +29,8 @@ internal static class Hosting
         builder.Services.AddSingleton(_ => NpgsqlDataSourceFactory.Create(config.GetSection("Database").Get<DatabaseOptions>()!));
         builder.Services.AddDbContext<MessageBridgeDbContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()));
         builder.Services.AddScoped<TemplateCatalog>();
+        builder.Services.AddScoped<Infrastructure.Governance.Accounts>();
+        builder.Services.AddScoped<Infrastructure.Governance.ContactPolicy>();
         builder.Services.AddScoped<OperatorAccess>();
         builder.Services.AddScoped<DeliveryApi>();
         builder.Services.AddSingleton<PasswordHasher<OperatorAccount>>();

@@ -1,5 +1,7 @@
 # Operations Guide
 
+Use the [governance runbook](phase-4.md) for opt-outs, frozen accounts, hold review, adjustments and route isolation.
+
 The [Phase 3 runbook](phase-3.md) covers delivery history, signed callbacks, status publication and controlled test recovery.
 
 ## Phase 2 triage

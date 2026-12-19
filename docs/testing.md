@@ -1,5 +1,7 @@
 # Testing Guide
 
+See [Phase 4 verification](phase-4-verification.md) for synthetic quota, policy, broker and accounting checks.
+
 See [Phase 2 verification](phase-2-verification.md) for local simulation, access control, RabbitMQ, PostgreSQL and browser evidence. The unit filter includes Admin.Tests. Run the browser exercise only against a seeded local simulation with a disposable operator. Use the setup in [Phase 2](phase-2.md#start-the-local-catalog). In the browser test directory install Playwright, then set `MB_TEST_OPERATOR` and `MB_TEST_PASSWORD` in the test process. The default URL is https://localhost:5187. Set `MB_CHROMIUM` to an existing executable to reuse a local browser.
 
 ```bash
