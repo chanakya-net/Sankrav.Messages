@@ -26,6 +26,10 @@ public sealed record Capacity(int Application, int Merchant);
 public sealed record Rate(string Prefix, string Version, decimal Ceiling, DateTimeOffset Start,
     DateTimeOffset End, DateTimeOffset FreshUntil)
 {
+    public string Market { get; init; } = "";
+    public string Category { get; init; } = "Utility";
+    public string Tier { get; init; } = "Standard";
+    public string Source { get; init; } = "Configured";
     public string Currency { get; init; } = "INR";
     public decimal TaxPercent { get; init; }
     public decimal Fee { get; init; }

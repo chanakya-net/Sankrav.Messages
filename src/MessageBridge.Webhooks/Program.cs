@@ -42,9 +42,10 @@ internal sealed class Callbacks(CatalogSettings settings, string secret, string 
         var verify = config["Webhook:Token"];
         if (string.IsNullOrWhiteSpace(secret) || string.IsNullOrWhiteSpace(verify) || secret == verify ||
             string.IsNullOrWhiteSpace(settings.Sender.PhoneNumberId) || string.IsNullOrWhiteSpace(settings.Sender.WabaId) ||
-            settings.Sender.Mode != MessageBridge.Infrastructure.Providers.WhatsAppMode.MetaTest)
+            settings.Sender.Mode is not (MessageBridge.Infrastructure.Providers.WhatsAppMode.MetaTest or
+                MessageBridge.Infrastructure.Providers.WhatsAppMode.MetaLive))
         {
-            throw new InvalidOperationException("Configure separate webhook secrets and a MetaTest account and sender.");
+            throw new InvalidOperationException("Configure separate webhook secrets and a dedicated account and sender.");
         }
         builder.Services.AddSingleton(_ => NpgsqlDataSourceFactory.Create(config.GetRequiredSection("Database").Get<DatabaseOptions>()!));
         builder.Services.AddDbContext<MessageBridgeDbContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()));

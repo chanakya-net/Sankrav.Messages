@@ -1,0 +1,174 @@
+using MessageBridge.Infrastructure.Catalog;
+using MessageBridge.Infrastructure.Delivery;
+using MessageBridge.Infrastructure.Governance;
+using MessageBridge.Infrastructure.Persistence;
+using MessageBridge.Infrastructure.Reporting;
+using MessageBridge.IntegrationTests.Fixtures;
+using MessageBridge.IntegrationTests.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Shouldly;
+
+namespace MessageBridge.IntegrationTests;
+
+[Collection(IntegrationTestCollection.Name)]
+public sealed class ReportingTests(IntegrationEnvironmentFixture fixture) : GovernanceFixture
+{
+    [Fact]
+    public async Task Reporting_grants_allow_projection_and_read_only_queries()
+    {
+        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        var db = scenario.DbContext;
+        var (projector, reader) = await fixture.ApplyReportGrantsAsync(db.Database.GetDbConnection().Database);
+        var valid = await db.Database.SqlQuery<bool>($"""
+            SELECT has_table_privilege({projector}::name, 'report_row', 'INSERT')
+                AND has_table_privilege({projector}::name, 'report_change', 'DELETE')
+                AND NOT has_table_privilege({projector}::name, 'spending_ledger', 'UPDATE')
+                AND has_table_privilege({reader}::name, 'report_row', 'SELECT')
+                AND NOT has_table_privilege({reader}::name, 'report_row', 'UPDATE')
+                AND NOT has_table_privilege({reader}::name, 'whatsapp_dispatch', 'SELECT') AS "Value"
+            """).SingleAsync();
+        valid.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Incremental_refresh_retains_changes_on_mismatched_processing_owner()
+    {
+        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        var db = scenario.DbContext;
+        await SetupAsync(db);
+        await SendAsync(UtilityRouteTests.Link(Retail));
+        await db.MessageProcessingRecords.ExecuteUpdateAsync(s => s.SetProperty(x => x.TenantId, "different"));
+        db.ChangeTracker.Clear();
+        var job = new ReportJob(db, _settings);
+        var error = await Should.ThrowAsync<InvalidOperationException>(() => job.RefreshAsync(false, default));
+        error.Message.ShouldContain("ownership");
+        (await db.Set<ChangeNotice>().AnyAsync()).ShouldBeTrue();
+        (await db.Set<Checkpoint>().AnyAsync()).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Two_products_keep_original_snapshot_during_late_read_and_rebuild()
+    {
+        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        var db = scenario.DbContext;
+        await SetupAsync(db, "0.230");
+        await new Accounts(db, _settings).ChangeAsync(Garage, Budget("0.345") with { ExpectedVersion = 1 }, "operator");
+        foreach (var app in new[] { Retail, Retail, Garage, Retail })
+        {
+            await SendAsync(UtilityRouteTests.Link(app));
+        }
+        await Task.WhenAll(DrainAsync(), DrainAsync());
+        _calls.Count.ShouldBe(3);
+        var job = new ReportJob(db, _settings);
+        await job.RefreshAsync(false, default);
+        var rows = db.Set<ReportRow>().AsNoTracking().Where(x => !x.Events);
+        (await rows.CountAsync()).ShouldBe(4);
+        (await rows.SumAsync(x => x.Blocked)).ShouldBe(1);
+        foreach (var a in await db.Set<WhatsAppAttempt>().AsNoTracking().ToListAsync())
+        {
+            db.Add(new DeliveryItem
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Scope = _settings.Scope,
+                Sender = a.SenderId,
+                ProviderId = a.ProviderId,
+                Kind = "read",
+                Billable = true,
+                Received = _now,
+                ProviderTime = _now.AddDays(2),
+                Due = _now
+            });
+        }
+        await db.SaveChangesAsync();
+        await DeliveryProjection.RunAsync(db, _settings, DateTimeOffset.UtcNow, default);
+        db.ChangeTracker.Clear();
+        await job.RefreshAsync(false, default);
+        (await rows.Where(x => x.Generation == 1).SumAsync(x => x.Delivered)).ShouldBe(0);
+        await job.RefreshAsync(true, default);
+        var current = await rows.Where(x => x.Until == null).ToListAsync();
+        current.Sum(x => x.Sent).ShouldBe(3);
+        current.Sum(x => x.Read).ShouldBe(3);
+        current.Sum(x => x.Delivered).ShouldBe(3);
+        current.Where(x => x.Application == Retail).Sum(x => x.Settled).ShouldBe(0.230m);
+        current.Where(x => x.Application == Garage).Sum(x => x.Settled).ShouldBe(0.115m);
+        _calls.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Attributed_variance_stops_only_one_application_until_clean_and_released()
+    {
+        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        var db = scenario.DbContext;
+        await SetupAsync(db);
+        var close = new MonthlyClose(db, _settings);
+        var month = DateOnly.FromDateTime(_now.AddHours(5.5).Date);
+        var input = new Invoice("123", Retail, month.AddDays(1 - month.Day), 1, "INR", "month-1",
+            [new ChargeLine("base", 100)], 5, 2, 18, 115);
+        await Should.ThrowAsync<CatalogError>(() => close.ImportAsync(input with { Lines = null! }, "alpha", true));
+        var preview = await close.ImportAsync(input, "alpha", true);
+        preview.Payable.ShouldBe(115);
+        (await close.History.CountAsync()).ShouldBe(0);
+        await close.ImportAsync(input, "alpha", false);
+        await close.ImportAsync(input, "alpha", false);
+        var frozen = await close.History.SingleAsync();
+        frozen.Frozen.ShouldBeTrue();
+        await Should.ThrowAsync<CatalogError>(() => close.ReleaseAsync(frozen.Id, "beta", "premature"));
+        await Should.ThrowAsync<CatalogError>(() => close.ImportAsync(input with { Reference = "other" }, "alpha", false));
+        await Should.ThrowAsync<CatalogError>(() => close.ImportAsync(input with { Lines = [new("x", 50), new("x", 50)] }, "alpha", false));
+        await SendAsync(UtilityRouteTests.Link(Retail));
+        await SendAsync(UtilityRouteTests.Link(Garage));
+        await DrainAsync();
+        _calls.Count.ShouldBe(1);
+        (await db.Set<WhatsAppDispatch>().SingleAsync(d => d.ApplicationId == Retail)).Reason.ShouldBe("StatementFrozen");
+        var corrected = input with { Lines = [new("base", 0)], Revision = 2, Discount = 0, Adjustment = 0, Tax = 0, Total = 0 };
+        await close.ImportAsync(corrected, "beta", false);
+        frozen.Frozen.ShouldBeTrue();
+        var latest = await close.History.MaxAsync(s => s.Id);
+        await close.ReleaseAsync(latest, "beta", "rechecked");
+        frozen.ReleasedBy.ShouldBe("beta");
+        await Should.ThrowAsync<CatalogError>(() => close.ReleaseAsync(latest, "beta", "repeat"));
+        await SendAsync(UtilityRouteTests.Link(Retail));
+        await DrainAsync();
+        _calls.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Populated_upgrade_and_interrupted_rebuild_preserve_prior_rows_and_pending_changes()
+    {
+        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        var db = scenario.DbContext;
+        await SetupAsync(db);
+        await SendAsync(UtilityRouteTests.Link(Retail));
+        await DrainAsync();
+        await db.Database.MigrateAsync("20261219183527_GovernedRecovery");
+        await db.Database.MigrateAsync();
+        await using (var owner = new MessageBridgeDbContext(_options))
+        await using (await owner.Database.BeginTransactionAsync())
+        {
+            await owner.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({_settings.Scope}, 31))");
+            var job = new ReportJob(db, _settings);
+            (await job.RefreshAsync(false, default)).ShouldBe(0);
+            var error = await Should.ThrowAsync<InvalidOperationException>(() => job.RefreshAsync(true, default));
+            error.Message.ShouldContain("busy");
+        }
+        await new ReportJob(db, _settings).RefreshAsync(false, default);
+        await SendAsync(UtilityRouteTests.Link(Garage));
+        await DrainAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            ALTER TABLE report_row ADD CONSTRAINT inject_failure CHECK ("Generation" = 1)
+            """);
+        await using (var failed = new MessageBridgeDbContext(_options))
+        {
+            await Should.ThrowAsync<DbUpdateException>(() => new ReportJob(failed, _settings).RefreshAsync(true, default));
+        }
+        db.ChangeTracker.Clear();
+        (await db.Set<Checkpoint>().SingleAsync()).Generation.ShouldBe(1);
+        (await db.Set<ReportRow>().CountAsync(r => r.Until == null && !r.Events)).ShouldBe(1);
+        (await db.Set<ChangeNotice>().AnyAsync()).ShouldBeTrue();
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE report_row DROP CONSTRAINT inject_failure");
+        await new ReportJob(db, _settings).RefreshAsync(true, default);
+        (await db.Set<ReportRow>().CountAsync(r => r.Until == null && !r.Events)).ShouldBe(2);
+        (await db.Set<ChangeNotice>().AnyAsync()).ShouldBeFalse();
+        _calls.Count.ShouldBe(2);
+    }
+}

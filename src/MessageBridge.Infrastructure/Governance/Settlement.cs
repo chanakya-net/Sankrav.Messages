@@ -28,10 +28,24 @@ public sealed partial class Accounts
                 h.DispatchId == input.DispatchId && h.Attempt == input.Attempt) ??
                 throw new Catalog.CatalogError(409, "Unknown attempt");
         }
-        if (input.OriginalEntry.HasValue && !await db.Set<Posting>().AnyAsync(p => p.Period == period.Id &&
-            p.Id == input.OriginalEntry && (input.DispatchId == null || p.DispatchId == input.DispatchId && p.Attempt == input.Attempt)))
+        if (input.OriginalEntry.HasValue)
         {
-            throw new Catalog.CatalogError(409, "Unknown original posting");
+            var original = await db.Set<Posting>().SingleOrDefaultAsync(p => p.Period == period.Id && p.Id == input.OriginalEntry);
+            if (original == null || input.DispatchId != null &&
+                (original.DispatchId != input.DispatchId || original.Attempt != input.Attempt))
+            {
+                throw new Catalog.CatalogError(409, "Unknown original posting");
+            }
+            if (hold == null && original.DispatchId != null)
+            {
+                hold = await db.Set<Coverage>().SingleAsync(h => h.Period == period.Id &&
+                    h.DispatchId == original.DispatchId && h.Attempt == original.Attempt);
+            }
+        }
+        else if (await db.Set<Reporting.Statement>().AnyAsync(s => s.Scope == settings.Scope && s.Frozen &&
+            (s.Application == "" || s.Application == period.App)))
+        {
+            throw new Catalog.CatalogError(409, "Link the original ledger entry during statement review");
         }
         return movement with { Evidence = input.Evidence, OriginalEntry = input.OriginalEntry, Hold = hold };
     }

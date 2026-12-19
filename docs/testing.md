@@ -464,3 +464,5 @@ dotnet test MessageBridge.UnitTests.slnf --no-build \
 2. **Run integration tests** to validate end-to-end behavior (requires Docker).
 3. **Check coverage** with `bash eng/verify-coverage.sh` before submitting a PR.
 4. **Review CI logs** if a PR validation job fails—artifacts are linked in the GitHub Actions run.
+
+See the [Phase 5 pilot and verification record](phase-5-verification.md#synthetic-pilot). The browser command now runs both template and operations journeys. Use only a disposable local Simulated Admin with Retail and Garage bindings and the shop-demo merchant. The test writes an allocation. Set `MessageBridge__WhatsApp__WabaId=123` on both local seed and Admin in Simulated mode to exercise statement import, freeze, replacement and release against a disposable database.

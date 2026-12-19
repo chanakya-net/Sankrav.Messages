@@ -202,3 +202,5 @@ The publisher returns `ErrorOr<MessageBridgePublisherResult>`.
 - Never put secrets in request DTOs
 - Treat tenant IDs and correlation IDs as metadata, not credentials
 - Use environment variables or a secrets provider for connection strings and broker credentials
+
+For [live approval](phase-5.md#live-controls), preserve the approved message ID, application, tenant, consent reference and revision across outbox retries. Never mint a replacement ID to bypass an uncertain outcome.

@@ -185,7 +185,9 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog 
 
     internal async Task DeniedAsync(HttpContext context, string? actor = null)
     {
-        if (context.Request.Path.StartsWithSegments("/v1/applications") ||
+        if (context.Request.Path.StartsWithSegments("/v1/messages") || context.Request.Path.StartsWithSegments("/v1/usage") ||
+            context.Request.Path.StartsWithSegments("/v1/statements") || context.Request.Path.StartsWithSegments("/v1/audit") ||
+            context.Request.Path.StartsWithSegments("/v1/applications") ||
             context.Request.Path.StartsWithSegments("/v1/deliveries") || context.Request.Path.StartsWithSegments("/v1/identity"))
         {
             var operation = context.Request.Path.StartsWithSegments("/v1/identity") ? "identity rotation" :

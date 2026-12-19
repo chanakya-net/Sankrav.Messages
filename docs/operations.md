@@ -363,3 +363,5 @@ or an operator-performed point-in-time restore.
 - [Message Contracts](contracts.md)
 - [Publisher Guide](publisher.md)
 - [Database Restore Drill](runbooks/database-restore.md)
+
+Use the [report rebuild, monthly close and incident procedures](phase-5.md) for governed traffic. Follow the [release checklist](phase-5-verification.md#evidence-still-required) before authorizing a cohort.

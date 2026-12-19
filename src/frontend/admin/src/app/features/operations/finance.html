@@ -1,0 +1,125 @@
+<div class="stack" [attr.inert]="session.pending() ? '' : null">
+  <div class="row">
+    <h1>{{ applications() ? 'Applications' : 'Budgets and reconciliation' }}</h1>
+    <button (click)="refresh.emit('manual')">Refresh balances</button>
+  </div>
+  <section class="panel stack">
+    <div class="grid">
+      <label>Application<select #productList [value]="app()" (change)="load(productList.value)">
+        @for (p of registry().products; track p.applicationId) {
+          <option [value]="p.applicationId">{{ p.applicationId }} · {{ p.enabled ? 'Enabled' : 'Disabled' }}</option>
+        }
+      </select></label>
+      <label>Allocation period<select #periodList [value]="periodId()" (change)="load(app(), periodList.value)">
+        <option value="">Current period</option>
+        @for (b of periods(); track b.id) {
+          <option [value]="b.id">{{ time(b.start) }} – {{ time(b.end) }}</option>
+        }
+      </select></label>
+    </div>
+    @if (registry().freezes.includes('') || registry().freezes.includes(app())) {
+      <strong class="danger">Statement discrepancy · submissions frozen</strong>
+    }
+    @if (applications()) {
+      @if (product(); as p) {
+        <h2>{{ p.applicationId }}</h2>
+        <p>Merchants · {{ p.tenants.join(', ') }}</p>
+        @for (grant of grants(); track $index) {
+          <div>{{ grant.key }} · {{ grant.locale }} · {{ grant.variant }} · {{ grant.current || 'Withdrawn' }}</div>
+        } @empty { <p>No template grants.</p> }
+        <div class="actions">
+          <label>Access reason<input #accessReason maxlength="160"></label>
+          <button (click)="access(app(), accessReason.value, !p.enabled)">{{ p.enabled ? 'Disable' : 'Enable' }} product</button>
+        </div>
+      }
+      <details><summary>Register from a provisioned binding</summary>
+        <div class="grid">
+          <label>Binding<select #binding>@for (id of registry().configured; track id) { <option>{{ id }}</option> }</select></label>
+          <label>Registration reason<input #reason maxlength="160"></label>
+        </div>
+        <button [disabled]="!registry().configured.length" (click)="access(binding.value, reason.value)">Register product</button>
+      </details>
+    }
+  </section>
+  @if (budget(); as info) {
+    @let b = period();
+    <section class="panel stack">
+      <div class="row"><h2>Full-period funds · INR</h2><small>{{ time(registry().asOf) }}</small></div>
+      @if (b) {
+        <div class="fields">
+          <div>Limit<h3>{{ money(b.limit) }}</h3></div><div>Held<h3>{{ money(b.held) }}</h3></div>
+          <div>Settled<h3>{{ money(b.settled) }}</h3></div><div>Available<h3>{{ money(b.available) }}</h3></div>
+        </div>
+        <p>{{ commitment(b) }} · {{ funding(b) }}
+          · Ends {{ time(b.end) }} · Monthly renewal {{ money(b.renewal) }}</p>
+      } @else { <p>Missing allocation · sending blocked</p> }
+      <h3>Current capacity</h3>
+      @for (r of info.rates; track $index) {
+        <p>{{ r.prefix }} · {{ r.version }} · {{ money(r.price) }} ·
+          {{ r.insufficient ? 'Insufficient funds' : r.remaining === null ? 'Capacity unavailable' : r.remaining + ' more sends' }}</p>
+      } @empty { <p>No current rate.</p> }
+      <p>Pricing blocks {{ info.pricingUnavailable }} · Next reset {{ time(info.nextReset) }}</p>
+      <details><summary>Open reservations · oldest 100</summary>
+        @for (h of info.oldestReservations; track $index) {
+          <p>{{ time(h.created) }} · {{ h.dispatchId }} · Attempt {{ h.attempt }} · {{ money(h.amount) }}</p>
+        } @empty { None }
+      </details>
+
+        <form class="stack" #editForm (submit)="$event.preventDefault(); edit(editForm)">
+          <div class="grid">
+            <label>Change<select name="kind" #changeType [value]="kind()" (change)="kind.set(changeType.value)">@for (k of kinds; track k) { <option>{{ k }}</option> }</select></label>
+            @if (kind() !== 'Unfreeze') {
+              <label>Amount in INR<input name="amount" required inputmode="decimal" [value]="b?.limit ?? '0'"></label>
+            }
+          </div>
+          @if (kind() === 'Limit') {
+            <div class="actions">
+              <label><input name="paused" type="checkbox" [checked]="b?.paused"> Pause spending</label>
+              <label><input name="monthly" type="checkbox" [checked]="!b || b.renewal !== null"> Monthly renewal</label>
+              <label><input name="future" type="checkbox"> Update future renewal</label>
+            </div>
+          } @else if (kind() !== 'Credit' && kind() !== 'Unfreeze') {
+            <div class="fields">
+              <label>Evidence reference<input name="evidence" [required]="kind() !== 'Settle'"></label>
+              <label>Original entry<input name="entry" type="number" [required]="kind() !== 'Settle'"></label>
+              <label>Dispatch ID<input name="dispatch" [required]="kind() === 'Settle'"></label>
+              <label>Attempt<input name="attempt" type="number" [required]="kind() === 'Settle'"></label>
+            </div>
+          }
+          <label>Reason<input required name="reason" maxlength="160"></label>
+          <div><button type="submit" class="primary">Preview change</button></div>
+        </form>
+    </section>
+    <section class="panel stack">
+      <h2>Ledger and threshold alerts</h2>
+      @for (e of ledger()?.entries; track e.id) {
+        <div><strong>#{{ e.id }} {{ e.kind }}</strong> · {{ e.actor }} · {{ time(e.recorded) }} · {{ e.reason }}
+          <p>Available {{ money(e.before) }} → {{ money(e.after) }} · {{ e.operation }} {{ e.evidence }} @if (e.originalEntry) { · Original #{{ e.originalEntry }} }</p>
+          @for (alert of e.alerts; track alert) { <span class="pill">{{ alert }}% crossed</span> }
+        </div>
+      } @empty { <p>No entries in this period.</p> }
+      @if (ledger()?.next; as next) { <button (click)="load(app(), periodId(), next)">More entries</button> }
+    </section>
+  }
+  @if (!applications()) {
+    <section class="panel stack">
+      <h2>Provider statements</h2>
+      <p>Use an empty application for account totals. Merchant allocations are internal estimates.</p>
+      <label>Monthly JSON statement<textarea #source rows="5" [placeholder]="example"></textarea></label>
+      <div><button (click)="importStatement(source.value)">Preview statement</button></div>
+      @for (s of statements(); track s.id) {
+        <details><summary>{{ s.application || 'Shared sender' }} · {{ s.month }} · Revision {{ s.revision }} ·
+          {{ s.frozen ? 'Finance hold' : s.releasedBy ? 'Released' : 'Recorded' }} · Variance {{ money(s.variance) }}</summary>
+          <p>{{ s.actor }} · Ledger {{ money(s.ledger) }} · Pending {{ money(s.pending) }} · Payable {{ money(s.payable) }}</p>
+          <pre>{{ s.source }}</pre>
+          @if (releasable().has(s.id)) {
+            <form class="stack" (submit)="$event.preventDefault(); release(s, review.value.trim())">
+              <label>Release reason<input #review required pattern=".*\S.*" maxlength="160"></label>
+              <button type="submit">Recheck and release</button>
+            </form>
+          }
+        </details>
+      } @empty { <p>No statements imported.</p> }
+    </section>
+  }
+</div>

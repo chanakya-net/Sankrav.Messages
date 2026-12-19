@@ -76,7 +76,10 @@ public static class DependencyInjection
         if (configuration.GetValue<bool>("Delivery:Enabled") || configuration.GetValue<bool>("Utility:Rules:Enabled"))
         {
             services.AddHostedService<Delivery.DeliveryWorker>();
-            services.AddHostedService<Delivery.TemplateRefreshWorker>();
+            if (configuration.GetValue<WhatsAppMode>("MessageBridge:WhatsApp:Mode") != WhatsAppMode.MetaLive)
+            {
+                services.AddHostedService<Delivery.TemplateRefreshWorker>();
+            }
         }
         services.AddSingleton<IEmailConfirmationSender, PlaceholderEmailConfirmationSender>();
 

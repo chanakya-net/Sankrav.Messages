@@ -116,6 +116,7 @@ internal sealed class DeliveryWorker(IDbContextFactory<MessageBridgeDbContext> f
                 await SampleAsync(db, settings, now, ct);
                 if (settings.Rules.Enabled)
                 {
+                    await Reporting.OperationsMetrics.SampleAsync(db, settings, now, ct);
                     await Governance.DispatchMetrics.SampleAsync(db, settings, now, ct);
                     if (now >= _nextAudit)
                     {
@@ -153,6 +154,18 @@ internal sealed class DeliveryWorker(IDbContextFactory<MessageBridgeDbContext> f
     private async Task<bool> PublishAsync(MessageBridgeDbContext db, CancellationToken ct)
     {
         var rows = await ClaimAsync(db, settings, DateTimeOffset.UtcNow, ct);
+        if (rows.Count > 0 && Reporting.OperationsMetrics.Traces.HasListeners())
+        {
+            var ids = rows.Select(r => r.DispatchId).ToArray();
+            var parents = await (from d in db.Set<WhatsAppDispatch>()
+                                 join r in db.MessageProcessingRecords on d.ProcessingId equals r.Id
+                                 where d.Scope == settings.Scope && ids.Contains(d.Id)
+                                 select new { d.Id, r.ProviderMetadata }).ToDictionaryAsync(r => r.Id, r => r.ProviderMetadata, ct);
+            foreach (var row in rows)
+            {
+                row.TraceMetadata = parents.GetValueOrDefault(row.DispatchId);
+            }
+        }
         return await ConfirmAsync(db, rows, SendStatusAsync, logger, ct);
     }
 
@@ -224,6 +237,8 @@ internal sealed class DeliveryWorker(IDbContextFactory<MessageBridgeDbContext> f
         var target = new Uri($"queue:{settings.Environment}-delivery-{row.Application}");
         var endpoint = await bus.GetSendEndpoint(target).WaitAsync(timeout.Token);
         var status = JsonSerializer.Deserialize<WhatsAppDeliveryStatusV1>(row.Payload)!;
+        using var span = Reporting.OperationsMetrics.Resume("status.publish", row.TraceMetadata);
+        span?.SetTag("messaging.dispatch", row.DispatchId);
         await endpoint.Send(status, x => x.MessageId = row.Id, timeout.Token);
     }
 }

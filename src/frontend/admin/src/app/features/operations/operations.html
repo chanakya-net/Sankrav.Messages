@@ -1,0 +1,150 @@
+<section class="stack operations">
+  @let registry = data().registry;
+  @if (failed()) { <p role="alert">Refresh failed. Data may be stale. <button (click)="load()">Try again</button></p> }
+  @if (loading()) { <p role="status">Refreshing…</p> }
+  @if (screen() === 'overview' || screen() === 'usage') {
+    <div class="row">
+      <div><span class="eye">WhatsApp · Asia/Kolkata</span><h1>{{ screen() === 'overview' ? 'Overview' : 'Usage and history' }}</h1></div>
+      <button (click)="load()">Refresh</button>
+    </div>
+    <form #query class="panel stack" (submit)="$event.preventDefault(); apply(query)">
+      <div class="filters">
+        <label>Application<select name="application" [value]="filters()['application'] ?? ''">
+          <option value="">All products</option>
+          @for (product of registry?.products; track product.applicationId) {
+            <option [value]="product.applicationId">{{ product.applicationId }}</option>
+          }
+        </select></label>
+        <label>Merchant<input name="tenant" [value]="filters()['tenant'] ?? ''"></label>
+        <label>From<input type="date" name="from" [value]="filters()['from'] ?? ''"></label>
+        <label>Through<input type="date" name="to" [value]="filters()['to'] ?? ''"></label>
+        <label>Time basis<select name="events" [value]="filters()['events'] ?? ''">
+          <option value="">Submission</option><option value="true">Event</option>
+        </select></label>
+        <label>Sort by submission<select name="order" [value]="filters()['order'] ?? ''">
+          <option value="">Newest</option><option value="asc">Oldest</option>
+        </select></label>
+      </div>
+      <div class="fields">
+        @for (name of ['revision','market','status','correlation']; track name) {
+          <label><span class="capitalize">{{ name }}</span><input [name]="name" [value]="filters()[name] ?? ''"></label>
+        }
+        <button type="submit" class="primary">Apply filters</button>
+      </div>
+    </form>
+    @if (data().usage; as usageReport) {
+      @let meta = usageReport.metadata;
+      <div class="row">
+        <div>{{ meta.filters.from }} – {{ meta.filters.to }} · Snapshot {{ meta.generation }} ·
+          {{ meta.generation ? time(meta.asOf) : 'No published generation' }}
+          @if (meta.stale) { <strong class="danger">Stale · refresh required</strong> }
+        </div>
+        <button (click)="export()" [disabled]="session.pending() || loading()">Export CSV</button>
+      </div>
+      @if (screen() === 'overview') {
+        <small>Full-period balances as of {{ time(registry?.asOf) }} · INR</small>
+        <div class="grid">
+          @for (product of products(); track product.applicationId) {
+            <article class="stack panel">
+              <div class="row"><h2>{{ product.applicationId }}</h2>
+                <span class="pill">{{ !product.enabled ? 'Disabled' : product.frozen ? 'Finance hold' : 'Registered' }}</span>
+              </div>
+              <div class="fields">
+                @for (key of counts; track key) {
+                  <div><small class="capitalize">{{ key }}</small><h3>{{ product.stats[key] }}</h3></div>
+                }
+              </div>
+              @if (product.balance; as b) {
+                <div>{{ money(b.available) }} remaining of {{ money(b.limit) }} · {{ commitment(b) }}</div>
+                <div>Settled {{ money(b.settled) }} · Held {{ money(b.held) }}</div>
+                <progress [value]="b.threshold" max="100" aria-label="Last budget threshold"></progress>
+                @if (b.threshold || b.paused || b.freeze) {
+                  <strong>{{ b.freeze || (b.paused ? 'Paused' : b.threshold === 100 ? 'Exhausted' : 'Low funds') }}</strong>
+                }
+              } @else { <p>No current allocation</p> }
+              <div class="actions">
+                <button (click)="drill(product.applicationId, 'usage')">View {{ product.applicationId }} usage</button>
+                <button (click)="drill(product.applicationId, 'budgets')">Manage budget</button>
+              </div>
+            </article>
+          } @empty { <p>No registered applications match.</p> }
+        </div>
+      } @else if (data().messages; as messages) {
+        <div class="panel stack">
+          <h2>Daily activity</h2>
+          @for (d of days(); track d.day) {
+            <div class="fields">
+              <strong>{{ d.day }}</strong>
+              <label>{{ d.requested }} requested <progress [max]="maximum()" [value]="d.requested"></progress></label>
+              <label>{{ d.delivered }} delivered <progress [max]="maximum()" [value]="d.delivered"></progress></label>
+              <span>{{ d.read }} read · {{ d.blocked }} blocked · {{ d.failed }} failed</span>
+            </div>
+          } @empty { <p>No activity for this selection.</p> }
+        </div>
+        <div class="panel stack">
+          <h2>Message history</h2>
+          <table>
+            <thead><tr><th>Business date</th><th>Product and merchant</th><th>Correlation</th><th>Outcome</th><th>INR</th></tr></thead>
+            <tbody>
+              @for (row of messages.rows; track row.dispatch + row.day) {
+                <tr>
+                  <td data-label="Day">{{ row.day }}</td>
+                  <td data-label="Merchant">{{ row.application }} · {{ row.tenant }}<br>{{ row.revision }} · {{ row.market }}</td>
+                  <td data-label="Correlation"><button class="link" (click)="inspect(row)">{{ row.correlation || row.dispatch }}</button></td>
+                  <td data-label="Outcome">{{ row.processing }} → {{ row.status }} {{ row.reason }}
+                    @if (row.conflict) { <strong class="danger">Conflicting evidence</strong> }
+                  </td>
+                  <td data-label="Costs">{{ row.unpriced ? 'Unpriced' : money(row.estimate) + ' estimated' }}
+                    <br>{{ money(row.settled) }} settled · {{ money(row.held) }} held</td>
+                </tr>
+                @if (selected() === row.dispatch + row.day && detail(); as item) {
+                  <tr><td colspan="5"><section class="stack">
+                    <div class="row"><strong>Destination {{ item.destination }} · {{ row.dispatch }}</strong>
+                      <button (click)="detail.set(null)">Close detail</button></div>
+                    <p>Submitted {{ time(row.submitted) }} · Recovery {{ item.recovery || 'None' }}</p>
+                    @for (a of item.attempts; track a.number) {
+                      <div>Attempt {{ a.number }} · {{ time(a.startedAt) }} · {{ a.result }} {{ a.errorCode }} · {{ a.reference }}
+                        @if (a.price; as rate) {
+                          <p>{{ rate.market }} {{ rate.category }} · {{ rate.tier }} · {{ rate.source }} {{ rate.version }}
+                            · {{ rate.currency }} {{ rate.ceiling }}</p>
+                        }
+                        @for (h of a.coverage; track h.period) { <p>{{ h.outcome || 'Held' }} {{ money(h.amount) }} · {{ h.period }}</p> }
+                        @for (e of a.postings; track e.id) { <small>Posting {{ e.id }} · {{ money(e.settledDelta) }} </small> }
+                      </div>
+                    } @empty { <p>No submission attempts.</p> }
+                    @for (e of item.evidence; track $index) {
+                      <p>{{ e.kind }} {{ e.code }} · {{ time(e.providerTime) }} · Received {{ time(e.received) }}
+                        · Billable {{ e.billable ?? 'unknown' }}</p>
+                    }
+                  </section></td></tr>
+                }
+              }
+            </tbody>
+          </table>
+          <div class="actions">
+            <button [disabled]="!page() || loading()" (click)="load(false, page() - 1)">Previous page</button>
+            Page {{ page() + 1 }}
+            <button [disabled]="!messages.next || loading()" (click)="load(false, page() + 1)">Next page</button>
+          </div>
+        </div>
+      }
+    }
+  } @else if (registry && (screen() === 'applications' || screen() === 'budgets')) {
+    <mb-finance [registry]="registry" [applications]="screen() === 'applications'" [initial]="filters()['application'] ?? ''"
+      (refresh)="load($event === 'afterWrite')" />
+  } @else if (data().audit; as audit) {
+    <details class="panel">
+      <summary>Operator audit, consent and template alerts</summary>
+      <h2>Paused templates</h2>
+      @for (r of audit.paused; track $index) { <p>{{ r.key }} v{{ r.number }} · {{ r.stop || r.status }}</p> } @empty { None }
+      <h2>Consent activity</h2>
+      @for (a of audit.contacts; track $index) {
+        <p>{{ time(a.recorded) }} · {{ a.app || 'Sender' }} {{ a.tenant }} {{ a.purpose }} · {{ a.kind }} · Until {{ time(a.until) }}</p>
+      } @empty { None }
+      <h2>Reviews</h2>
+      @for (r of audit.reviews; track $index) { <p>{{ time(r.at) }} · {{ r.actor }} · {{ r.dispatchId }} · {{ r.action }}</p> }
+      <h2>Operator activity</h2>
+      @for (a of audit.history; track $index) { <p>{{ time(a.at) }} · {{ a.actor }} · {{ a.applicationId }} {{ a.action }} · {{ a.reason }}</p> }
+    </details>
+  }
+</section>

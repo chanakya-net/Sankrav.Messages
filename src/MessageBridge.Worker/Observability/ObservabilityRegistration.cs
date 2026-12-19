@@ -87,7 +87,7 @@ public static class ObservabilityRegistration
     private static void AddTracing(TracerProviderBuilder tracing, ObservabilityOptions options)
     {
         tracing.AddAspNetCoreInstrumentation();
-        tracing.AddSource("MassTransit");
+        tracing.AddSource("MassTransit", "MessageBridge.Delivery");
 
         if (string.IsNullOrWhiteSpace(options.OtlpEndpoint))
         {

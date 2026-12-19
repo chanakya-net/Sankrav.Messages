@@ -6,6 +6,10 @@ namespace MessageBridge.Infrastructure.Governance;
 
 public sealed partial class Accounts
 {
+    public async Task<object> ContactHistoryAsync() =>
+        await db.Set<ContactFact>().Where(f => f.Scope == settings.Scope).OrderByDescending(f => f.Recorded)
+            .Select(f => new { f.App, f.Tenant, f.Kind, f.Purpose, f.Effective, f.Until, f.Recorded, f.Late }).Take(100).ToListAsync();
+
     public async Task<List<Posting>> HistoryAsync(string app, Guid period, long after, long through)
     {
         var periods = Periods(app);

@@ -7,14 +7,14 @@ namespace MessageBridge.Infrastructure.Catalog;
 
 public sealed partial class TemplateCatalog
 {
-    // Only the private deployment command can register products or extend their tenant lists.
-    public async Task ProvisionProductAsync(string app)
+    // Provision only from server-side bindings.
+    public async Task ProvisionProductAsync(string app, string actor = "system", string? reason = null)
     {
-        if (settings.Sender.Mode is not (WhatsAppMode.MetaTest or WhatsAppMode.Simulated) ||
+        if (settings.Sender.Mode is not (WhatsAppMode.MetaTest or WhatsAppMode.Simulated or WhatsAppMode.MetaLive) ||
             !UtilityWire.ValidId(settings.Environment) || !UtilityWire.ValidApp(app) ||
             !settings.Bindings.TryGetValue(app, out var binding))
         {
-            throw new ArgumentException("Specify a configured application in a test environment.");
+            throw new ArgumentException("Specify a configured application in this environment.");
         }
         var tenants = binding.Tenants.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         var prefixes = binding.Prefixes.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
@@ -45,7 +45,8 @@ public sealed partial class TemplateCatalog
         db.Add(new AuditEntry
         {
             Scope = settings.Scope,
-            Actor = "system",
+            Actor = actor,
+            Reason = reason,
             ApplicationId = app,
             Action = existing == null ? "Product provisioned" : "Product tenants added"
         });
