@@ -44,8 +44,14 @@
   <div class="panel stack">
     <h2>Change history</h2>
     @for (entry of saved().history; track $index) {
-      <p><strong>{{ entry.action }}</strong> · {{ entry.actor }} · {{ time(entry.at) }} · {{ entry.applicationId }} {{ entry.reason }}
-        <br><small>{{ entry.before || '—' }} → {{ entry.after || '—' }} · version {{ entry.version }}</small></p>
-    } @empty { No changes recorded. }
+      <div class="mb-ledger-item">
+        <div class="row">
+          <strong>{{ entry.action }}</strong>
+          <small>{{ entry.actor }}, {{ time(entry.at) }}</small>
+        </div>
+        <p>{{ entry.applicationId }} {{ entry.reason }}</p>
+        <small>{{ entry.before || 'None' }} to {{ entry.after || 'None' }} (version {{ entry.version }})</small>
+      </div>
+    } @empty { <p class="muted">No changes recorded.</p> }
   </div>
 </div>

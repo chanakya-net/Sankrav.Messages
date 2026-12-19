@@ -6,6 +6,11 @@ using Shouldly;
 
 namespace MessageBridge.Infrastructure.Tests.Providers;
 
+// Live approval tests temporarily set the process-wide release identifier.
+[CollectionDefinition(nameof(LiveReleaseCollection), DisableParallelization = true)]
+public sealed class LiveReleaseCollection;
+
+[Collection(nameof(LiveReleaseCollection))]
 public sealed class MetaCloudApiSenderTests : IDisposable
 {
     private readonly WhatsAppOptions _settings = new()
@@ -150,6 +155,69 @@ public sealed class MetaCloudApiSenderTests : IDisposable
         receipt.Outcome.ShouldBe(outcome);
         receipt.ToString().ShouldNotContain("private");
         http.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Direct_submission_enforces_mode_recipient_and_sender_configuration()
+    {
+        using var handler = new FakeHttp(200, "{}");
+        using var client = new HttpClient(handler);
+        var sender = new MetaCloudApiSender(client, Options.Create(_settings));
+        var template = new { name = "receipt" };
+        _settings.Mode = WhatsAppMode.Simulated;
+        (await sender.SubmitAsync(_message, template, default)).Outcome.ShouldBe(WhatsAppOutcome.Simulated);
+        _settings.Mode = WhatsAppMode.Disabled;
+        (await sender.SubmitAsync(_message, template, default)).Outcome.ShouldBe(WhatsAppOutcome.Blocked);
+        _settings.Mode = WhatsAppMode.MetaTest;
+        var other = _message with { RecipientPhoneNumber = "+14155552672" };
+        (await sender.SubmitAsync(other, template, default)).Outcome.ShouldBe(WhatsAppOutcome.Blocked);
+        _settings.TimeoutSeconds = 0;
+        (await sender.SubmitAsync(_message, template, default)).Outcome.ShouldBe(WhatsAppOutcome.Blocked);
+        handler.Count.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Live_submission_requires_open_release_credentials_callback_and_current_message_approval()
+    {
+        using var handler = new FakeHttp(200, """{"messages":[{"id":"receipt-id"}]}""");
+        using var client = new HttpClient(handler);
+        var sender = new MetaCloudApiSender(client, Options.Create(_settings));
+        var template = new { name = "receipt" };
+        _settings.Mode = WhatsAppMode.MetaLive;
+        _settings.AllowedTestRecipient = "";
+        _settings.AllowedTestSenderId = "";
+        var live = _settings.Live;
+        live.Enabled = true;
+        live.Account = _settings.WabaId;
+        live.Sender = _settings.PhoneNumberId;
+        live.Release = Guid.NewGuid().ToString("N");
+        var approval = new LiveApproval("retail", "shop", Guid.NewGuid(), "consent", _message.MessageId,
+            DateTimeOffset.UtcNow.AddMinutes(30));
+        live.Approvals = [approval];
+        const string variable = "MESSAGEBRIDGE_LIVE_RELEASE";
+        var original = Environment.GetEnvironmentVariable(variable);
+        try
+        {
+            (await sender.SubmitAsync(_message, template, default)).Outcome.ShouldBe(WhatsAppOutcome.Blocked);
+            Environment.SetEnvironmentVariable(variable, live.Release);
+            _settings.TokenEnvironmentVariable = "";
+            (await sender.SubmitAsync(_message, template, default)).Outcome.ShouldBe(WhatsAppOutcome.Blocked);
+            _settings.TokenEnvironmentVariable = _token;
+            var missingCallback = _message with { CallbackReference = Guid.Empty };
+            (await sender.SubmitAsync(missingCallback, template, default)).Outcome.ShouldBe(WhatsAppOutcome.Blocked);
+            live.Approvals = [approval with { MessageId = "other" }, approval with { Until = DateTimeOffset.UtcNow.AddMinutes(-1) }];
+            (await sender.SubmitAsync(_message, template, default)).Outcome.ShouldBe(WhatsAppOutcome.Blocked);
+            handler.Count.ShouldBe(0);
+            live.Approvals = [approval];
+            var receipt = await sender.SubmitAsync(_message, template, default);
+            receipt.Outcome.ShouldBe(WhatsAppOutcome.Accepted);
+            receipt.ProviderId.ShouldBe("receipt-id");
+            handler.Count.ShouldBe(1);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, original);
+        }
     }
 
     private sealed class FakeHttp(int status, string body) : HttpMessageHandler

@@ -1,16 +1,28 @@
 <h3>Buttons</h3>
+<small>Add a button to open a website or let the customer send a quick reply.</small>
 <div id="buttons" class="stack">
   @for (button of buttons(); track button) {
     <fieldset class="stack">
-      <legend>Index {{ button.index }}</legend>
+      <legend>Button {{ button.index + 1 }}</legend>
       <div class="grid">
-        <label>Type<select name="type" [(ngModel)]="button.type"><option>URL</option><option>QUICK_REPLY</option></select></label>
-        <label>Label<input name="label" maxlength="25" [(ngModel)]="button.label"></label>
+        <label>Type<select name="type" [(ngModel)]="button.type">
+          <option value="URL">Open website</option><option value="QUICK_REPLY">Quick reply</option>
+        </select></label>
+        <label>Button text<input name="label" [placeholder]="button.type === 'URL' ? 'View receipt' : 'Confirm'" maxlength="25" [(ngModel)]="button.label"></label>
       </div>
-      <label>Approved HTTPS prefix · URL only<input name="prefix" [(ngModel)]="button.prefix"></label>
+      @if (button.type === 'URL' || button.prefix) {
+        <label>Approved website address<input name="prefix" placeholder="https://example.com/receipts/" [(ngModel)]="button.prefix"></label>
+      }
+      @if (button.type === 'URL') {
+        <small>Ask your administrator for the approved address ending in /. Enter only the changing part below,
+          such as demo123 for a link ending in /demo123.</small>
+      } @else {
+        <small>Use a short ID like confirm_order so your app can recognise the reply. Customers see the button text.</small>
+        @if (button.prefix) { <small>Clear the website address for a quick reply.</small> }
+      }
       <div class="grid">
-        <label>Example suffix or payload<input name="example" [(ngModel)]="button.example"></label>
-        <label>Limit<input name="limit" type="number" max="256" min="1" [(ngModel)]="button.limit"></label>
+        <label>{{ button.type === 'URL' ? 'Sample link ending' : 'Sample reply ID' }}<input name="example" [(ngModel)]="button.example"></label>
+        <label>Max characters<input name="limit" type="number" max="256" min="1" [(ngModel)]="button.limit"></label>
       </div>
       <button type="button" (click)="remove($index)">Remove</button>
     </fieldset>

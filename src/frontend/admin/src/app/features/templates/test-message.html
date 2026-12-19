@@ -2,10 +2,12 @@
   <section class="panel stack" aria-label="MetaTest">
     <div class="row">
       <div>
-        <span class="eye">MetaTest · Real WhatsApp message</span>
-        <p>{{ label() }} → {{ destination }}</p>
+        <h3>MetaTest real WhatsApp send</h3>
+        <p class="muted">{{ label() }} to {{ destination }}</p>
       </div>
-      <button type="button" (click)="confirm()" [disabled]="!!requirement() || session.pending()">Send Test Message</button>
+      <button type="button" class="primary" (click)="confirm()" [disabled]="!!requirement() || session.pending()">
+        Send Test Message
+      </button>
     </div>
     @if (requirement(); as hint) { <small>{{ hint }}</small> }
     @if (receipt(); as result) {
@@ -14,7 +16,7 @@
           <strong>{{ result.state }}</strong> {{ descriptions[result.state] }}
           <br><small>Request {{ result.requestId }}</small>
         </div>
-        <button (click)="check(result.requestId)" [disabled]="session.pending()">Check status</button>
+        <button type="button" (click)="check(result.requestId)" [disabled]="session.pending()">Check status</button>
         @if (result.dispatchId; as id) {
           <button type="button" (click)="timeline($event, id)">View timeline</button>
         }

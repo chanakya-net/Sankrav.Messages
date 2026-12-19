@@ -1,0 +1,11 @@
+<div class="editor-field">
+  <div class="editor-label">
+    <label [for]="field()">{{ label() }}</label>
+    <button class="link" type="button" [attr.aria-label]="'Help for ' + label()"
+      [attr.aria-expanded]="expanded()" [attr.aria-controls]="field() + '-help'" (click)="expanded.set(!expanded())">
+      <svg lucideCircleQuestionMark [size]="17" aria-hidden="true" />
+    </button>
+  </div>
+  <ng-content select="input, select, textarea" />
+  <small [id]="field() + '-help'" [hidden]="!expanded()"><ng-content /></small>
+</div>

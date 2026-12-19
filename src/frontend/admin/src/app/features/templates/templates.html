@@ -1,18 +1,26 @@
 @let pageData = state.page();
 @switch (pageData.kind) {
   @case ('loading') {
-    @if (session.pending()) { <p role="status">Loading templates…</p> }
+    @if (session.pending()) { <p class="muted" role="status">Loading templates…</p> }
   }
   @case ('list') {
     <section class="stack" [attr.inert]="session.pending() ? '' : null">
-      <div class="row">
-        <div><span class="eye">WhatsApp · Utility</span><h1>Templates</h1></div>
+      <div class="mb-page-header">
+        <div class="mb-page-header__copy">
+          <h1>Templates</h1>
+          <p class="mb-page-header__meta">WhatsApp utility revisions, Meta approval state, and product grants</p>
+        </div>
         <div class="actions">
-          <button id="import" (click)="catalog.inventory()">Import from Meta</button>
-          <button id="new" class="primary" (click)="catalog.create()">+ New utility template</button>
+          <button type="button" id="import" (click)="catalog.inventory()">
+            <svg lucideDownload [size]="15" aria-hidden="true" />
+            <span>Import from Meta</span>
+          </button>
+          <button type="button" id="new" class="primary" (click)="catalog.create()">+ New utility template</button>
         </div>
       </div>
+
       @if (session.account()?.testRecipient) { <mb-test-message /> }
+
       <form #filtersForm class="panel stack" (submit)="$event.preventDefault(); apply(filtersForm)">
         <div class="filters">
           <label>Search<input name="search" placeholder="Key or name" [value]="pageData.query['search'] ?? ''"></label>
@@ -28,55 +36,91 @@
           }
         </div>
         <div class="actions">
-          <button type="submit"><svg lucideSearch [size]="15" aria-hidden="true" /> Apply filters</button>
+          <button type="submit" class="primary"><svg lucideSearch [size]="15" aria-hidden="true" /> Apply filters</button>
           <button type="button" class="link" (click)="filtersForm.reset(); catalog.list({}, true)">Clear filters</button>
         </div>
       </form>
-      <div class="panel">
+
+      <div class="panel stack">
         @if (pageData.catalog.rows.length) {
-          <table>
-            <thead><tr><th>Template</th><th>Locale &amp; variant</th><th>Latest revision</th>
-              <th>Active by application</th><th>Last sync</th></tr></thead>
-            <tbody>
-              @for (row of pageData.catalog.rows; track row.id) {
+          <div class="mb-table-wrap">
+            <table>
+              <thead>
                 <tr>
-                  <td><button #link class="link" [attr.data-id]="row.id"
-                    (click)="state.remember(row.id); catalog.open(row.id)">{{ row.name }}</button><br><small>{{ row.key }}</small></td>
-                  <td data-label="Format">{{ row.locale }} · {{ row.variant }}</td>
-                  <td data-label="Latest">v{{ row.number }} <span class="pill" [class.good]="row.state === 'Approved'">{{ row.state }}</span></td>
-                  <td data-label="Active">{{ active(row.active) }}</td>
-                  <td data-label="Sync"><small>{{ time(row.observed) }}</small> @if (row.stale) { <span class="pill warn">Stale</span> }</td>
+                  <th>Template</th>
+                  <th>Locale and variant</th>
+                  <th>Latest revision</th>
+                  <th>Active by application</th>
+                  <th>Last sync</th>
                 </tr>
-              }
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                @for (row of pageData.catalog.rows; track row.id) {
+                  <tr>
+                    <td>
+                      <button type="button" #link class="link" [attr.data-id]="row.id"
+                        (click)="state.remember(row.id); catalog.open(row.id)">{{ row.name }}</button>
+                      <br><small>{{ row.key }}</small>
+                    </td>
+                    <td data-label="Format">{{ row.locale }} ({{ row.variant }})</td>
+                    <td data-label="Latest" class="sk-num">
+                      <span>v{{ row.number }} </span>
+                      <span
+                        class="pill"
+                        [class.good]="row.state === 'Approved'"
+                        [class.bad]="row.state === 'Rejected' || row.state === 'Disabled'"
+                        [class.warn]="row.state === 'Paused' || row.state === 'Pending'"
+                      >{{ row.state }}</span>
+                    </td>
+                    <td data-label="Active">{{ active(row.active) }}</td>
+                    <td data-label="Sync">
+                      <small>{{ time(row.observed) }}</small>
+                      @if (row.stale) { <span class="pill warn">Stale</span> }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         } @else {
-          {{ hasFilters() ? 'No matching templates. Clear filters to see all.'
-            : 'No templates yet. Create a utility template or import one from Meta.' }}
+          <div class="mb-empty-state">
+            {{ hasFilters() ? 'No matching templates. Clear filters to see all.'
+              : 'No templates yet. Create a utility template or import one from Meta.' }}
+          </div>
         }
       </div>
-      <div class="row">
-        <button [disabled]="!state.offset()" (click)="page(-25)">Previous</button>
-        <small>Page {{ state.offset() / 25 + 1 }}</small>
-        <button [disabled]="!pageData.catalog.more" (click)="page(25)">Next</button>
+
+      <div class="mb-pagination">
+        <span>Page {{ state.offset() / 25 + 1 }}</span>
+        <div class="actions">
+          <button type="button" [disabled]="!state.offset()" (click)="page(-25)">Previous</button>
+          <button type="button" [disabled]="!pageData.catalog.more" (click)="page(25)">Next</button>
+        </div>
       </div>
     </section>
   }
   @case ('import') {
     <section class="panel stack" [attr.inert]="session.pending() ? '' : null">
-      <button id="back" class="link" (click)="catalog.list()">← Templates</button>
-      <h1>Import from Meta</h1>
+      <div><button type="button" id="back" class="link" (click)="catalog.list()">← Templates</button></div>
+      <div class="mb-page-header__copy">
+        <h1>Import from Meta</h1>
+        <p class="mb-page-header__meta">Search approved provider inventory and map an existing WhatsApp template</p>
+      </div>
       <form class="stack" (submit)="$event.preventDefault(); catalog.search(name.value)">
         <label>Provider name<input #name required placeholder="sample_receipt"></label>
-        <button type="submit">Search inventory</button>
+        <div><button type="submit" class="primary">Search inventory</button></div>
       </form>
       @if (pageData.results; as results) {
         @for (item of results; track item.id) {
-          <div>
-            <button [attr.data-pick]="$index" (click)="catalog.create(item)">Map {{ item.name }} · {{ item.language }}</button>
+          <div class="mb-ledger-item">
+            <div>
+              <button type="button" [attr.data-pick]="$index" (click)="catalog.create(item)">
+                Map {{ item.name }} ({{ item.language }})
+              </button>
+            </div>
             <pre>{{ item.components | json }}</pre>
           </div>
-        } @empty { No matches }
+        } @empty { <p class="muted">No matches</p> }
       }
     </section>
   }

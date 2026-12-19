@@ -80,7 +80,7 @@ export const SessionStore = signalStore(
           store.reset();
           try {
             await store.login(error.status === 401 ? 'Your session expired. Sign in again. Unsaved edits were lost.'
-              : 'This account cannot access MessageBridge.');
+              : 'This account cannot access Sankrav Messages.');
             return;
           } catch (cause) {
             error = cause;

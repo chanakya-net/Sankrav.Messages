@@ -1,0 +1,32 @@
+<section class="panel stack">
+  <div class="panel__head">
+    <div>
+      <h2>Daily activity</h2>
+      <p class="panel__sub">Business-day throughput and delivery outcomes</p>
+    </div>
+    @if (days().length) {
+      <div class="sk-segmented" role="group" aria-label="Daily activity chart mode">
+        <button
+          type="button"
+          class="sk-segmented__item"
+          [attr.aria-pressed]="mode() === 'volume'"
+          (click)="mode.set('volume')"
+        >Volume</button>
+        <button
+          type="button"
+          class="sk-segmented__item"
+          [attr.aria-pressed]="mode() === 'rate'"
+          (click)="mode.set('rate')"
+        >Rates %</button>
+      </div>
+    }
+  </div>
+
+  @if (days().length) {
+    <div class="mb-chart-box">
+      <canvas #activityCanvas role="img" aria-label="Daily message activity chart"></canvas>
+    </div>
+  } @else {
+    <div class="mb-chart-empty">No activity for this selection.</div>
+  }
+</section>

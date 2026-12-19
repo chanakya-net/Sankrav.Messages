@@ -1,5 +1,6 @@
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
-import { aggregate, type Audit, type Registry, type Report, type Row, type Usage } from './models';
+import { parseInr } from '../../shared/chart-palette';
+import { aggregate, type Allocation, type Audit, type Registry, type Report, type Row, type Usage } from './models';
 import type { OperationsApi } from './operations-api';
 
 interface Data {
@@ -20,6 +21,47 @@ export function products(registry: Registry | undefined, app: string, rows: Usag
     stats: aggregate(rows.filter(r => r.application === p.applicationId)),
     frozen: registry.freezes.includes('') || registry.freezes.includes(p.applicationId),
   }));
+}
+
+export function usedPercent(balance: Allocation): number {
+  const limit = parseInr(balance.limit);
+  if (limit <= 0) return 0;
+  const used = Math.max(0, limit - parseInr(balance.available));
+  return Math.min(100, Math.round((used / limit) * 100));
+}
+
+export function deliveryRate(delivered: number, requested: number): number {
+  return requested > 0 ? Math.round((delivered / requested) * 1000) / 10 : 0;
+}
+
+const ADVANCED_KEYS = ['tenant', 'events', 'order', 'revision', 'market', 'status', 'correlation'];
+
+export function advancedFilterCount(filters: Record<string, string>): number {
+  return ADVANCED_KEYS.filter(key => !!filters[key]).length;
+}
+
+export function summarizeOverview(rows: Usage[], list: readonly { balance?: Allocation }[]) {
+  const totals = aggregate(rows);
+  let available = 0;
+  let limit = 0;
+  let fundedCount = 0;
+  for (const item of list) {
+    if (!item.balance) continue;
+    fundedCount++;
+    available += parseInr(item.balance.available);
+    limit += parseInr(item.balance.limit);
+  }
+  return {
+    requested: totals.requested,
+    delivered: totals.delivered,
+    read: totals.read,
+    issues: totals.failed + totals.blocked,
+    rate: deliveryRate(totals.delivered, totals.requested),
+    readRate: deliveryRate(totals.read, totals.delivered),
+    available: available.toFixed(3),
+    limit: limit.toFixed(3),
+    fundedCount,
+  };
 }
 
 export async function fetchReports(api: OperationsApi, screen: string, filters: Record<string,string>, cursor: string,

@@ -1,15 +1,31 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { Dialog } from '../../shared/dialog';
+import { LucideRefreshCw } from '@lucide/angular';
 import { SessionStore } from '../../core/session.store';
+import { Dialog } from '../../shared/dialog';
 import { time } from '../../shared/time';
-import { releaseCandidates, change, funding, grants, periods, current, commitment, money, type Allocation, type Budget, type Ledger,
-  type Registry, type Statement } from './models';
+import { BudgetChart } from './charts/budget-chart';
+import {
+  change,
+  commitment,
+  current,
+  funding,
+  grants,
+  money,
+  periods,
+  releaseCandidates,
+  type Allocation,
+  type Budget,
+  type Ledger,
+  type Registry,
+  type Statement,
+} from './models';
 import { OperationsApi } from './operations-api';
 
 interface Comparison { charges: string; ledger: string; variance: string; payable: string; estimate: string; pending: string }
 
 @Component({
   selector: 'mb-finance',
+  imports: [BudgetChart, LucideRefreshCw],
   templateUrl: './finance.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

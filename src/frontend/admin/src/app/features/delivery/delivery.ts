@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, signal } from '@angular/core';
+import { LucideRefreshCw } from '@lucide/angular';
 import { age, DeliveryStore, focusNext, nextAction, type Detail, type Preview, type Results } from './delivery.store';
 import { Api, Failure } from '../../core/api';
 import { SessionStore } from '../../core/session.store';
@@ -7,6 +8,7 @@ import { time } from '../../shared/time';
 @Component({
   selector: 'mb-delivery',
   providers: [DeliveryStore],
+  imports: [LucideRefreshCw],
   host: { '(window:focus)': 'refresh()', '(document:visibilitychange)': 'refresh()' },
   templateUrl: './delivery.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -24,6 +26,13 @@ export class Delivery {
   readonly statuses = ['Pending', 'Submitting', 'Accepted', 'Sent', 'Delivered', 'Read', 'Rejected', 'Failed',
     'Suppressed', 'Expired', 'Unknown', 'Simulated', 'Unverified'];
   readonly stale = signal(false);
+
+  statusTone(state: string): 'good' | 'bad' | 'warn' | '' {
+    if (state === 'Delivered' || state === 'Read') return 'good';
+    if (state === 'Failed' || state === 'Rejected') return 'bad';
+    if (state === 'Unknown' || state === 'Unverified' || state === 'Expired') return 'warn';
+    return '';
+  }
   readonly destroy = inject(DestroyRef);
   private serial = 0;
   private refreshing = false;

@@ -1,3 +1,7 @@
+@if (fields().length) {
+  <small>Choose the type of detail and its maximum length. Use fictional values for the preview, such as
+    Example Store for text, ₹250 for an amount, 14 May 2026 for a date or INV-123 for a reference.</small>
+}
 @for (field of fields(); track field.name) {
   <div class="fields">
     <label>{{ field.name }} · type
@@ -5,7 +9,7 @@
         @for (kind of ['Text', 'Amount', 'Date', 'Reference']; track kind) { <option>{{ kind }}</option> }
       </select>
     </label>
-    <label>Limit<input type="number" min="1" max="1024" name="limit" [(ngModel)]="field.limit" (ngModelChange)="changed.emit()"></label>
-    <label>Example<input name="example" [(ngModel)]="field.example" (ngModelChange)="changed.emit()"></label>
+    <label>Max characters<input type="number" min="1" max="1024" name="limit" [(ngModel)]="field.limit" (ngModelChange)="changed.emit()"></label>
+    <label>Sample value<input name="example" [(ngModel)]="field.example" (ngModelChange)="changed.emit()"></label>
   </div>
 }

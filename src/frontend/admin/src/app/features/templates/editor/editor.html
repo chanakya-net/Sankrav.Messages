@@ -1,6 +1,9 @@
 @let d = draft();
 @let saved = data().saved;
 @let r = saved?.revision;
+@let wizard = !saved && !data().copy && !data().provider;
+@let step = steps.current();
+@let review = step === steps.titles.length - 1;
 @let locked = r && (r.status !== 'Draft' || !!r.stop);
 <div class="stack" [attr.inert]="session.pending() ? '' : null">
   @if (writer.conflict(); as current) {
@@ -29,67 +32,137 @@
   @if (saved) { <mb-review id="review" [detail]="saved" (duplicate)="copy()" /> }
   @if (saved && session.account()?.testRecipient) { <mb-test-message [saved]="saved" /> }
   <div class="split">
-    <form ngNoForm id="edit" class="panel stack" (submit)="$event.preventDefault(); !locked && save()">
+    <form ngNoForm id="edit" class="panel stack" (submit)="$event.preventDefault(); !locked && (wizard && !review ? steps.move(1, heading) : save())">
       <div class="row">
-        <h2>Template details</h2>
+        <h2 #heading tabindex="-1">
+          @if (wizard) { <small class="editor-step">Step {{ step + 1 }} of {{ steps.titles.length }}</small> }
+          {{ wizard ? steps.titles[step] : 'Template details' }}
+        </h2>
         <button #jump type="button" class="link" (click)="panel.focus()">Jump to preview ↓</button>
       </div>
-      <fieldset class="stack" [disabled]="!!locked" (input)="changed()">
-        <div class="grid">
-          <label>Logical key<input id="key" maxlength="64" [(ngModel)]="d.key" [disabled]="!!r || !!data().copy"></label>
-          <label>Friendly name<input id="name" maxlength="100" [(ngModel)]="d.name"></label>
-        </div>
-        <label>Transaction purpose and merchant<input id="purpose" maxlength="240" [(ngModel)]="d.purpose"></label>
-        <div class="grid">
-          <label>Locale<select id="locale" [(ngModel)]="d.locale" [disabled]="!!r">
-            @for (locale of session.account()?.locales; track locale) { <option [value]="locale">{{ locale }}</option> }
-          </select></label>
-          <label>Variant<select id="variant" [(ngModel)]="d.variant" (ngModelChange)="variantChanged()" [disabled]="!!r">
-            @for (variant of variants; track variant) { <option [value]="variant">{{ variant }}</option> }
-          </select></label>
-        </div>
-        <small>Provider locale · {{ d.locale.replace('-', '_') }} · {{ d.variant }}</small>
-        <label>Variables<select id="style" [(ngModel)]="d.named">
-          <option [ngValue]="true">Named</option><option [ngValue]="false">Numbered</option>
-        </select></label>
-        @if (media()) {
-          @if (!data().provider) {
-            @for (variant of [d.variant]; track variant) {
-              <label>Synthetic sample<input #sample type="file" id="sample" accept="application/pdf,image/png,image/jpeg"
-                (change)="file = sample.files?.[0]; changed()"></label>
+      <fieldset class="stack" [class.editor-group]="wizard" [disabled]="!!locked" (input)="changed()">
+        <fieldset class="stack editor-group" data-step="0" [hidden]="wizard && step !== 0" [disabled]="wizard && step !== 0">
+          <div class="grid">
+            <mb-editor-field field="key" label="Template ID">
+              Apps use this ID to find the template across languages and versions. Use lowercase letters with single
+              underscores between words, up to 64 characters. You can’t change it after saving.
+              <input id="key" aria-describedby="key-help" placeholder="payment_receipt" maxlength="64"
+                [(ngModel)]="d.key" [disabled]="!!r || !!data().copy">
+            </mb-editor-field>
+            <mb-editor-field field="name" label="Display name">
+              Give your team a name they’ll recognise in the template list. Customers won’t see it in the message.
+              <input id="name" aria-describedby="name-help" placeholder="Payment receipt" maxlength="100" [(ngModel)]="d.name">
+            </mb-editor-field>
+          </div>
+          <mb-editor-field field="purpose" label="Who sends this message and when?">
+            Name the business and describe the customer action that triggers this message.
+            You’ll write the actual WhatsApp message in the Message section.
+            <input id="purpose" aria-describedby="purpose-help" placeholder="Demo Store confirms a payment."
+              maxlength="240" [(ngModel)]="d.purpose">
+          </mb-editor-field>
+          <div class="grid">
+            <mb-editor-field field="locale" label="Message language">
+              Choose the language you’ll write in. This won’t translate your text.
+              WhatsApp language code: {{ d.locale.replace('-', '_') }}.
+              <select id="locale" aria-describedby="locale-help" [(ngModel)]="d.locale" [disabled]="!!r">
+                @for (locale of session.account()?.locales; track locale) { <option [value]="locale">{{ language(locale) }}</option> }
+              </select>
+            </mb-editor-field>
+            <mb-editor-field field="variant" label="Message format">
+              Choose text for a simple update, PDF for a document or image for a photo. A secure link needs one
+              website button so customers can open the document online.
+              <select id="variant" aria-describedby="variant-help" [(ngModel)]="d.variant" (ngModelChange)="variantChanged()" [disabled]="!!r">
+                @for (variant of variants; track variant) { <option [value]="variant">{{ formats[variant] }}</option> }
+              </select>
+            </mb-editor-field>
+          </div>
+        </fieldset>
+        <fieldset class="stack editor-group" data-step="1" [hidden]="wizard && step !== 1" [disabled]="wizard && step !== 1">
+          <mb-editor-field field="style" label="How to mark changing details">
+            Variables let your app fill in details like a payment amount for each customer.
+            Use a name or number for each detail. Numbered variables start at 1 and follow the order in the message.
+            <select id="style" aria-describedby="style-help" [(ngModel)]="d.named">
+              <option [ngValue]="true">{{ 'Named, e.g. {{amount}}' }}</option>
+              <option [ngValue]="false">{{ 'Numbered, e.g. {{1}}' }}</option>
+            </select>
+          </mb-editor-field>
+          @if (media()) {
+            @if (!data().provider) {
+              @for (variant of [d.variant]; track variant) {
+                <mb-editor-field field="sample" label="Sample file">
+                  Upload a made-up example for review. Leave out real customer names, contact details and payment information.
+                  <input #sample type="file" id="sample" aria-describedby="sample-help"
+                    [accept]="d.variant === 'Image' ? 'image/png,image/jpeg' : 'application/pdf'"
+                    (change)="file = sample.files?.[0]; changed()">
+                </mb-editor-field>
+              }
+              <small>{{ r?.sampleType || (d.variant === 'Image' ? 'PNG or JPEG up to 5 MiB' : 'PDF up to 10 MiB') }}.
+                Your account may have a lower upload limit.</small>
             }
-            <small>{{ r?.sampleType || 'PDF up to 10 MiB or PNG / JPEG up to 5 MiB, subject to the configured limit.' }}</small>
+          } @else {
+            <mb-editor-field field="header" label="Heading (optional)">
+              Add a short title above the message. Use up to 60 characters and one variable.
+              <input id="header" aria-describedby="header-help" placeholder="Payment received" maxlength="60" [(ngModel)]="d.header">
+            </mb-editor-field>
+            <mb-variables id="headerFields" class="stack" [fields]="d.headerFields" (changed)="changed()" />
           }
-        } @else {
-          <label>Header · optional, 60 characters<input id="header" maxlength="60" [(ngModel)]="d.header"></label>
-          <mb-variables id="headerFields" class="stack" [fields]="d.headerFields" (changed)="changed()" />
+          @let warning = locked || data().provider ? '' : bodyWarning(d.body, d.named);
+          <mb-editor-field field="body" label="Message text">
+            Write the update customers will receive in up to 1,024 characters. Keep it specific to their transaction.
+            Leave out promotions and put links in buttons.
+            <textarea #body maxlength="1024" id="body" [(ngModel)]="d.body"
+              [attr.aria-invalid]="!!warning" [attr.aria-describedby]="warning ? 'body-help body-warning' : 'body-help'"
+              [placeholder]="d.named ? 'We received your payment of {{amount}}. Thank you!' :
+                'We received your payment of {{1}}. Thank you!'"></textarea>
+          </mb-editor-field>
+          @if (warning) { <small id="body-warning" class="mb-warn-box" role="status">{{ warning }}</small> }
+          <div class="actions">
+            <button type="button" id="insert" (click)="insert(body)">+ Insert variable</button>
+            <small>Insert a detail that changes for each customer.</small>
+          </div>
+          <mb-variables id="bodyFields" class="stack" [fields]="d.bodyFields" (changed)="changed()" />
+          <mb-editor-field field="footer" label="Footer (optional)">
+            Add a short note below the message. It stays the same for everyone, so leave out variables.
+            <input id="footer" aria-describedby="footer-help" placeholder="Keep this receipt for your records." maxlength="60"
+              [(ngModel)]="d.footer">
+          </mb-editor-field>
+          <small>{{ 60 - d.footer.length }} footer characters remaining</small>
+        </fieldset>
+        <fieldset class="stack editor-group" data-step="2" [hidden]="wizard && step !== 2" [disabled]="wizard && step !== 2">
+          @if (d.variant === 'SecureLink') {
+            <small>For a secure link, add exactly one website button.</small>
+          }
+          <mb-buttons class="stack" [buttons]="d.buttons" (changed)="changed()" />
+          <h3>Proposed applications</h3>
+          <small>Select the apps that should use this template. Access must be granted separately.</small>
+          <div class="actions">
+            @for (app of data().apps; track app) {
+              <label class="actions"><input #product type="checkbox" name="proposed" [value]="app"
+                [checked]="d.proposed.includes(app)" (change)="propose(app, product.checked)">{{ app }}</label>
+            }
+          </div>
+        </fieldset>
+        @if (wizard && review) {
+          <div class="stack">
+            <div><strong>{{ d.name || 'No display name' }}</strong> ({{ d.key || 'No template ID' }})</div>
+            <div>{{ d.purpose || 'No transaction purpose' }}</div>
+            <div>{{ language(d.locale) }} · {{ formats[d.variant] }} · {{ d.named ? 'Named' : 'Numbered' }} variables</div>
+            <div>Proposed applications: {{ d.proposed.join(', ') || 'None' }}</div>
+            <small>Check the phone preview before saving. Saving a draft does not submit it to Meta.</small>
+          </div>
         }
-        @let warning = locked || data().provider ? '' : bodyWarning(d.body, d.named);
-        <label>Body · up to 1,024 characters<textarea #body maxlength="1024" id="body" [(ngModel)]="d.body"
-          [attr.aria-invalid]="!!warning" [attr.aria-describedby]="warning ? 'body-warning' : null"
-          [placeholder]="'Sankrav · {{merchant}} received your payment of {{amount}} today.'"></textarea></label>
-        @if (warning) { <small id="body-warning" class="warn" role="status">{{ warning }}</small> }
-        <div class="actions">
-          <button type="button" id="insert" (click)="insert(body)">+ Insert variable</button>
-          <small ngNonBindable>Use {{merchant}} or {{1}} in display order.</small>
-        </div>
-        <mb-variables id="bodyFields" class="stack" [fields]="d.bodyFields" (changed)="changed()" />
-        <label>Footer · optional<input id="footer" maxlength="60" [(ngModel)]="d.footer"></label>
-        <small>{{ 60 - d.footer.length }} footer characters remaining</small>
-        <mb-buttons class="stack" [buttons]="d.buttons" (changed)="changed()" />
-        <h3>Proposed applications</h3>
-        <small>Selections here do not grant access.</small>
-        <div class="actions">
-          @for (app of data().apps; track app) {
-            <label class="actions"><input #product type="checkbox" name="proposed" [value]="app"
-              [checked]="d.proposed.includes(app)" (change)="propose(app, product.checked)">{{ app }}</label>
-          }
-        </div>
       </fieldset>
       @if (!locked) {
         <div class="actions">
-          <button type="submit" class="primary" id="save">{{ data().provider ? 'Import mapping' : 'Save draft' }}</button>
-          <button type="button" id="validate" (click)="validate(panel)">Validate</button>
+          @if (wizard && step > 0) {
+            <button type="button" (click)="steps.move(-1, heading)">Back</button>
+          }
+          @if (wizard && !review) {
+            <button type="submit" class="primary">Next</button>
+          } @else {
+            <button type="submit" class="primary" id="save">{{ data().provider ? 'Import mapping' : 'Save draft' }}</button>
+            <button type="button" id="validate" (click)="validate(panel)">Validate</button>
+          }
         </div>
       }
     </form>
