@@ -11,7 +11,7 @@ public sealed partial class Accounts
         if (db.Database.IsRelational())
         {
             var key = settings.Scope + ":" + app;
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 7))");
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 7))");
         }
     }
 

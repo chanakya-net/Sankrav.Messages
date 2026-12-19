@@ -19,7 +19,7 @@ MessageBridge NuGet packages are published through a dedicated workflow, not thr
 - `MessageBridge.Publisher.EntityFrameworkCore`
 
 `MessageBridge.Publisher.EntityFrameworkCore` requires
-`Microsoft.EntityFrameworkCore` 10.0.5 or later and no longer supports EF Core 9.
+`Microsoft.EntityFrameworkCore` 11.0.1 or later. All three packages target `net11.0`.
 The package must compile against the same `ExecuteUpdateAsync`/`SetPropertyCalls`
 surface used by its host.
 

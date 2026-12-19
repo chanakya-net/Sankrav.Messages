@@ -8,7 +8,7 @@ For the complete simulated stack, run `docker compose up` and follow the
 [local sign-in steps](local-development.md#sign-in). The following manual setup is an alternative
 for running the host from source. Stop the Compose Admin service first if it occupies port 5187.
 
-Build the [Angular client](../src/frontend/admin/README.md) from the repository root using Node.js 24.15+ (24.x) and Bun 1.4.5. Use a dedicated PostgreSQL 17 database and .NET SDK 10.0.302 or a compatible feature-band patch. For the default local development database, start PostgreSQL with `docker compose up -d --wait postgres`. Adjust the connection below for a separate database or changed Compose settings. Inspect counts with [the read-only inventory](../scripts/db/phase1-inventory.sql) before upgrading a populated database.
+Build the [Angular client](../src/frontend/admin/README.md) from the repository root using Node.js 24.15+ (24.x) and Bun 1.4.5. Use a dedicated PostgreSQL 17 database and .NET SDK 11.0.101 or a compatible feature-band patch. For the default local development database, start PostgreSQL with `docker compose up -d --wait postgres`. Adjust the connection below for a separate database or changed Compose settings. Inspect counts with [the read-only inventory](../scripts/db/phase1-inventory.sql) before upgrading a populated database.
 
 ```bash
 bun install --frozen-lockfile --ignore-scripts
@@ -154,7 +154,7 @@ Deploy compatible readers, verify readiness and route isolation, then enable the
 
 ## Runtime images
 
-The three images use digest-pinned .NET 10 Alpine 3.25 build inputs. [The runtime preparation script](../eng/container-rootfs.sh) installs a small set of signed Alpine packages into an empty directory. It keeps the package inventory for scanning, CA certificates, ICU, time zone data and the GSS library Npgsql probes. Worker and Admin use the shared .NET runtime. The migration image runs a self-contained musl bundle.
+The three images use digest-pinned .NET 11 Alpine 3.25 build inputs. [The runtime preparation script](../eng/container-rootfs.sh) installs a small set of signed Alpine packages into an empty directory. It keeps the package inventory for scanning, CA certificates, ICU, time zone data and the GSS library Npgsql probes. Worker and Admin use the shared .NET runtime. The migration image runs a self-contained musl bundle.
 
 The final stages run as UID 1654 without a shell, package manager, SDK or dump utility. Use direct commands such as `docker exec <worker> dotnet MessageBridge.Worker.dll --check-ready` for health checks. For a read-only root filesystem, mount writable temporary storage at `/tmp` and `/home/app` and provide persistent protected storage for the Admin key ring. Rebuild with fresh package indexes when refreshing the base digests. The validation workflow builds for AMD64 and ARM64 and uploads a separate AMD64 Trivy report for each image.
 

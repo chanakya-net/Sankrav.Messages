@@ -40,8 +40,8 @@ validate_dockerfile() {
 
   if ! grep -q 'case "${BUILDARCH}"' "$DOCKERFILE_PATH" \
       || ! grep -q 'case "${TARGETARCH}"' "$DOCKERFILE_PATH" \
-      || ! grep -q 'FROM --platform=\$BUILDPLATFORM .*sdk:10.0@sha256:' "$DOCKERFILE_PATH" \
-      || ! grep -Fq 'FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/runtime-deps:10.0-alpine3.25-extra@sha256:${DOTNET_RUNTIME_DEPS_IMAGE_DIGEST} AS runtime-deps' "$DOCKERFILE_PATH"; then
+      || ! grep -q 'FROM --platform=\$BUILDPLATFORM .*sdk:11.0@sha256:' "$DOCKERFILE_PATH" \
+      || ! grep -Fq 'FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/runtime-deps:11.0-alpine3.25-extra@sha256:${DOTNET_RUNTIME_DEPS_IMAGE_DIGEST} AS runtime-deps' "$DOCKERFILE_PATH"; then
     printf '%s\n' 'Dockerfile.migrate must build natively and bundle for the target architecture.' >&2
     exit 1
   fi

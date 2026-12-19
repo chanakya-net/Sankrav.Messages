@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <Version>1.0.0</Version>
     <PackageId>MessageBridge.Publisher</PackageId>
     <Authors>MessageBridge</Authors>
@@ -13,9 +13,7 @@
     <PackageReference Include="FluentValidation" />
     <PackageReference Include="ErrorOr" />
     <PackageReference Include="Google.Protobuf" />
-    <PackageReference Include="Microsoft.Extensions.Options" />
     <PackageReference Include="Microsoft.Extensions.Options.DataAnnotations" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="All" />
   </ItemGroup>
 

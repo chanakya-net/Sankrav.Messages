@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1.7
 
-ARG DOTNET_SDK_IMAGE_DIGEST=75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e
-ARG DOTNET_ASPNET_IMAGE_DIGEST=44ee062b7ff756a70e1f7afd2320bb9239706662595e6eea8416b8c5b12a9dfa
+ARG DOTNET_SDK_IMAGE_DIGEST=2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01
+ARG DOTNET_ASPNET_IMAGE_DIGEST=34580536a3be80c3738370e7551c09cfb23294faa8c1dd36f6bf3af350a8d40e
 
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0@sha256:${DOTNET_SDK_IMAGE_DIGEST} AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0@sha256:${DOTNET_SDK_IMAGE_DIGEST} AS build
 ARG BUILDARCH
 ARG TARGETARCH
 WORKDIR /src
@@ -42,7 +42,7 @@ RUN DOTNET_NOLOGO=1 PROTOC=/tmp/protoc/bin/protoc \
     --output /app/publish \
     /p:UseAppHost=false
 
-FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/aspnet:10.0-alpine3.25-extra@sha256:${DOTNET_ASPNET_IMAGE_DIGEST} AS runtime-deps
+FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/aspnet:11.0-alpine3.25-extra@sha256:${DOTNET_ASPNET_IMAGE_DIGEST} AS runtime-deps
 RUN --mount=type=bind,source=eng/container-rootfs.sh,target=/prepare.sh sh /prepare.sh
 
 FROM scratch AS runtime

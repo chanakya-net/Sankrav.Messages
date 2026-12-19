@@ -40,7 +40,7 @@ public sealed class ReconcileTests
         };
         await Should.ThrowAsync<NpgsqlException>(() => Reconcile.RunAsync(config, true));
         await Should.ThrowAsync<NpgsqlException>(() => Reconcile.RunAsync(config, true, rebuild: true));
-        var failure = await Should.ThrowAsync<InvalidOperationException>(() => Reconcile.RunAsync(config, true, Guid.NewGuid()));
+        var failure = await Should.ThrowAsync<NpgsqlException>(() => Reconcile.RunAsync(config, true, Guid.NewGuid()));
         failure.GetBaseException().ShouldBeOfType<System.Net.Sockets.SocketException>();
     }
 }

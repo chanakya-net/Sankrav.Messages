@@ -46,7 +46,7 @@ internal sealed class IdentitySecret
             {
                 throw new InvalidOperationException("Identity initialization requires a transaction");
             }
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({scope}, 9))");
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({scope}, 9))");
         }
         var row = await db.Set<IdentitySecret>().SingleOrDefaultAsync(x => x.Scope == scope);
         if (row != null)

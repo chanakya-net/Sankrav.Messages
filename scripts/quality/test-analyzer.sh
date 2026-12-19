@@ -6,7 +6,7 @@ probe="$(mktemp -d artifacts/quality-probe.XXXXXXXX)"
 trap 'rm -rf "$probe"' EXIT
 cat >"$probe/Probe.csproj" <<'XML'
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
 </Project>
 XML
 cat >"$probe/Probe.cs" <<'CS'

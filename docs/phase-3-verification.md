@@ -31,7 +31,7 @@ Both latency measurements met the local targets of one second for callback ackno
 
 ## Reproduce the two-worker check
 
-Run from the repository root with .NET 10 and Docker available. The normal integration suite sends 30 synthetic requests in this test. The command below selects the longer run. The fixture creates disposable PostgreSQL and RabbitMQ containers and two worker hosts. A recording HTTP handler substitutes for the provider. It submits a signed callback to the in-process ASP.NET Core test server before returning an acceptance receipt. The test uses generated credentials, a synthetic destination, a unique broker prefix and an isolated application binding. Both workers enable `Delivery:Publish`.
+Run from the repository root with .NET 11 and Docker available. The normal integration suite sends 30 synthetic requests in this test. The command below selects the longer run. The fixture creates disposable PostgreSQL and RabbitMQ containers and two worker hosts. A recording HTTP handler substitutes for the provider. It submits a signed callback to the in-process ASP.NET Core test server before returning an acceptance receipt. The test uses generated credentials, a synthetic destination, a unique broker prefix and an isolated application binding. Both workers enable `Delivery:Publish`.
 
 ```sh
 DOTNET_ENVIRONMENT=Test MB_PHASE3_LOAD=full dotnet test tests/MessageBridge.IntegrationTests \
