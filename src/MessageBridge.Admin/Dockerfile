@@ -57,6 +57,16 @@ RUN test -s /app/publish/wwwroot/index.html && test -s /app/publish/wwwroot/main
 FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/aspnet:10.0-alpine3.25-extra@sha256:${DOTNET_ASPNET_IMAGE_DIGEST} AS runtime-deps
 RUN --mount=type=bind,source=eng/container-rootfs.sh,target=/prepare.sh sh /prepare.sh
 
+# Local Compose needs certificate generation and an HTTPS health probe.
+# Keep these tools out of the final deployment image.
+FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/aspnet:10.0-alpine3.25-extra@sha256:${DOTNET_ASPNET_IMAGE_DIGEST} AS local
+RUN apk add --no-cache openssl curl krb5-libs && mkdir /local && chown 1654:1654 /local && chmod 700 /local
+WORKDIR /app
+COPY --from=build /app/publish ./
+COPY eng/local-admin.sh /app/local-admin.sh
+USER 1654
+ENTRYPOINT ["/bin/sh", "/app/local-admin.sh"]
+
 FROM scratch AS runtime
 COPY --from=runtime-deps /rootfs/ /
 ENV APP_UID=1654 DOTNET_RUNNING_IN_CONTAINER=true

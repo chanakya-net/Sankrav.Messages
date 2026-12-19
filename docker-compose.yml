@@ -57,6 +57,40 @@ services:
     environment: *database
     restart: "no"
 
+  admin:
+    build:
+      context: .
+      dockerfile: src/MessageBridge.Admin/Dockerfile
+      target: local
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *database
+      Utility__Environment: local
+      MessageBridge__WhatsApp__Mode: Simulated
+      Admin__LocalDirectory: /local
+      Admin__KeyDirectory: /local/keys
+      ASPNETCORE_URLS: https://+:8443
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /local/localhost.crt
+      ASPNETCORE_Kestrel__Certificates__Default__KeyPath: /local/localhost.key
+    ports:
+      - "127.0.0.1:${ADMIN_PORT:-5187}:8443"
+    volumes:
+      - admin-local:/local
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--cacert", "/local/localhost.crt", "https://localhost:8443/health/ready"]
+      interval: 10s
+      start_interval: 2s
+      start_period: 30s
+      timeout: 5s
+      retries: 5
+
   worker:
     build:
       context: .
@@ -87,3 +121,4 @@ services:
 volumes:
   db:
   broker:
+  admin-local:

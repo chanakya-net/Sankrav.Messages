@@ -24,9 +24,13 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog 
 
     internal async Task ProvisionAsync(string[] args, TextReader input)
     {
-        if (args[0] == "seed")
+        if (args[0] is "seed" or "local-bootstrap")
         {
             await CatalogFixtures.SeedAsync(db, settings);
+            if (args[0] == "local-bootstrap")
+            {
+                await CreateFirstOperatorAsync();
+            }
             return;
         }
         var name = args[1];
@@ -66,6 +70,25 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog 
             session.Revoked = true;
         }
         Audit(name, args[0] == "account" ? "Provisioned" : "Disabled account");
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+    }
+
+    // SeedAsync restricts this entry point to the local simulation.
+    private async Task CreateFirstOperatorAsync()
+    {
+        await using var tx = await catalog.LockAsync();
+        if (await db.Set<OperatorAccount>().AnyAsync(a => a.Scope == settings.Scope))
+        {
+            return;
+        }
+        var directory = config["Admin:LocalDirectory"] ?? throw new InvalidOperationException("Missing local directory.");
+        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        var account = new OperatorAccount { Scope = settings.Scope, Login = "local-admin", Enabled = true, PasswordHash = "" };
+        account.PasswordHash = hasher.HashPassword(account, password);
+        db.Add(account);
+        Audit(account.Login, "Provisioned");
+        await File.WriteAllTextAsync(Path.Combine(directory, "initial-password"), password + Environment.NewLine);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
     }

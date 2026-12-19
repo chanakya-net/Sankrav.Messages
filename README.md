@@ -39,13 +39,23 @@ See [**Testing Guide**](docs/testing.md) for complete instructions, coverage val
 
 ### Local Development Setup
 
-From the repository root, start PostgreSQL, RabbitMQ, database migrations and the worker in one command.
+From the repository root, start the Angular dashboard, Admin API, PostgreSQL, migrations, RabbitMQ and worker together. Docker Compose builds all required images on first use.
 
 ```sh
-docker compose up --build -d --wait
+docker compose up
 ```
 
-Check [worker readiness](http://127.0.0.1:5280/health/ready). The migration job exits with code 0. The other three services remain healthy. WhatsApp defaults to Disabled. See [local development](docs/local-development.md) for ports, troubleshooting and shutdown.
+Open [Templates](https://localhost:5187/templates). The local HTTPS certificate is self-signed.
+On a fresh database, sign in as `local-admin`. Retrieve its random password in another terminal.
+
+```sh
+docker compose exec -T admin cat /local/initial-password
+```
+
+Use `docker compose up --build -d --wait` to rebuild after source changes and wait for readiness in the background.
+The migration job exits successfully. The four long-running services stay healthy.
+The Admin API simulates template operations and the worker keeps WhatsApp dispatch disabled.
+See [local development](docs/local-development.md) for existing accounts, ports and shutdown.
 
 ## Architecture Overview
 
