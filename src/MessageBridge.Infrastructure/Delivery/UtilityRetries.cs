@@ -1,10 +1,10 @@
 using System.Security.Cryptography;
-using System.Text;
 using MessageBridge.Application.Providers;
 using MessageBridge.Contracts.V2;
 using MessageBridge.Domain.Processing;
 using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Persistence;
+using MessageBridge.Infrastructure.Governance;
 using Microsoft.EntityFrameworkCore;
 
 namespace MessageBridge.Infrastructure.Delivery;
@@ -25,14 +25,15 @@ internal sealed partial class UtilityDelivery
     private async Task FinishAsync(Claim claim, WhatsAppAttempt attempt, WhatsAppReceipt receipt, SendUtilityCommand command)
     {
         var d = claim.Dispatch;
+        var now = await db.NowAsync();
         // A real MetaTest confirmation always authorizes exactly one submission.
         if (!settings.Simulation)
         {
-            Complete(claim, attempt.Result, receipt.ErrorCode);
+            Complete(claim, attempt.Result, receipt.ErrorCode, now);
             return;
         }
         var payload = await db.Set<ProtectedWhatsAppPayload>().FindAsync(d.Id);
-        var due = RetryTime(receipt, attempt.Number, DateTimeOffset.UtcNow, TimeSpan.FromSeconds(Random.Shared.Next(16)));
+        var due = RetryTime(receipt, attempt.Number, now, TimeSpan.FromSeconds(Random.Shared.Next(16)));
         if (due != null && due < d.ExpiresAt)
         {
             if (payload == null)
@@ -41,7 +42,7 @@ internal sealed partial class UtilityDelivery
                 var key = Environment.GetEnvironmentVariable(binding.KeyVariable);
                 if (string.IsNullOrEmpty(key) || binding.KeyVersion < 1)
                 {
-                    Complete(claim, "Blocked", "RetryInputUnavailable");
+                    Complete(claim, "Blocked", "RetryInputUnavailable", now);
                     return;
                 }
                 db.Add(new ProtectedWhatsAppPayload
@@ -57,7 +58,7 @@ internal sealed partial class UtilityDelivery
             d.Version++;
             claim.Record.Status = ProcessingStatus.Processing;
             claim.Record.ProcessedAt = null;
-            claim.Record.UpdatedAt = DateTimeOffset.UtcNow;
+            claim.Record.UpdatedAt = now;
             return;
         }
         if (payload != null)
@@ -66,16 +67,27 @@ internal sealed partial class UtilityDelivery
         }
         if (due >= d.ExpiresAt)
         {
-            Complete(claim, "Blocked", "RequestExpired");
+            Complete(claim, "Blocked", "RequestExpired", now);
         }
         else if (receipt.Outcome == WhatsAppOutcome.Rejected && receipt.ProviderCode is 130429 or 131056 && attempt.Number >= 4)
         {
-            Complete(claim, "Parked", "RetryExhausted");
+            Complete(claim, "Parked", "RetryExhausted", now);
         }
         else
         {
-            Complete(claim, attempt.Result, receipt.ErrorCode);
+            Complete(claim, attempt.Result, receipt.ErrorCode, now);
         }
+    }
+
+    private async Task<bool> EligibleAsync(WhatsAppAttempt previous, DateTimeOffset now, CancellationToken token)
+    {
+        if (previous.NextEligibleAt == null || previous.NextEligibleAt > now || await RecoveryGate.PausedAsync(db, settings))
+        {
+            return false;
+        }
+        // Wait for projection to close the preceding rejection before competing for fresh funds.
+        return !await db.Set<Coverage>().AnyAsync(h => h.DispatchId == previous.DispatchId &&
+            (!settings.Rules.Enabled || h.Attempt == previous.Number && h.Outcome == null), token);
     }
 
     internal async Task RetryAsync(Guid id, CancellationToken token)
@@ -94,31 +106,27 @@ internal sealed partial class UtilityDelivery
             var d = await db.Set<WhatsAppDispatch>().SingleOrDefaultAsync(x =>
                 x.Id == id && x.Scope == settings.Scope && x.State == "RetryScheduled", token);
             if (d == null)
-            {
-                return;
-            }
+            { return; }
             var previous = await db.Set<WhatsAppAttempt>().Where(x => x.DispatchId == id)
                 .OrderByDescending(x => x.Number).FirstAsync(token);
-            var now = DateTimeOffset.UtcNow;
-            if (previous.NextEligibleAt == null || previous.NextEligibleAt > now)
+            var now = await db.NowAsync();
+            if (!await EligibleAsync(previous, now, token))
             {
                 return;
             }
-            if (await RecoveryGate.PausedAsync(db, settings))
-            {
-                return;
-            }
+            _identity = await IdentitySecret.LoadAsync(db, settings);
             var scheduled = previous.NextEligibleAt;
             previous.NextEligibleAt = null;
             var record = await db.MessageProcessingRecords.SingleAsync(x => x.Id == d.ProcessingId, token);
-            var upload = await db.Set<MediaPreparation>().SingleOrDefaultAsync(x => x.DispatchId == id, token);
+            var upload = await db.Set<MediaPreparation>()
+                .SingleOrDefaultAsync(x => x.DispatchId == id && x.State != "Retired", token);
             var payload = await db.Set<ProtectedWhatsAppPayload>().FindAsync([id], token);
-            var data = await RestoreAsync(d, record, payload, previous);
+            var data = await RestoreAsync(d, record, payload, previous, now);
             var revision = await catalog.Revisions.SingleOrDefaultAsync(x => x.Id == d.RevisionId, token);
             var file = data != null && upload != null ? await LookupAsync(data) : null;
             claim = new Claim(d, record, revision, file, upload);
             d.PrepareUntil = now.AddMinutes(2);
-            var error = await ValidateRetryAsync(claim, data);
+            var error = await ValidateRetryAsync(claim, data, now);
             if (error == "SenderPaused")
             {
                 previous.NextEligibleAt = scheduled;
@@ -126,7 +134,7 @@ internal sealed partial class UtilityDelivery
             }
             if (error != null)
             {
-                Complete(claim, "Blocked", error);
+                Complete(claim, "Blocked", error, now);
                 if (payload != null)
                 {
                     db.Remove(payload);
@@ -145,6 +153,11 @@ internal sealed partial class UtilityDelivery
                 StartedAt = now,
                 LeaseUntil = now.AddMinutes(2)
             };
+            if (settings.Rules.Enabled && !await CoverRetryAsync(command, claim, previous, next))
+            {
+                await catalog.CommitAsync(tx);
+                return;
+            }
             db.Add(next);
             record.AttemptCount = next.Number;
             d.Version++;
@@ -156,9 +169,9 @@ internal sealed partial class UtilityDelivery
     }
 
     private async Task<SendUtilityCommand?> RestoreAsync(WhatsAppDispatch d, MessageProcessingRecord record,
-        ProtectedWhatsAppPayload? payload, WhatsAppAttempt previous)
+        ProtectedWhatsAppPayload? payload, WhatsAppAttempt previous, DateTimeOffset now)
     {
-        if (payload == null || payload.ExpiresAt <= DateTimeOffset.UtcNow || previous.Number >= 4 ||
+        if (payload == null || payload.ExpiresAt <= now || previous.Number >= 4 ||
             previous.Result != "Rejected" || previous.ProviderCode is not (130429 or 131056) || previous.ProviderId != null ||
             previous.SenderId != settings.Sender.PhoneNumberId || !settings.Bindings.TryGetValue(d.ApplicationId, out var binding) ||
             (payload.KeyVersion == binding.KeyVersion ? binding.KeyVariable :
@@ -172,7 +185,7 @@ internal sealed partial class UtilityDelivery
         {
             var c = UtilityWire.Open(new UtilityEnvelope(payload.Ciphertext), d.Id.ToString("N"), key);
             return c.ApplicationId == d.ApplicationId && c.TenantId == d.TenantId && c.MessageId == record.MessageId &&
-                UtilityWire.Valid(c, DateTimeOffset.UtcNow) && RequestHash(c) == record.PayloadHash ? c : null;
+                UtilityWire.Valid(c, now) && MatchesRequest(c, record.PayloadHash) ? c : null;
         }
         catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException or IOException)
         {
@@ -180,15 +193,14 @@ internal sealed partial class UtilityDelivery
         }
     }
 
-    private async Task<string?> ValidateRetryAsync(Claim claim, SendUtilityCommand? c)
+    private async Task<string?> ValidateRetryAsync(Claim claim, SendUtilityCommand? c, DateTimeOffset now)
     {
         var d = claim.Dispatch;
-        if (d.ExpiresAt <= DateTimeOffset.UtcNow)
+        if (d.ExpiresAt <= now)
         {
             return "RequestExpired";
         }
-        var digest = Digest(Encoding.UTF8.GetBytes($"{claim.Record.PayloadHash}:{d.RevisionId}:{claim.File?.ETag}:{claim.File?.Sha256}"));
-        if (c == null || claim.Revision == null || d.RequestDigest != digest ||
+        if (c == null || claim.Revision == null || !MatchesRequest(c, claim.Record.PayloadHash, claim) ||
             (d.Variant is "Attachment" or "Image" && (claim.File == null || claim.Media?.MediaId == null ||
                 claim.Media.Digest != claim.File.Sha256 || claim.Media.State != "Ready")))
         {

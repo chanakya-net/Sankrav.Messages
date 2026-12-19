@@ -1,5 +1,7 @@
 # MessageBridge Publisher Guide
 
+Use the [governed product contract](phase-4.md#product-operations) for contact evidence, cancellations and scoped history. Preserve the original occurrence ID and expiry across retries.
+
 ## Typed utility messages
 
 Use `IMessageBridgePublisher.PublishUtilityAsync(SendUtilityCommand, cancellationToken)` after commit or `IMessageBridgeOutboxWriter.EnqueueUtilityAsync(SendUtilityCommand, cancellationToken)` inside the product transaction. Store the stable message ID and deadline with the business decision. Configure `UtilityApplication`, `UtilityKeyVariable`, `DefaultTenantId`, allowed tenants and a nonempty `EnvironmentPrefix`. Only the product and its receiving worker receive the per-application key. Configure and start the receiving queue before publishing.

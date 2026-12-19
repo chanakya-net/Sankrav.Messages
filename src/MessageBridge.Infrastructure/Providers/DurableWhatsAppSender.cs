@@ -22,6 +22,10 @@ public sealed class DurableWhatsAppSender(
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(message);
+        if (catalog?.Rules.Enabled == true)
+        {
+            return new(WhatsAppOutcome.Blocked, "WhatsApp.LegacyQuarantine");
+        }
         var options = settings.Value;
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var processing = await db.MessageProcessingRecords.AsNoTracking().SingleAsync(r =>

@@ -172,6 +172,7 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog 
                 await db.SaveChangesAsync();
                 if (!session.Account.Enabled)
                 {
+                    await DeniedAsync(c, session.Account.Login);
                     throw new CatalogError(403, "Account disabled");
                 }
             }
@@ -180,6 +181,18 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog 
         c.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, session.Account.Login),
             new Claim(ClaimTypes.NameIdentifier, session.Id.ToString())], "local"));
         return session;
+    }
+
+    internal async Task DeniedAsync(HttpContext context, string? actor = null)
+    {
+        if (context.Request.Path.StartsWithSegments("/v1/applications") ||
+            context.Request.Path.StartsWithSegments("/v1/deliveries") || context.Request.Path.StartsWithSegments("/v1/identity"))
+        {
+            var operation = context.Request.Path.StartsWithSegments("/v1/identity") ? "identity rotation" :
+                HttpMethods.IsGet(context.Request.Method) ? "read" : "change";
+            Audit(actor ?? context.User.Identity?.Name ?? "unverified", "Denied " + operation);
+            await db.SaveChangesAsync();
+        }
     }
 
     internal async Task TouchAsync(OperatorSession session)
@@ -247,10 +260,12 @@ internal static class AccessRoutes
         var session = await access.ReadAsync(c);
         if (session == null)
         {
+            await access.DeniedAsync(c);
             return Results.Unauthorized();
         }
         if (!HttpMethods.IsGet(c.Request.Method) && !await c.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(c))
         {
+            await access.DeniedAsync(c);
             return Csrf();
         }
         if (c.Request.Headers["X-Activity"] == "user")

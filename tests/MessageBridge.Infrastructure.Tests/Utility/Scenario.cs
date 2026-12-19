@@ -13,6 +13,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Options;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 
 namespace MessageBridge.Infrastructure.Tests.Utility;
 
@@ -46,11 +49,48 @@ internal sealed class Scenario : IDisposable, IPrivateFiles
 
     internal Binding Binding => Settings.Bindings["retail"];
 
-    public Scenario(bool simulate = false)
+    private readonly ServiceProvider? _services;
+
+    // The EF in-memory provider normally reports no active transaction. Model the lifetime
+    // of the dispatch boundary here. Commit, rollback and locking are tested on PostgreSQL.
+    private static IDbContextTransactionManager Transactions()
     {
-        Db = new MessageBridgeDbContext(new DbContextOptionsBuilder<MessageBridgeDbContext>().UseInMemoryDatabase(_name)
-            .ReplaceService<IModelCustomizer, TestModel>()
-            .ConfigureWarnings(x => x.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
+        var manager = Substitute.For<IDbContextTransactionManager>();
+        IDbContextTransaction? current = null;
+        manager.CurrentTransaction.Returns(_ => current);
+        manager.BeginTransactionAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (current != null)
+            {
+                throw new InvalidOperationException("Nested transaction");
+            }
+            var tx = Substitute.For<IDbContextTransaction>();
+            tx.DisposeAsync().Returns(_ =>
+            {
+                current = null;
+                return ValueTask.CompletedTask;
+            });
+            current = tx;
+            return Task.FromResult(tx);
+        });
+        return manager;
+    }
+
+    public Scenario(bool simulate = false, bool trackTransactions = false)
+    {
+        var options = new DbContextOptionsBuilder<MessageBridgeDbContext>().UseInMemoryDatabase(_name)
+            .ConfigureWarnings(x => x.Ignore(InMemoryEventId.TransactionIgnoredWarning));
+        if (trackTransactions)
+        {
+            _services = new ServiceCollection().AddEntityFrameworkInMemoryDatabase()
+                .AddSingleton<IModelCustomizer, TestModel>().AddScoped(_ => Transactions()).BuildServiceProvider();
+            options.UseInternalServiceProvider(_services);
+        }
+        else
+        {
+            options.ReplaceService<IModelCustomizer, TestModel>();
+        }
+        Db = new MessageBridgeDbContext(options.Options);
         Environment.SetEnvironmentVariable(_name, _secret);
         Environment.SetEnvironmentVariable(_name + "_token", new string('t', 42));
         Environment.SetEnvironmentVariable(_name + "_digest", new string('d', 42));
@@ -145,7 +185,8 @@ internal sealed class Scenario : IDisposable, IPrivateFiles
     {
         Db.ChangeTracker.Clear();
         var sender = Sender(submit ?? new MetaCloudApiSender(_http, Options.Create(Settings.Sender)).SubmitAsync);
-        var job = new UtilityJob("retail", "route", UtilityWire.Seal(c, "route", _secret).Payload);
+        var route = Settings.Environment + ":" + UtilityWire.Route("retail");
+        var job = new UtilityJob("retail", route, UtilityWire.Seal(c, route, _secret).Payload);
         return sender.DeliverAsync(job, default);
     }
 
@@ -162,6 +203,7 @@ internal sealed class Scenario : IDisposable, IPrivateFiles
     public void Dispose()
     {
         Db.Dispose();
+        _services?.Dispose();
         _http.Dispose();
         Environment.SetEnvironmentVariable(_name, null);
         Environment.SetEnvironmentVariable(_name + "_token", null);

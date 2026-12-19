@@ -28,7 +28,7 @@ internal sealed class DeliveryWorker(IDbContextFactory<MessageBridgeDbContext> f
     private static readonly System.Diagnostics.Metrics.Gauge<int> Unbound = Metrics.CreateGauge<int>("delivery.outbox.unbound");
     private static readonly System.Diagnostics.Metrics.Gauge<int> Depth = Metrics.CreateGauge<int>("delivery.outbox.depth");
     private static readonly System.Diagnostics.Metrics.Gauge<double> Oldest = Metrics.CreateGauge<double>("delivery.outbox.oldest", "s");
-    private DateTimeOffset _nextSample;
+    private DateTimeOffset _nextAudit;
 
     internal static async Task SampleAsync(MessageBridgeDbContext db, CatalogSettings settings, DateTimeOffset now, CancellationToken ct)
     {
@@ -45,7 +45,10 @@ internal sealed class DeliveryWorker(IDbContextFactory<MessageBridgeDbContext> f
         Oldest.Record(first.HasValue ? Math.Max(0, (now - first.Value).TotalSeconds) : 0);
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(ProjectAsync(stoppingToken), DispatchAsync(stoppingToken), MaintainAsync(stoppingToken));
+
+    private async Task ProjectAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -55,18 +58,8 @@ internal sealed class DeliveryWorker(IDbContextFactory<MessageBridgeDbContext> f
                 var start = System.Diagnostics.Stopwatch.GetTimestamp();
                 var count = await DeliveryProjection.RunAsync(db, settings, DateTimeOffset.UtcNow, stoppingToken);
                 Batch.Record(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalSeconds);
-                if (settings.Simulation && config.GetValue<bool>("Delivery:Retries"))
-                {
-                    await RetryDueAsync(db, stoppingToken);
-                }
                 db.ChangeTracker.Clear();
                 var full = config.GetValue<bool>("Delivery:Publish") && await PublishAsync(db, stoppingToken);
-                var now = DateTimeOffset.UtcNow;
-                if (now >= _nextSample)
-                {
-                    _nextSample = now.AddSeconds(15);
-                    await SampleAsync(db, settings, now, stoppingToken);
-                }
                 if (count >= 100 || full)
                 {
                     continue;
@@ -82,9 +75,67 @@ internal sealed class DeliveryWorker(IDbContextFactory<MessageBridgeDbContext> f
         }
     }
 
+    private async Task DispatchAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                if (settings.Simulation && config.GetValue<bool>("Delivery:Retries"))
+                {
+                    await using var db = await factory.CreateDbContextAsync(ct);
+                    await RetryDueAsync(db, ct);
+                }
+                if (settings.Rules.Enabled && settings.Bindings.Count > 0)
+                {
+                    await using var scope = scopes.CreateAsyncScope();
+                    if (await scope.ServiceProvider.GetRequiredService<UtilityDelivery>().RunNextAsync(ct))
+                    {
+                        continue;
+                    }
+                }
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested && e is NpgsqlException or TimeoutException or DbUpdateException
+                or IOException or InvalidOperationException or CatalogError or HttpRequestException or OperationCanceledException)
+            {
+                Errors.Add(1);
+                logger.LogWarning("Dispatch interrupted. Retrying from durable storage.");
+            }
+            await Task.Delay(TimeSpan.FromSeconds(1), ct);
+        }
+    }
+
+    private async Task MaintainAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await using var db = await factory.CreateDbContextAsync(ct);
+                var now = DateTimeOffset.UtcNow;
+                await SampleAsync(db, settings, now, ct);
+                if (settings.Rules.Enabled)
+                {
+                    await Governance.DispatchMetrics.SampleAsync(db, settings, now, ct);
+                    if (now >= _nextAudit)
+                    {
+                        await new Governance.Accounts(db, settings).VerifyAsync();
+                        _nextAudit = now.AddDays(1);
+                    }
+                }
+            }
+            catch (Exception e) when (e is NpgsqlException or DbUpdateException or InvalidOperationException or TimeoutException)
+            {
+                Errors.Add(1);
+                logger.LogWarning("Delivery checks interrupted. Retrying next interval.");
+            }
+            await Task.Delay(TimeSpan.FromSeconds(15), ct);
+        }
+    }
+
     private async Task RetryDueAsync(MessageBridgeDbContext db, CancellationToken ct)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = await Governance.DispatchTime.NowAsync(db);
         if (await RecoveryGate.PausedAsync(db, settings))
         {
             return;

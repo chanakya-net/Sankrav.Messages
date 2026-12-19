@@ -57,7 +57,7 @@ public sealed class StaleProcessingRecoveryService(
         foreach (var record in stale)
         {
             var state = states.GetValueOrDefault(record.Id);
-            if (state is "RetryScheduled" or "Submitting" or "Preparing")
+            if (state is "RetryScheduled" or "Submitting" or "Preparing" or "Deferred" or "Queued")
             {
                 continue;
             }

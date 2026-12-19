@@ -73,7 +73,7 @@ public static class DependencyInjection
         services.AddSingleton<Func<MetaCloudApiSender>>(sp => sp.GetRequiredService<MetaCloudApiSender>);
         services.AddSingleton<IWhatsAppMessageSender, DurableWhatsAppSender>();
         services.AddHostedService<WhatsAppRecoveryService>();
-        if (configuration.GetValue<bool>("Delivery:Enabled"))
+        if (configuration.GetValue<bool>("Delivery:Enabled") || configuration.GetValue<bool>("Utility:Rules:Enabled"))
         {
             services.AddHostedService<Delivery.DeliveryWorker>();
             services.AddHostedService<Delivery.TemplateRefreshWorker>();

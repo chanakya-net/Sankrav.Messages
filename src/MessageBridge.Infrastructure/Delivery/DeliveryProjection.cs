@@ -169,10 +169,12 @@ public static class DeliveryProjection
         var result = Evaluate(evidence);
         view.SourceVersion = d.Version;
         view.Revision++;
-        if (view.State == result.State && view.Conflict == result.Conflict && view.Reason == result.Reason)
+        if (view.State == result.State && view.Conflict == result.Conflict && view.Reason == result.Reason &&
+            view.NextEligibleAt == d.NextEligibleAt)
         {
             return;
         }
+        view.NextEligibleAt = d.NextEligibleAt;
         view.Version++;
         view.Updated = now;
         (view.State, view.Conflict, view.Reason) = result;
@@ -186,6 +188,9 @@ public static class DeliveryProjection
             ApplicationId = d.ApplicationId,
             TenantId = d.TenantId,
             MessageId = record.MessageId,
+            DispatchId = d.Id,
+            NextEligibleAt = d.NextEligibleAt,
+            MessageType = record.MessageType,
             CorrelationId = record.CorrelationId,
             Environment = settings.Environment,
             EventId = Guid.NewGuid(),

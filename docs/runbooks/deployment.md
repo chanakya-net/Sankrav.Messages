@@ -1,5 +1,7 @@
 > **Historical reference.** The current pipeline only builds and validates. Release, infrastructure and deployment workflows mentioned here have been removed.
 
+Use the [Phase 4 deployment and containment steps](../phase-4.md) for governed utility routes.
+
 # Bootstrap and Deployment Runbook
 
 Follow the [Phase 2 reader and rollback sequence](../phase-2.md#compatibility-and-rollback) and verify [the test record](../phase-2-verification.md). Never connect the utility queues to the old worker. Preserve the catalog, session store, audit, key rings and held attempts during rollback.

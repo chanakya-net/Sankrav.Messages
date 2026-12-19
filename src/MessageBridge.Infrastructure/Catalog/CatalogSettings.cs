@@ -19,6 +19,7 @@ public sealed class CatalogSettings
     public int Limit(string mime) => Math.Min(MaxBytes, (mime == "application/pdf" ? 10 : 5) * 1024 * 1024);
     public string MetaAppId { get; set; } = "";
     public Dictionary<string, Binding> Bindings { get; set; } = [];
+    public Governance.DispatchRules Rules { get; set; } = new();
     public bool ProviderWrites { get; set; }
     public bool Simulation => Sender.Mode == WhatsAppMode.Simulated;
 
@@ -66,7 +67,8 @@ public sealed record Decision(Guid Revision, string Variant, int Version, string
 public sealed partial class TemplateCatalog(MessageBridgeDbContext db, CatalogSettings settings)
 {
     public IQueryable<Revision> Revisions => db.Set<Revision>().Where(r => r.Scope == settings.Scope);
-    public IQueryable<Product> Products => db.Set<Product>().Where(p => p.Scope == settings.Scope && p.Enabled);
+    public IQueryable<Product> Registered => db.Set<Product>().Where(p => p.Scope == settings.Scope);
+    public IQueryable<Product> Products => Registered.Where(p => p.Enabled);
     public IQueryable<Grant> Grants => db.Set<Grant>().Where(g => g.Scope == settings.Scope);
     public IQueryable<AuditEntry> History => db.Set<AuditEntry>().Where(a => a.Scope == settings.Scope);
     public IQueryable<CatalogOperation> Operations => db.Set<CatalogOperation>()

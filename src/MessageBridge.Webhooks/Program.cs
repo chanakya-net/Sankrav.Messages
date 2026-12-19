@@ -86,7 +86,7 @@ internal sealed class Callbacks(CatalogSettings settings, string secret, string 
             }
             using var json = JsonDocument.Parse(buffer.AsMemory(0, count));
             var items = CallbackBatch.Parse(json.RootElement, settings, DateTimeOffset.UtcNow);
-            await CallbackBatch.StoreAsync(db, items, ct);
+            await CallbackBatch.StoreVerifiedAsync(db, settings, json.RootElement, items, ct);
             Ingress.Quarantined.Add(items.Count(i => i.Match == "Quarantined"));
             return Results.Ok();
         }

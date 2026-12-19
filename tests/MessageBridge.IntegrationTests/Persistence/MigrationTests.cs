@@ -218,6 +218,15 @@ public sealed class MigrationTests(IntegrationEnvironmentFixture fixture)
             args.AddRange(["--add-host", "host.docker.internal:host-gateway"]);
         }
 
+        // Keep the JIT on its portable path when Docker is emulating x64 on an ARM host.
+        if (platform == "linux/amd64" && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture ==
+            System.Runtime.InteropServices.Architecture.Arm64)
+        {
+            values["DOTNET_EnableHWIntrinsic"] = "0";
+            values["DOTNET_TieredCompilation"] = "0";
+            values["DOTNET_EnableWriteXorExecute"] = "0";
+        }
+
         foreach (var (name, value) in values)
         {
             args.AddRange(["--env", $"{name}={value}"]);

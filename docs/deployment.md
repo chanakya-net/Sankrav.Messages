@@ -1,5 +1,7 @@
 > **Historical reference.** The current pipeline only builds and validates. Release, infrastructure and deployment workflows mentioned here have been removed.
 
+Follow the [Phase 4 cutover order](phase-4.md#cutover-order) before enabling scoped IDs or spending controls.
+
 The [Phase 3 runbook](phase-3.md) covers delivery history, signed callbacks, status publication and controlled test recovery.
 
 # Deployment Guide

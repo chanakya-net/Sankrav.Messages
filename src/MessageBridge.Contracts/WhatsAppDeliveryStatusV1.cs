@@ -2,6 +2,9 @@ namespace MessageBridge.Contracts.V1;
 
 public sealed record WhatsAppDeliveryStatusV1
 {
+    public DateTimeOffset? NextEligibleAt { get; init; }
+    public Guid? DispatchId { get; init; }
+    public string? MessageType { get; init; }
     public required Guid EventId { get; init; }
     public required string Environment { get; init; }
     public required string ApplicationId { get; init; }

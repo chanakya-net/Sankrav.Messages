@@ -8,6 +8,7 @@ public sealed class MessageBridgePublisherOptions
     public string EnvironmentPrefix { get; set; } = string.Empty;
 
     public string UtilityApplication { get; set; } = "";
+    public string UtilityConnectionVariable { get; set; } = "";
     public string UtilityKeyVariable { get; set; } = "";
 
     [Required]

@@ -6,8 +6,12 @@ using Microsoft.Extensions.Options;
 namespace MessageBridge.Publisher.Internal;
 
 internal sealed class MassTransitMessageBridgeTransport(
-    IBus bus, IOptions<MessageBridgePublisherOptions> options) : IMessageBridgePublisherTransport
+    IOptions<MessageBridgePublisherOptions> options, IBus? bus = null, RestrictedProducer? producer = null)
+    : IMessageBridgePublisherTransport
 {
+    internal MassTransitMessageBridgeTransport(IBus bus, IOptions<MessageBridgePublisherOptions> options)
+        : this(options, bus) { }
+
     public Task PublishAsync(MessageBridgePublisherEnvelope envelope, CancellationToken cancellationToken)
     {
         var command = Decode(envelope, options.Value);
@@ -26,7 +30,13 @@ internal sealed class MassTransitMessageBridgeTransport(
         var secret = Environment.GetEnvironmentVariable(settings.UtilityKeyVariable)
             ?? throw new InvalidDataException("Missing utility binding.");
         var route = UtilityWire.Route(settings.UtilityApplication);
-        return SendAsync(UtilityWire.Seal(command, settings.EnvironmentPrefix + ":" + route, secret), route, envelope, token);
+        var payload = UtilityWire.Seal(command, settings.EnvironmentPrefix + ":" + route, secret);
+        if (settings.UtilityConnectionVariable.Length > 0)
+        {
+            var restricted = producer ?? throw new InvalidOperationException("Missing restricted producer");
+            return restricted.SendAsync(payload, token, envelope);
+        }
+        return SendAsync(payload, route, envelope, token);
     }
 
     internal static Google.Protobuf.IMessage Decode(MessageBridgePublisherEnvelope envelope,
@@ -80,7 +90,7 @@ internal sealed class MassTransitMessageBridgeTransport(
         }
     }
 
-    private static readonly string[] ForwardedHeaders =
+    internal static readonly string[] ForwardedHeaders =
         ["x-environment", "x-tenant-id", "x-traceparent", "MessageBridge-Command", "MessageBridge-MessageUrn", "x-command-type"];
 
     private async Task SendAsync<T>(T command, string route, MessageBridgePublisherEnvelope envelope,
@@ -88,6 +98,10 @@ internal sealed class MassTransitMessageBridgeTransport(
     {
         var prefix = options.Value.EnvironmentPrefix;
         var exchange = prefix.Length == 0 ? route : $"{prefix}-{route}";
+        if (bus == null)
+        {
+            throw new InvalidOperationException("Configure a MassTransit bus for this transport.");
+        }
         var endpoint = await bus.GetSendEndpoint(new Uri($"exchange:{exchange}"));
         await endpoint.Send(command, context =>
         {

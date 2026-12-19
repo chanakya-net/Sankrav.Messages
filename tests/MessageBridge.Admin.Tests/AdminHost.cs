@@ -47,6 +47,16 @@ internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher?
         AllowAutoRedirect = false
     });
 
+    internal void EnableContactTests()
+    {
+        var settings = Services.GetRequiredService<CatalogSettings>();
+        settings.Rules.Enabled = true;
+        settings.Rules.ConsentDays = 7;
+        settings.Rules.Notice = "notice";
+        settings.Sender.DigestKeyEnvironmentVariable = _name + "_test_digest";
+        Environment.SetEnvironmentVariable(settings.Sender.DigestKeyEnvironmentVariable, Guid.NewGuid().ToString("N"));
+    }
+
     internal async Task SeedAsync()
     {
         Environment.SetEnvironmentVariable(_name, Token);
@@ -97,6 +107,7 @@ internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher?
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
+        Environment.SetEnvironmentVariable(_name + "_test_digest", null);
         Environment.SetEnvironmentVariable(_name, null);
         Environment.SetEnvironmentVariable(_name + "_files", null);
         var path = Path.Combine(Path.GetTempPath(), _name);

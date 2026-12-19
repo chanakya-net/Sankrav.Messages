@@ -69,6 +69,13 @@ BEGIN
             JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = relation.relnamespace
             WHERE namespace.nspname = 'public'
               AND relation.relkind IN ('r', 'p', 'S')
+              -- Owned sequences follow ALTER TABLE OWNER. PostgreSQL forbids transferring them independently.
+              AND (relation.relkind <> 'S' OR NOT EXISTS (
+                  SELECT FROM pg_catalog.pg_depend AS dependency
+                  WHERE dependency.classid = 'pg_class'::regclass
+                    AND dependency.objid = relation.oid
+                    AND dependency.refclassid = 'pg_class'::regclass
+                    AND dependency.deptype IN ('a', 'i')))
         LOOP
             IF object_record.relkind = 'S' THEN
                 EXECUTE format(
