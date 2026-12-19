@@ -25,10 +25,21 @@ const impact = {
   asOf: revision.observed, usage: [],
   rows: apps.map(applicationId => ({ applicationId, waiting: 0, grant: null, current: null, previous: null })),
 };
+const reportMetadata = {
+  generation: 1, asOf: revision.observed, stale: false, snapshot: 'fixture-snapshot',
+  filters: { from: '2026-12-01', to: '2026-12-31' },
+};
 const responses: Record<string, unknown> = {
   '/v1/session': session,
   '/auth/start': { csrf: 'anonymous', environment: 'simulation' },
   '/v1/templates': catalog,
+  '/v1/applications': {
+    products: apps.map(applicationId => ({ applicationId, enabled: true, tenants: ['market'] })),
+    configured: apps, grants: [], balances: [], periods: [], freezes: [], asOf: revision.observed,
+  },
+  '/v1/audit': { history: [], contacts: [], paused: [], reviews: [] },
+  '/v1/messages': { rows: [], next: null, metadata: reportMetadata },
+  '/v1/usage': { rows: [], metadata: reportMetadata },
   [path]: { revision, issues: [], operation: null },
   [path + '/impact']: impact,
   [path + '/history']: [{ action: 'Created', actor: 'operator', at: revision.observed, version: 1 }],

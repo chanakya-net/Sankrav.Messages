@@ -37,6 +37,11 @@ public sealed class CatalogSettings
         {
             throw new InvalidOperationException("Invalid utility freshness or size limits.");
         }
+        if (settings.Sender.Mode == WhatsAppMode.MetaLive && (settings.Environment != "production" ||
+            !settings.Rules.Enabled || settings.Rules.MigrationApplication != null || !settings.Sender.Live.Identified(settings.Sender)))
+        {
+            throw new InvalidOperationException("Production requires a dedicated sender and governed routes.");
+        }
         return settings;
     }
 }

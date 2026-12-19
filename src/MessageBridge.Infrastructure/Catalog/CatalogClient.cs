@@ -87,21 +87,36 @@ public sealed class CatalogClient(HttpClient client, CatalogSettings settings, I
         }
         using var upload = Request(HttpMethod.Post, session);
         upload.Headers.Add("file_offset", "0");
-        upload.Headers.Authorization = new AuthenticationHeaderValue("OAuth", settings.Sender.Token);
+        upload.Headers.Authorization = new AuthenticationHeaderValue("OAuth", Token(settings.Sender));
         upload.Content = new ByteArrayContent(bytes);
         var handle = (await SendAsync(upload, token)).GetProperty("h").GetString();
         return !string.IsNullOrWhiteSpace(handle) ? handle : throw new CatalogError(502, "UploadUnavailable");
     }
 
+    public static bool CatalogAccess(WhatsAppOptions sender)
+    {
+        ArgumentNullException.ThrowIfNull(sender);
+        if (sender.Mode != WhatsAppMode.MetaLive)
+        {
+            return sender.Mode == WhatsAppMode.MetaTest && new WhatsAppOptionsValidator().Validate(null, sender).Succeeded;
+        }
+        return sender.Live.Identified(sender) && sender.Live.CatalogToken is { Length: >= 32 } token &&
+            !token.Any(char.IsWhiteSpace) && sender.TokenEnvironmentVariable != sender.Live.CatalogTokenVariable &&
+            (sender.TokenEnvironmentVariable.Length == 0 || token != sender.Token);
+    }
+
+    private static string? Token(WhatsAppOptions sender) =>
+        sender.Mode == WhatsAppMode.MetaLive ? sender.Live.CatalogToken : sender.Token;
+
     private HttpRequestMessage Request(HttpMethod method, string path)
     {
         var sender = settings.Sender;
-        if (sender.Mode != WhatsAppMode.MetaTest || new WhatsAppOptionsValidator().Validate(null, sender).Failed)
+        if (!CatalogAccess(sender))
         {
             throw new CatalogError(method == HttpMethod.Post ? 422 : 502, "Meta access is unavailable. Check the provider configuration.");
         }
         var request = new HttpRequestMessage(method, $"https://graph.facebook.com/{sender.GraphVersion}/{path}");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", sender.Token);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token(sender));
         return request;
     }
 

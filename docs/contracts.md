@@ -123,3 +123,5 @@ The worker sends `MessageBridge.Contracts.V1.WhatsAppDeliveryStatusV1` to the Ma
 Validate Environment, ApplicationId and TenantId against trusted local ownership. In a single consumer transaction deduplicate EventId, find the request by environment, application, tenant, MessageType and MessageId, and apply only a strictly greater ProjectionVersion. Acknowledge after commit. Versions may skip. Use OccurredAtUtc for projection time, CorrelationId for tracing, and State, Conflict and Reason for the delivery view. Never turn a status notification into a second send command. Test duplicates, reordered versions and wrong-scope events independently.
 
 See the [operator guide](phase-3.md) for state interpretation and retry limits.
+
+[Phase 5 reporting](phase-5.md#operator-workflow) keeps operator history separate from product status. Live utility commands require an explicit approved revision.

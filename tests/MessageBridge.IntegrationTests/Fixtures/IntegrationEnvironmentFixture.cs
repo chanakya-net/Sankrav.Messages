@@ -35,6 +35,24 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(200);
 
     private PostgreSqlContainer? _postgres;
+
+    internal async Task<(string Projector, string Reader)> ApplyReportGrantsAsync(string database)
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        var projector = "projector_" + suffix;
+        var reader = "reader_" + suffix;
+        var script = $"/tmp/report-permissions-{suffix}.sql";
+        await _postgres!.CopyAsync(await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "report-permissions.sql")), script);
+        var result = await _postgres.ExecAsync(["psql", "-U", PostgreSqlUsername, "-d", database,
+            "-v", "ON_ERROR_STOP=1", "-v", $"projector={projector}", "-v", $"reader={reader}",
+            "-c", $"CREATE ROLE {projector}; CREATE ROLE {reader};", "-f", script]);
+        if (result.ExitCode != 0)
+        {
+            throw new InvalidOperationException(result.Stderr);
+        }
+        return (projector, reader);
+    }
+
     private RabbitMqContainer? _rabbitMq;
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",

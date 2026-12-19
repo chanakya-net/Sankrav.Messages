@@ -99,6 +99,7 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
             MessageType = nameof(SendUtilityCommand),
             CorrelationId = valid ? c.CorrelationId : null,
             Provider = "rabbitmq",
+            ProviderMetadata = Reporting.OperationsMetrics.Capture(),
             PayloadHash = hash,
             Status = ProcessingStatus.Processing,
             CreatedAt = now,
@@ -222,7 +223,7 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
             d.ObjectVersion = file!.ETag;
         }
         d.RequestDigest = Digest(Encoding.UTF8.GetBytes($"{claim.Record.PayloadHash}:{r.Id}:{file?.ETag}:{file?.Sha256}"));
-        if (binding.Policy is not ("Allow" or "DenyFinal") || !Allowed(c))
+        if (binding.Policy is not ("Allow" or "DenyFinal") || !LivePolicy.Allowed(settings, c, r.Id))
         {
             return (claim, binding.Policy == "Timeout" ? "PolicyTimeout" : "SubmissionBlocked");
         }
@@ -263,10 +264,6 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
         return merchant.Length == 1 && settings.Rules.Merchants.TryGetValue(c.ApplicationId, out var merchants) &&
             merchants.TryGetValue(c.TenantId, out var name) && merchant.All(p => p.Value == name);
     }
-
-    private bool Allowed(SendUtilityCommand c) => settings.Simulation ||
-        (settings.Sender.Mode == WhatsAppMode.MetaTest && c.PhoneNumber == settings.Sender.AllowedTestRecipient &&
-            new WhatsAppOptionsValidator().Validate(null, settings.Sender).Succeeded);
 
     private Task<RegisteredFile?> LookupAsync(SendUtilityCommand c) => db.Set<RegisteredFile>().AsNoTracking()
         .SingleOrDefaultAsync(f => f.Scope == settings.Scope && f.ApplicationId == c.ApplicationId &&
@@ -339,7 +336,7 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
         {
             return "MerchantMismatch";
         }
-        if (!Allowed(c) || settings.Bindings[c.ApplicationId].Policy != "Allow" || d.PrepareUntil <= now)
+        if (!LivePolicy.Allowed(settings, c, r.Id) || settings.Bindings[c.ApplicationId].Policy != "Allow" || d.PrepareUntil <= now)
         {
             return "SubmissionBlocked";
         }
@@ -430,7 +427,7 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
     {
         var message = new WhatsAppMessage(c.MessageId, c.PhoneNumber, claim.Revision!.ProviderName, c.LanguageCode,
             null, c.CorrelationId, c.RequestedAtUtc.ToDateTimeOffset(), attempt.CallbackReference);
-        var receipt = await submit(message, template, token);
+        var receipt = await Reporting.OperationsMetrics.SubmitAsync(submit, message, attempt, template, claim.Record, token);
         return await RecordAsync(claim, attempt, receipt, c);
     }
 

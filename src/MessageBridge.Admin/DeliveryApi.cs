@@ -27,13 +27,17 @@ internal sealed partial class DeliveryApi(MessageBridgeDbContext db, TemplateCat
     {
         var actor = context.User.Identity!.Name!;
         var scoped = db.Set<WhatsAppDispatch>().Where(d => d.Scope == settings.Scope);
+        if (settings.Sender.Mode == Infrastructure.Providers.WhatsAppMode.MetaLive)
+        {
+            return scoped.Where(d => d.Policy == "MetaLive" && d.Governed && !d.Legacy);
+        }
         if (settings.Simulation)
         {
             return scoped.Where(d => d.Policy == "Simulated");
         }
         if (!TestMessages.Enabled(settings, config))
         {
-            return scoped.Where(d => false);
+            return scoped.Where(d => d.Governed && !d.Legacy && d.Policy == "MetaTest");
         }
         return scoped.Where(d => d.Policy == "MetaTest" && d.TenantId == TestMessages.Tenant &&
             catalog.History.Any(a => a.Id.ToString() == d.TransactionReference && a.Actor == actor && a.Action == TestMessages.Action));

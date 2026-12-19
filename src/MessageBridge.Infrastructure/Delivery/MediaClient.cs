@@ -49,7 +49,9 @@ internal sealed class MediaClient(HttpClient http, CatalogSettings settings)
     private HttpRequestMessage Request(HttpMethod method, string path)
     {
         var sender = settings.Sender;
-        if (sender.Mode != WhatsAppMode.MetaTest || new WhatsAppOptionsValidator().Validate(null, sender).Failed)
+        var live = sender.Mode == WhatsAppMode.MetaLive && sender.Live.Credentials(sender) &&
+            (method == HttpMethod.Delete || sender.Live.Open);
+        if (!live && (sender.Mode != WhatsAppMode.MetaTest || new WhatsAppOptionsValidator().Validate(null, sender).Failed))
         {
             throw new CatalogError(403, "SubmissionBlocked");
         }

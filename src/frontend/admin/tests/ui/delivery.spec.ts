@@ -53,7 +53,8 @@ test('a stale resend preview cannot be reused and never calls the test-send endp
     return route.fulfill({ status: 409, json: { error: 'New delivery evidence. Review again.' } });
   });
   await page.goto('/templates');
-  await page.getByRole('button', { name: 'Delivery history' }).click();
+  await page.getByRole('button', { name: 'Usage and history' }).click();
+  await page.getByText('Delivery review and repair', { exact: true }).click();
   await page.getByText('View timeline').click();
   await page.getByText('Preview recovery').click();
   const confirm = page.getByText('Confirm one linked resend');
@@ -83,7 +84,8 @@ test('verified repair keeps operator input on failure and never submits a messag
     return r.fulfill({ json: {} });
   });
   await page.goto('/templates');
-  await page.getByRole('button', { name: 'Delivery history' }).click();
+  await page.getByRole('button', { name: 'Usage and history' }).click();
+  await page.getByText('Delivery review and repair', { exact: true }).click();
   await page.getByText('View timeline').click();
   await page.getByText('Preview recovery').click();
   const reason = page.getByLabel('Review reason');

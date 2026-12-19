@@ -2,12 +2,13 @@ import { afterRenderEffect, ChangeDetectionStrategy, Component, inject, signal, 
 import { SessionFacade } from './core/session.facade';
 import { SignIn } from './features/sign-in/sign-in';
 import { Templates } from './features/templates/templates';
+import { Operations } from './features/operations/operations';
 import { Delivery } from './features/delivery/delivery';
 import { Dialog } from './shared/dialog';
 
 @Component({
   selector: 'mb-root',
-  imports: [SignIn, Templates, Delivery],
+  imports: [SignIn, Templates, Delivery, Operations],
   templateUrl: './app.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -24,6 +25,11 @@ export class App {
   readonly alert = viewChild<ElementRef<HTMLElement>>('alert');
   readonly templates = viewChild(Templates);
 
+  readonly operations = viewChild(Operations);
+  readonly choices = [
+    ['overview', 'Overview'], ['applications', 'Applications'], ['templates', 'Templates'],
+    ['usage', 'Usage and history'], ['budgets', 'Budgets and reconciliation'], ['exceptions', 'Exceptions and audit'],
+  ];
   readonly delivery = viewChild(Delivery);
   readonly section = signal('templates');
   readonly initial = signal('');
@@ -74,7 +80,8 @@ export class App {
 
   reload(): void {
     const page = this.templates();
-    if (this.delivery()) this.delivery()?.load(this.delivery()?.store.detail()?.id);
+    if (this.operations()) void this.operations()?.load();
+    else if (this.delivery()) this.delivery()?.load(this.delivery()?.store.detail()?.id);
     else if (page) page.reload();
     else this.session.start();
   }

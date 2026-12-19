@@ -66,3 +66,5 @@ Use tags such as `v1.2.3` for release publishing.
 - Normal CI does not publish packages.
 - The publish workflow is isolated from `main` and pull-request builds.
 - The publish job fails early if the required feed secrets are missing.
+
+Check the [Phase 5 compatibility matrix](phase-5-verification.md#compatibility) before publishing. Reporting adds no product outbox migration.

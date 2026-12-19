@@ -8,6 +8,7 @@ public enum WhatsAppMode { Disabled, Simulated, MetaTest, MetaLive }
 public sealed class WhatsAppOptions
 {
     public const string SectionName = "MessageBridge:WhatsApp";
+    public LivePolicy Live { get; set; } = new();
     public WhatsAppMode Mode { get; set; }
     public string GraphVersion { get; set; } = "";
     public string PhoneNumberId { get; set; } = "";
@@ -40,7 +41,9 @@ public sealed partial class WhatsAppOptionsValidator : IValidateOptions<WhatsApp
 
         if (options.Mode != WhatsAppMode.MetaTest)
         {
-            return ValidateOptionsResult.Fail("Live WhatsApp dispatch is locked.");
+            return options.Mode == WhatsAppMode.MetaLive && (!options.Live.Enabled && options.Live.Identified(options) ||
+                options.Live.Credentials(options)) ? ValidateOptionsResult.Success :
+                ValidateOptionsResult.Fail("Live WhatsApp dispatch is locked.");
         }
 
         if (options.GraphVersion != "v25.0" || options.HelloWorldLocale != "en_US" ||

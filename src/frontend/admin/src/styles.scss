@@ -416,3 +416,26 @@ nav.actions {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.operations {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+
+  progress {
+    display: block;
+    width: 100%;
+    accent-color: var(--green);
+  }
+
+  pre {
+    white-space: pre-wrap;
+    max-height: 16rem;
+    overflow: auto;
+  }
+
+  summary {
+    cursor: pointer;
+    color: var(--green);
+    font-weight: 650;
+  }
+}

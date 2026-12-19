@@ -34,6 +34,18 @@ if (args is ["reconcile", ..])
     throw new ArgumentException("Specify reconcile --dry-run, --preview DISPATCH_ID or --apply.");
 }
 
+if (args is ["reports", "--rebuild"])
+{
+    await using var pool = ReportingService.Pool(builder.Configuration);
+    await ReportingService.RunAsync(pool, MessageBridge.Infrastructure.Catalog.CatalogSettings.Load(builder.Configuration),
+        true, CancellationToken.None);
+    return;
+}
+if (builder.Configuration.GetValue<bool>("Reporting:Enabled"))
+{
+    builder.Services.AddHostedService<ReportingService>();
+}
+
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddMessageBridgeObservability(builder.Configuration);
 builder.Services.AddWolverine(opts =>

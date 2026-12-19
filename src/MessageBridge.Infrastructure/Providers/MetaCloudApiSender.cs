@@ -43,7 +43,15 @@ public sealed partial class MetaCloudApiSender(HttpClient client, IOptions<Whats
         {
             return new(WhatsAppOutcome.Simulated);
         }
-        if (options.Mode != WhatsAppMode.MetaTest || message.RecipientPhoneNumber != options.AllowedTestRecipient ||
+        var permitted = options.Mode switch
+        {
+            WhatsAppMode.MetaTest => message.RecipientPhoneNumber == options.AllowedTestRecipient,
+            WhatsAppMode.MetaLive => options.Live.Open && options.Live.Credentials(options) &&
+                message.CallbackReference != Guid.Empty && options.Live.Approvals.Any(a =>
+                    a.MessageId == message.MessageId && a.Until > DateTimeOffset.UtcNow),
+            _ => false
+        };
+        if (!permitted ||
             new WhatsAppOptionsValidator().Validate(null, options).Failed)
         {
             return new(WhatsAppOutcome.Blocked, "WhatsApp.Policy");

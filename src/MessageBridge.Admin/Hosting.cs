@@ -18,10 +18,10 @@ internal static class Hosting
     {
         var config = builder.Configuration;
         var settings = CatalogSettings.Load(config);
-        if (settings.Sender.Mode == WhatsAppMode.MetaLive ||
+        if (settings.Sender.Mode == WhatsAppMode.MetaLive ? !CatalogClient.CatalogAccess(settings.Sender) :
             new WhatsAppOptionsValidator().Validate(null, settings.Sender).Failed)
         {
-            throw new InvalidOperationException("Only configured test assets are supported.");
+            throw new InvalidOperationException("Check account and catalog credentials.");
         }
         builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
         builder.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.Warning);
@@ -33,6 +33,21 @@ internal static class Hosting
         builder.Services.AddScoped<Infrastructure.Governance.ContactPolicy>();
         builder.Services.AddScoped<OperatorAccess>();
         builder.Services.AddScoped<DeliveryApi>();
+        var reader = config.GetSection("Reporting:Reader").Get<DatabaseOptions>();
+        if (reader != null)
+        {
+            reader.MaxPoolSize = 3;
+            builder.Services.AddKeyedSingleton<NpgsqlDataSource>("reports", (_, _) => NpgsqlDataSourceFactory.Create(reader));
+            builder.Services.AddKeyedScoped<MessageBridgeDbContext>("reports", (sp, _) =>
+                new MessageBridgeDbContext(new DbContextOptionsBuilder<MessageBridgeDbContext>()
+                    .UseNpgsql(sp.GetRequiredKeyedService<NpgsqlDataSource>("reports"), pg => pg.CommandTimeout(20)).Options));
+        }
+        else if (settings.Sender.Mode == WhatsAppMode.MetaLive)
+        {
+            throw new InvalidOperationException("Configure a dedicated report reader for production.");
+        }
+        builder.Services.AddScoped<ReportApi>();
+        builder.Services.AddScoped<Infrastructure.Reporting.MonthlyClose>();
         builder.Services.AddSingleton<PasswordHasher<OperatorAccount>>();
         TestMessages.Register(builder, settings);
         if (TestMessages.Enabled(settings, config) && config.GetValue<bool>("Delivery:Resend"))

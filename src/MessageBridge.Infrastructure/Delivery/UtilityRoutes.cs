@@ -86,12 +86,13 @@ internal static class UtilityRoutes
         {
             if (!UtilityWire.ValidApp(app) || string.IsNullOrWhiteSpace(prefix) ||
                 string.IsNullOrEmpty(binding.KeyVariable) || settings.Sender.DigestKey is not { Length: >= 32 } ||
-                settings.Sender.Mode is not (Providers.WhatsAppMode.MetaTest or Providers.WhatsAppMode.Simulated) ||
+                settings.Sender.Mode is not (Providers.WhatsAppMode.MetaTest or Providers.WhatsAppMode.Simulated or
+                    Providers.WhatsAppMode.MetaLive) ||
                 Environment.GetEnvironmentVariable(binding.KeyVariable) is not string key ||
                 key == settings.Sender.DigestKey || !CanonicalKey(key) || !keys.Add(key) ||
                 !ValidOverlap(binding, keys, settings.Sender.DigestKey))
             {
-                throw new InvalidOperationException("Missing utility test route or secret.");
+                throw new InvalidOperationException("Missing utility route or secret.");
             }
             var name = UtilityWire.Route(app);
             bus.ReceiveEndpoint($"{prefix}-{name}", e =>
@@ -131,6 +132,7 @@ internal static class UtilityRoutes
         using var scope = context.CreateScope();
         var handler = scope.ServiceProvider.GetRequiredService<IMessageBus>();
         var job = new UtilityJob(app, prefix + ":" + UtilityWire.Route(app), c.Message.Payload);
+        using var span = Reporting.OperationsMetrics.Receive(c.Headers.Get<string>("x-traceparent"));
         var outcome = await handler.InvokeAsync<ErrorOr<string>>(job, c.CancellationToken);
         if (outcome.IsError)
         {

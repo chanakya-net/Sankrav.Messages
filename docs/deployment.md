@@ -101,3 +101,5 @@ Use this contract for every delivery, portal, or OpenTofu mutation.
 - [Secret rotation](./runbooks/secret-rotation.md)
 - [CloudAMQP outage](./runbooks/cloudamqp-outage.md)
 - [Quarterly database restore drill](./runbooks/database-restore.md)
+
+For Phase 5, consult the [compatibility and launch record](phase-5-verification.md). This historical guide does not establish release approval.

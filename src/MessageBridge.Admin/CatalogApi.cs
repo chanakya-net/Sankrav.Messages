@@ -23,6 +23,7 @@ internal static class CatalogApi
         TestMessages.Map(api);
         DeliveryApi.Map(api);
         BudgetApi.Map(api);
+        Management.Map(api);
         app.MapPost("/product/contact", ContactAsync);
         app.MapPost("/product/contact/renewal", RenewalAsync);
         api.MapPost("/identity/rotate", async (HttpContext c, Infrastructure.Governance.ContactPolicy policy) =>

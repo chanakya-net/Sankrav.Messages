@@ -74,6 +74,8 @@ public sealed class DeliveryView
 
 public sealed class DeliveryEvent
 {
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    internal System.Text.Json.JsonDocument? TraceMetadata { get; set; }
     public Guid Id { get; set; }
     public Guid DispatchId { get; set; }
     public int Version { get; set; }

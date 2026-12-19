@@ -22,6 +22,14 @@ internal sealed class Authorization(MessageBridgeDbContext db, CatalogSettings s
         return cost >= 1_000_000_000_000m ? null : decimal.Ceiling(cost * 100000000m) / 100000000m;
     }
 
+    private static bool LiveRate(Rate rate) => rate.Category == "Utility" && UtilityWire.ValidId(rate.Market) &&
+        UtilityWire.ValidId(rate.Tier) && UtilityWire.ValidId(rate.Source) && rate.Source != "Configured" &&
+        rate.TaxPercent == 0 && rate.Fee == 0;
+
+    private Task<bool> FrozenAsync(string app) =>
+        db.Set<Reporting.Statement>().AnyAsync(s => s.Scope == settings.Scope && s.Frozen &&
+            (s.Application == "" || s.Application == app));
+
     internal async Task<AuthorizationResult> AuthorizeAsync(SendUtilityCommand c, WhatsAppAttempt? attempt)
     {
         if (!settings.Rules.Enabled)
@@ -39,6 +47,10 @@ internal sealed class Authorization(MessageBridgeDbContext db, CatalogSettings s
         {
             return new("RequestExpired");
         }
+        if (await FrozenAsync(c.ApplicationId))
+        {
+            return new("StatementFrozen");
+        }
         var reason = await new ContactPolicy(db, settings).CheckAsync(c, now);
         if (reason != null)
         {
@@ -46,7 +58,8 @@ internal sealed class Authorization(MessageBridgeDbContext db, CatalogSettings s
         }
         var rates = settings.Rules.Rates.Where(r => r.Start <= now && now < r.End && r.FreshUntil > now &&
             r.Prefix.Length > 1 && c.PhoneNumber.StartsWith(r.Prefix, StringComparison.Ordinal)).ToList();
-        if (rates.Count != 1 || Quote(rates[0]) is not decimal amount)
+        if (rates.Count != 1 || Quote(rates[0]) is not decimal amount ||
+            settings.Sender.Mode == Providers.WhatsAppMode.MetaLive && !LiveRate(rates[0]))
         {
             return new("PricingUnavailable");
         }

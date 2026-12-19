@@ -24,7 +24,7 @@
   <div class="activity-notice" id="activity-notice" role="status">{{ state.activity() }}</div>
   @if (state.account(); as account) {
     <nav class="actions" aria-label="Administration">
-      @for (item of [['templates','Templates'], ['history','Delivery history'], ['exceptions','Exceptions and audit']]; track item[0]) {
+      @for (item of choices; track item[0]) {
         <button [class.primary]="section() === item[0]" [attr.aria-current]="section() === item[0] ? 'page' : null"
           (click)="navigate(item[0])">{{ item[1] }}</button>
       }
@@ -32,8 +32,12 @@
     @for (user of [account]; track user) {
       @switch (section()) {
         @case ('history') { <mb-delivery [initial]="initial()" /> }
-        @case ('exceptions') { <mb-delivery [exceptions]="true" /> }
-        @default { <div (timeline)="timeline($event)"><mb-templates /></div> }
+        @case ('templates') { <div (timeline)="timeline($event)"><mb-templates /></div> }
+        @default {
+          <mb-operations [screen]="section()" (open)="navigate($event)" />
+          @if (section() === 'exceptions') { <mb-delivery [exceptions]="true" /> }
+          @if (section() === 'usage') { <details><summary>Delivery review and repair</summary><mb-delivery /></details> }
+        }
       }
     }
   } @else if (state.retryLogout()) {
