@@ -1,0 +1,109 @@
+@let d = draft();
+@let saved = data().saved;
+@let r = saved?.revision;
+@let locked = r && (r.status !== 'Draft' || !!r.stop);
+<div class="stack" [attr.inert]="session.pending() ? '' : null">
+  @if (writer.conflict(); as current) {
+    <details open>
+      <summary>Compare saved version and proposed edits</summary>
+      <pre>{{ current.revision.draft | json }}</pre>
+      <pre>{{ d | json }}</pre>
+      <button (click)="catalog.open(current.revision.id)">Discard edits and open saved version</button>
+    </details>
+  }
+  <div class="row">
+    <button id="back" class="link" (click)="back()">← Templates</button>
+    @if (saved) {
+      <label>Revision
+        <select #revision id="revision" (change)="switchRevision(revision)">
+          @for (item of saved.revisions; track item.id) {
+            <option [value]="item.id" [selected]="item.id === saved.revision.id">
+              {{ item.locale }} · {{ item.variant }} · v{{ item.number }} · {{ item.stop || item.status }}
+            </option>
+          }
+        </select>
+      </label>
+    }
+  </div>
+  <h1>{{ r ? title(r) : data().copy ? 'New revision or locale' : data().provider ? 'Map existing template' : 'New utility template' }}</h1>
+  @if (saved) { <mb-review id="review" [detail]="saved" (duplicate)="copy()" /> }
+  <div class="split">
+    <form ngNoForm id="edit" class="panel stack" (submit)="$event.preventDefault(); !locked && save()">
+      <div class="row">
+        <h2>Template details</h2>
+        <button #jump type="button" class="link" (click)="panel.focus()">Jump to preview ↓</button>
+      </div>
+      <fieldset class="stack" [disabled]="!!locked" (input)="changed()">
+        <div class="grid">
+          <label>Logical key<input id="key" maxlength="64" [(ngModel)]="d.key" [disabled]="!!r || !!data().copy"></label>
+          <label>Friendly name<input id="name" maxlength="100" [(ngModel)]="d.name"></label>
+        </div>
+        <label>Transaction purpose and merchant<input id="purpose" maxlength="240" [(ngModel)]="d.purpose"></label>
+        <div class="grid">
+          <label>Locale<select id="locale" [(ngModel)]="d.locale" [disabled]="!!r">
+            @for (locale of session.account()?.locales; track locale) { <option [value]="locale">{{ locale }}</option> }
+          </select></label>
+          <label>Variant<select id="variant" [(ngModel)]="d.variant" (ngModelChange)="variantChanged()" [disabled]="!!r">
+            @for (variant of variants; track variant) { <option [value]="variant">{{ variant }}</option> }
+          </select></label>
+        </div>
+        <small>Provider locale · {{ d.locale.replace('-', '_') }} · {{ d.variant }}</small>
+        <label>Variables<select id="style" [(ngModel)]="d.named">
+          <option [ngValue]="true">Named</option><option [ngValue]="false">Numbered</option>
+        </select></label>
+        @if (media()) {
+          @if (!data().provider) {
+            @for (variant of [d.variant]; track variant) {
+              <label>Synthetic sample<input #sample type="file" id="sample" accept="application/pdf,image/png,image/jpeg"
+                (change)="file = sample.files?.[0]; changed()"></label>
+            }
+            <small>{{ r?.sampleType || 'PDF up to 10 MiB or PNG / JPEG up to 5 MiB, subject to the configured limit.' }}</small>
+          }
+        } @else {
+          <label>Header · optional, 60 characters<input id="header" maxlength="60" [(ngModel)]="d.header"></label>
+          <mb-variables id="headerFields" class="stack" [fields]="d.headerFields" (changed)="changed()" />
+        }
+        <label>Body · up to 1,024 characters<textarea #body maxlength="1024" id="body" [(ngModel)]="d.body"
+          [placeholder]="'Sankrav · {{merchant}} received {{amount}}.'"></textarea></label>
+        <div class="actions">
+          <button type="button" id="insert" (click)="insert(body)">+ Insert variable</button>
+          <small ngNonBindable>Use {{merchant}} or {{1}} in display order.</small>
+        </div>
+        <mb-variables id="bodyFields" class="stack" [fields]="d.bodyFields" (changed)="changed()" />
+        <label>Footer · optional<input id="footer" maxlength="60" [(ngModel)]="d.footer"></label>
+        <small>{{ 60 - d.footer.length }} footer characters remaining</small>
+        <mb-buttons class="stack" [buttons]="d.buttons" (changed)="changed()" />
+        <h3>Proposed applications</h3>
+        <small>Selections here do not grant access.</small>
+        <div class="actions">
+          @for (app of data().apps; track app) {
+            <label class="actions"><input #product type="checkbox" name="proposed" [value]="app"
+              [checked]="d.proposed.includes(app)" (change)="propose(app, product.checked)">{{ app }}</label>
+          }
+        </div>
+      </fieldset>
+      @if (!locked) {
+        <div class="actions">
+          <button type="submit" class="primary" id="save">{{ data().provider ? 'Import mapping' : 'Save draft' }}</button>
+          <button type="button" id="validate" (click)="validate(panel)">Validate</button>
+        </div>
+      }
+    </form>
+    <aside #panel class="stack" tabindex="-1" id="preview">
+      <div class="row"><h2>Phone preview</h2><span class="pill">Simulation</span></div>
+      <div class="phone">
+        <h3>Sankrav Notifications</h3>
+        <div class="bubble">
+          <strong>{{ media() ? file?.name || r?.sampleType || d.variant : preview(d.header, d.headerFields) }}</strong>
+          {{ preview(d.body, d.bodyFields) || 'Your message will appear here.' }}
+          <small>{{ d.footer }}</small>
+          @for (button of d.buttons; track button) { <div>{{ button.label || button.type }}</div> }
+        </div>
+      </div>
+      <small>Only synthetic examples appear here. Buttons are inactive.</small>
+      <button class="link" (click)="jump.focus()">↑ Back to form</button>
+      <div id="issues" role="status">{{ issues() }}</div>
+    </aside>
+  </div>
+  @if (saved) { <mb-publication [saved]="saved" /> }
+</div>

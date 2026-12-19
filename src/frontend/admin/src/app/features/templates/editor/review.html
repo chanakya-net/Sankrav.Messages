@@ -1,0 +1,32 @@
+@let r = detail().revision;
+@let rejected = r.status === 'Rejected';
+<div class="panel stack">
+  <div class="row">
+    <div>
+      <span class="pill" [class.warn]="stale() || rejected" [class.good]="!stale() && !rejected">
+        {{ r.stop || r.status }} {{ stale() ? '· Stale' : '' }}
+      </span>
+      {{ r.category }} · {{ r.reason }} <small>Last sync {{ time(r.observed) }}</small>
+    </div>
+    <small>{{ r.providerName }} · edit {{ r.version }}</small>
+  </div>
+  @if (detail().operation; as op) {
+    @let limited = op.state === 'RateLimited';
+    <small>
+      {{ op.kind }} · {{ limited ? 'Rate limited' : op.state }} · {{ op.id }} · {{ time(op.created) }}
+      {{ op.error !== r.reason ? op.error : '' }}
+      @if (r.nextSync || (busy() && op.due)) { {{ limited ? 'Next retry' : 'Next refresh' }} {{ time(r.nextSync || op.due) }} }
+    </small>
+  }
+  <div class="actions">
+    <button id="copy" (click)="duplicate.emit()">{{ rejected ? 'Create corrected revision' : 'New revision or locale' }}</button>
+    @if (!r.stop && !(rejected && !r.providerId)) {
+      @if (r.status === 'Draft') {
+        <button class="primary" id="submit" [disabled]="!!detail().issues.length || session.dirty()"
+          (click)="change('submit')">Submit for review</button>
+      } @else {
+        <button id="sync" [disabled]="busy() || wait() > 0" (click)="change('sync')">Refresh status</button>
+      }
+    }
+  </div>
+</div>

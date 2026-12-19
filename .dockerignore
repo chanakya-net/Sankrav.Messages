@@ -40,3 +40,7 @@ docs/
 .DS_Store
 
 **/node_modules/
+
+src/MessageBridge.Admin/wwwroot/
+**/.angular/
+**/dist/

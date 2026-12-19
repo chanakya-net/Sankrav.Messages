@@ -10,13 +10,16 @@ WhatsApp and email confirmation messaging service built with .NET 10, RabbitMQ, 
 
 - **.NET 10 SDK or later** (required)
 - **Git** (required)
+- **Node.js 24.15+ (24.x) and Bun 1.4.5** for the [Angular Admin client](src/frontend/admin/README.md) and Admin host tests
 - **Docker & Docker Compose** (optional, for local application development; integration tests use Testcontainers)
 
 ### Running Tests
 
-**Unit tests** (Docker-free, ~5–8 seconds):
+**Unit tests** use the compiled dashboard for the Admin host tests. Run from the repository root.
 
 ```bash
+bun install --frozen-lockfile --ignore-scripts
+bun run build
 dotnet test MessageBridge.UnitTests.slnf -c Release
 ```
 

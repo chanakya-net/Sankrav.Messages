@@ -28,8 +28,26 @@ test('the frontend rules reject excessive size, nesting and dependencies', async
   }
 });
 
-test('template and style checks are active before the first app is scaffolded', async () => {
+test('template and style checks are active', async () => {
   assert.ok((await diagnostics('<img src="photo">', 'page.html')).includes('@angular-eslint/template/alt-text'));
   const report = await stylelint.lint({code: 'a { color: #xyz; }', codeFilename: 'src/frontend/page.scss'});
   assert.ok(report.results[0].warnings.some(w => w.rule === 'color-no-invalid-hex'));
+});
+
+test('components require a separate HTML file even with an import alias', async () => {
+  const rule = 'messagebridge/external-template';
+  const component = metadata =>
+    "import { Component as View } from '@angular/core';\n@View({" + metadata + "})\nexport class Example {}";
+  for (const invalid of ["template: '<p>inline</p>'", "'template': content", "templateUrl: './app.ts'", '']) {
+    assert.ok((await diagnostics(component(invalid))).includes(rule));
+  }
+  assert.ok(!(await diagnostics(component("templateUrl: './app.html'"))).includes(rule));
+});
+
+test('function count includes methods, callbacks and free functions', async () => {
+  const rule = 'messagebridge/function-count';
+  const code = 'export class Example { run() { return [1].map(n => n); } }\n'
+    + Array.from({ length: 18 }, (_, i) => 'export function f' + i + '() { return 1; }').join('\n');
+  assert.ok(!(await diagnostics(code)).includes(rule));
+  assert.ok((await diagnostics(code + '\nexport const extra = () => 1;')).includes(rule));
 });

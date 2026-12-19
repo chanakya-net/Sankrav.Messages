@@ -1,0 +1,83 @@
+import { inject, Injectable } from '@angular/core';
+import { Api } from '../../../core/api';
+import { SessionStore } from '../../../core/session.store';
+import { blank, fromInventory } from '../draft';
+import type { Catalog, Detail, Draft, Entry, Impact, Provider, Summary } from '../models';
+import { CatalogStore } from './catalog.store';
+
+export const base = (id: string) => '/v1/template-revisions/' + encodeURIComponent(id);
+
+@Injectable()
+export class CatalogFacade {
+  readonly state = inject(CatalogStore);
+  readonly session = inject(SessionStore);
+  readonly api = inject(Api);
+
+  restore(): void {
+    const id = new URLSearchParams(location.search).get('revision');
+    if (id && /^[0-9a-f-]{36}$/.test(id)) this.open(id);
+    else this.list();
+  }
+
+  private navigate(values: Record<string, string>, clear = false): URLSearchParams {
+    const query = new URLSearchParams(clear ? '' : location.search);
+    for (const [key, value] of Object.entries(values)) {
+      if (value) query.set(key, value);
+      else query.delete(key);
+    }
+    history.replaceState(null, '', '/templates' + (query.size ? '?' + query : ''));
+    return query;
+  }
+
+  list(values: Record<string, string> = {}, clear = false): void {
+    void this.session.run(async () => {
+      const query = this.navigate({ ...values, revision: '' }, clear);
+      const catalog = await this.api.request<Catalog>('/v1/templates?' + query);
+      this.state.show({ kind: 'list', catalog, query: Object.fromEntries(query) });
+      this.session.dirtyState(false);
+    });
+  }
+
+  inventory(): void {
+    this.session.clear();
+    this.state.show({ kind: 'import' });
+  }
+
+  search(name: string): void {
+    void this.session.run(async () => {
+      const results = await this.api.request<Provider[]>('/v1/provider-templates?name=' + encodeURIComponent(name));
+      this.state.show({ kind: 'import', results });
+    });
+  }
+
+  create(provider?: Provider, copy?: Draft): void {
+    void this.session.run(async () => {
+      const { apps } = await this.api.request<Catalog>('/v1/templates');
+      const draft = copy ? structuredClone(copy) : provider ? fromInventory(provider) : blank(this.session.account()?.locales[0] ?? '');
+      this.navigate({ revision: '' });
+      this.state.show({ kind: 'editor', data: { apps, draft, copy: !!copy, provider } });
+      this.session.dirtyState(false);
+    });
+  }
+
+  open(id: string, background = false): void {
+    void this.session.run(() => this.load(id, background));
+  }
+
+  async load(id: string, background = false): Promise<void> {
+    const path = base(id);
+    const read = <T>(url: string) => this.api.request<T>(url, 'GET', undefined, background);
+    const detail = await read<Detail>(path);
+    const [revisions, impact, history] = await Promise.all([
+      read<Summary[]>('/v1/templates/' + encodeURIComponent(detail.revision.key) + '/revisions'),
+      read<Impact>(path + '/impact'),
+      read<Entry[]>(path + '/history'),
+    ]);
+    this.navigate({ revision: id });
+    this.state.show({ kind: 'editor', data: {
+      apps: impact.rows.map(row => row.applicationId), draft: detail.revision.draft,
+      saved: { ...detail, revisions, impact, history },
+    } });
+    this.session.dirtyState(false);
+  }
+}

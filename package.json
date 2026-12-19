@@ -2,7 +2,10 @@
   "name": "messagebridge-quality",
   "private": true,
   "scripts": {
-    "lint": "eslint \"src/frontend/**/*.{ts,mts,cts,html}\" --no-error-on-unmatched-pattern --max-warnings=0 && stylelint \"src/frontend/**/*.{scss,css}\" --allow-empty-input"
+    "lint": "eslint \"src/frontend/**/*.{ts,mts,cts,html}\" --max-warnings=0 && stylelint \"src/frontend/**/*.{scss,css}\"",
+    "build": "cd src/frontend/admin && bun run build",
+    "test": "cd src/frontend/admin && bun run test",
+    "test:browser": "node tests/browser/phase2.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -11,6 +14,10 @@
     "postcss-scss": "^4.0.9",
     "stylelint": "^18.2.0",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.75.0"
-  }
+    "typescript-eslint": "^8.75.0",
+    "playwright": "^1.62.0"
+  },
+  "workspaces": [
+    "src/frontend/admin"
+  ]
 }

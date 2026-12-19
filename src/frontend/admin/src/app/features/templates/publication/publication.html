@@ -1,0 +1,51 @@
+@let r = saved().revision;
+@let impact = saved().impact;
+<div class="stack">
+  <div class="panel stack">
+    <h2>Application access</h2>
+    <div>{{ title(r) }} · {{ eligible() ? 'Ready to publish' : 'Publication requires current utility approval.' }}</div>
+    <div>Requests for this revision ·
+      @for (usage of impact.usage; track $index) { {{ usage.applicationId }} {{ usage.state }} {{ usage.count }} } @empty { None }
+    </div>
+    <small>Observed {{ time(impact.asOf) }}. Publishing changes future intake. Pinned work may finish.
+      Withdrawal blocks all waiting revisions of this variant for the selected product. Committed sends cannot be recalled.</small>
+    @for (row of rows(); track row.applicationId) {
+      <fieldset class="stack">
+        <label class="actions">
+          <input #box type="checkbox" name="app" [checked]="row.selected" (change)="row.selected = box.checked">
+          {{ row.applicationId }} · {{ row.current ? 'v' + row.current : 'None' }} → v{{ r.number }} · {{ row.waiting }} waiting
+        </label>
+        <small>{{ row.grant?.scheduleStatus }} {{ row.grant?.effective ? time(row.grant?.effective) : '' }}</small>
+        @if (row.previous; as previous) {
+          @let diff = changes(previous);
+          @if (diff.length) {
+            <details>
+              <summary>Changes · {{ diff.join(', ') }}</summary>
+              @for (key of diff; track key) {
+                <strong>{{ key }}</strong><pre>{{ previous[key] | json }} → {{ r.draft[key] | json }}</pre>
+              }
+            </details>
+          } @else { Same wording and schema }
+        } @else { No current revision }
+        <strong role="status">{{ row.result }}</strong>
+      </fieldset>
+    }
+    <div class="grid">
+      <label>Reason · no customer data<input #reason id="reason" maxlength="160"></label>
+      <label>Publish at · local time, blank for now<input #when type="datetime-local" id="when"></label>
+    </div>
+    <div class="actions">
+      <button class="primary" id="publish" [disabled]="!eligible()" (click)="change('Publish', reason, when.value)">Publish selected</button>
+      <button id="withdraw" (click)="change('Withdraw', reason)">Withdraw selected</button>
+      @if (!r.stop) { <button class="danger" id="disable" (click)="change('Disable', reason)">Disable revision</button> }
+      @if (r.stop !== 'Retired') { <button class="danger" id="retire" (click)="change('Retire', reason)">Retire revision</button> }
+    </div>
+  </div>
+  <div class="panel stack">
+    <h2>Change history</h2>
+    @for (entry of saved().history; track $index) {
+      <p><strong>{{ entry.action }}</strong> · {{ entry.actor }} · {{ time(entry.at) }} · {{ entry.applicationId }} {{ entry.reason }}
+        <br><small>{{ entry.before || '—' }} → {{ entry.after || '—' }} · version {{ entry.version }}</small></p>
+    } @empty { No changes recorded. }
+  </div>
+</div>

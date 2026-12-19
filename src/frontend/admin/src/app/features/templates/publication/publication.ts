@@ -1,0 +1,88 @@
+import { JsonPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal } from '@angular/core';
+import { Failure } from '../../../core/api';
+import { Dialog } from '../../../shared/dialog';
+import { time } from '../../../shared/time';
+import { title } from '../draft';
+import type { Draft, EditorData, Grant, Product } from '../models';
+import { base, CatalogFacade } from '../store/catalog.facade';
+
+type Action = 'Publish' | 'Withdraw' | 'Disable' | 'Retire';
+type Selection = Product & { selected: boolean; result: string };
+
+@Component({
+  selector: 'mb-publication',
+  imports: [JsonPipe],
+  templateUrl: './publication.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class Publication {
+  readonly saved = input.required<NonNullable<EditorData['saved']>>();
+  readonly catalog = inject(CatalogFacade);
+  readonly session = this.catalog.session;
+  private readonly dialog = inject(Dialog);
+  readonly time = time;
+  readonly title = title;
+  readonly rows = linkedSignal(() => this.saved().impact.rows.map(row => ({
+    ...row, selected: this.saved().revision.draft.proposed.includes(row.applicationId), result: '',
+  })));
+  readonly active = computed(() => {
+    const id = this.saved().revision.id;
+    return this.rows().filter(row => row.grant?.current === id || row.grant?.scheduled === id || row.waiting);
+  });
+
+  eligible(): boolean {
+    const r = this.saved().revision;
+    return !r.stop && r.status === 'Approved' && r.category === 'UTILITY'
+      && Date.now() - Date.parse(r.observed ?? '') < (this.session.account()?.freshMinutes ?? 0) * 60000;
+  }
+
+  changes(previous: Draft): (keyof Draft)[] {
+    const keys: (keyof Draft)[] = ['header', 'body', 'headerFields', 'bodyFields', 'buttons', 'footer', 'named'];
+    return keys.filter(key => JSON.stringify(previous[key]) !== JSON.stringify(this.saved().revision.draft[key]));
+  }
+
+  async change(action: Action, input: HTMLInputElement, when = ''): Promise<void> {
+    const reason = input.value.trim();
+    if (!reason) {
+      input.focus();
+      return this.session.setNotice('Provide a reason.');
+    }
+    if (this.session.dirty()) return this.session.setNotice('Save your edits first.');
+    const stop = action === 'Disable' || action === 'Retire';
+    const selected = stop ? this.active() : this.rows().filter(row => row.selected);
+    if (!stop && !selected.length) return this.session.setNotice('Select at least one application.');
+    const apps = selected.map(row => row.applicationId).join(', ');
+    const effective = when ? new Date(when).toISOString() : null;
+    const scope = stop ? 'All pinned work and active applications including ' + (apps || 'none') : apps;
+    const r = this.saved().revision;
+    const description = [title(r), scope, effective ? time(effective) : 'Immediately', reason].join(' · ');
+    if (!await this.dialog.ask(action + '?', description, ['Cancel', action])) return;
+    await this.session.run(async () => {
+      if (stop) {
+        await this.catalog.api.request(base(r.id) + '/' + action.toLowerCase(), 'POST', { reason, version: r.version });
+      } else {
+        for (const row of selected) await this.grant(row, action, reason, effective);
+        if (selected.some(row => row.selected)) return;
+      }
+      await this.catalog.load(r.id);
+      this.session.setNotice('Access changes saved.');
+    });
+  }
+
+  private async grant(row: Selection, action: Action, reason: string, effective: string | null): Promise<void> {
+    const r = this.saved().revision;
+    const path = '/v1/applications/' + row.applicationId + '/template-grants/' + r.key + '/' + r.locale;
+    const change = { revision: r.id, variant: r.variant, version: row.grant?.version ?? 0, action, reason, effective };
+    try {
+      row.grant = await this.catalog.api.request<Grant>(path, 'PUT', change);
+      row.selected = false;
+      row.result = 'Saved';
+    } catch (error) {
+      if (!(error instanceof Failure) || error.unavailable || [401, 403].includes(error.status)) throw error;
+      row.result = error.message;
+      await this.session.report(error);
+    }
+    this.rows.update(rows => [...rows]);
+  }
+}

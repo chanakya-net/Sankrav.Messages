@@ -4,9 +4,11 @@ This is a private test system. Customer traffic and live spending stay disabled.
 
 ## Start the local catalog
 
-Use a dedicated PostgreSQL 17 database and .NET SDK 10.0.302 or a compatible feature-band patch. For the default local development database, start PostgreSQL with `docker compose up -d --wait postgres`. Adjust the connection below for a separate database or changed Compose settings. Inspect counts with [the read-only inventory](../scripts/db/phase1-inventory.sql) before upgrading a populated database.
+Build the [Angular client](../src/frontend/admin/README.md) from the repository root using Node.js 24.15+ (24.x) and Bun 1.4.5. Use a dedicated PostgreSQL 17 database and .NET SDK 10.0.302 or a compatible feature-band patch. For the default local development database, start PostgreSQL with `docker compose up -d --wait postgres`. Adjust the connection below for a separate database or changed Compose settings. Inspect counts with [the read-only inventory](../scripts/db/phase1-inventory.sql) before upgrading a populated database.
 
 ```bash
+bun install --frozen-lockfile --ignore-scripts
+bun run build
 export Database__Host=127.0.0.1 Database__Port=5436
 export Database__Database=messagebridge_dev Database__Username=dev Database__Password=dev
 export MessageBridge__WhatsApp__Mode=Simulated
