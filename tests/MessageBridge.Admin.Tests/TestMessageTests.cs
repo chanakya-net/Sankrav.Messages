@@ -222,7 +222,7 @@ public sealed class TestMessageTests
         return r;
     }
 
-    private static async Task<HttpClient> ConfigureAsync(AdminHost host)
+    internal static async Task<HttpClient> ConfigureAsync(AdminHost host)
     {
         var settings = host.Services.GetRequiredService<CatalogSettings>();
         settings.Sender.Mode = WhatsAppMode.MetaTest;
@@ -245,7 +245,7 @@ public sealed class TestMessageTests
         return browser;
     }
 
-    private sealed class Capture : IMessageBridgePublisher
+    internal sealed class Capture : IMessageBridgePublisher
     {
         internal bool Timeout { get; init; }
         internal int Count { get; private set; }

@@ -15,6 +15,8 @@ public sealed class WhatsAppDispatch
     public string? Reason { get; set; }
     public DateTimeOffset? PrepareUntil { get; set; }
     public bool SimulatedHold { get; set; }
+    public bool Legacy { get; set; }
+    public bool ProjectionDue { get; set; } = true;
     public int Conflicts { get; set; }
     public Guid ProcessingId { get; set; }
     public required string ApplicationId { get; set; }
@@ -32,6 +34,8 @@ public sealed class WhatsAppDispatch
     {
         var dispatch = model.Entity<WhatsAppDispatch>();
         dispatch.ToTable("whatsapp_dispatch");
+        dispatch.HasIndex(x => new { x.Scope, x.ProjectionDue, x.Id });
+        dispatch.HasIndex(x => new { x.Scope, x.TransactionReference });
         dispatch.HasOne<MessageProcessingRecord>().WithOne().HasForeignKey<WhatsAppDispatch>(d => d.ProcessingId)
             .OnDelete(DeleteBehavior.Restrict);
         dispatch.Property(d => d.Version).IsConcurrencyToken();

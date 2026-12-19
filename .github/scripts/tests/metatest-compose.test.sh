@@ -22,6 +22,8 @@ docker compose --env-file .env.metatest -f docker-compose.metatest.yml config --
   .services.admin.environment.Admin__TestMessages == "true" and
   .services.admin.ports[0].published == "5188" and
   .services.worker.ports[0].published == "5281" and
+  .services.worker.environment.Delivery__KeyDirectory == "/worker-keys" and
+  (.services.worker.volumes | any(.source == "worker-keys" and .target == "/worker-keys")) and
   ([.services.admin, .services.worker] | all(
     (.ports | length) == 1 and .ports[0].host_ip == "127.0.0.1" and
     .environment.MessageBridge__WhatsApp__Mode == "MetaTest" and
@@ -29,3 +31,10 @@ docker compose --env-file .env.metatest -f docker-compose.metatest.yml config --
     .environment.Database__Database == "messagebridge_metatest" and
     .environment.MB_META_DIGEST != .environment.MB_META_ROUTE
   ))' >/dev/null
+docker compose --env-file .env.metatest -f docker-compose.metatest.yml --profile callbacks config --format json | jq -e '
+  .services.webhooks |
+  (.ports | length) == 2 and
+  (.ports | all(.host_ip == "127.0.0.1")) and
+  (.ports | any(.target == 8080 and .published == "5189")) and
+  (.ports | any(.target == 8091 and .published == "5190")) and
+  (.environment | has("MB_META_TOKEN") or has("MB_META_ROUTE") or has("MB_META_RECIPIENT") | not)' >/dev/null

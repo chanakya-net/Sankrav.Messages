@@ -25,4 +25,7 @@ public sealed record WhatsAppReceipt(
     string? ProviderStatus = null,
     int? ProviderCode = null,
     int? ProviderSubcode = null,
-    string? TraceReference = null);
+    string? TraceReference = null)
+{
+    public DateTimeOffset? RetryAfter { get; init; }
+}

@@ -53,7 +53,7 @@ internal sealed class PreparationSweep(IServiceScopeFactory services, CatalogSet
             await catalog.CommitAsync(tx);
         }
         var uploads = db.Set<MediaPreparation>().Where(m => m.Sender == settings.Sender.PhoneNumberId &&
-            dispatches.Any(d => d.Id == m.DispatchId && (d.State == "Blocked" || d.State == "Rejected")));
+            dispatches.Any(d => d.Id == m.DispatchId && (d.State == "Blocked" || d.State == "Rejected" || d.State == "Parked")));
         // Walk past failed deletes even when an entire page fails. Each receipt is attempted once per sweep.
         var pending = uploads.Where(m => m.MediaId != null && m.State != "Deleted");
         Guid? after = null;

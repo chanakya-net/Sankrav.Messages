@@ -13,6 +13,51 @@ namespace MessageBridge.IntegrationTests;
 public sealed class ConcurrentCatalogTests(IntegrationEnvironmentFixture fixture)
 {
     [Fact]
+    public async Task Refresh_candidate_already_scheduled_by_another_host_is_left_untouched()
+    {
+        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        var db = scenario.DbContext;
+        var settings = new CatalogSettings { Sender = new WhatsAppOptions { Mode = WhatsAppMode.Simulated } };
+        await CatalogFixtures.SeedAsync(db, settings);
+        var catalog = new TemplateCatalog(db, settings);
+        var revision = await catalog.Revisions.SingleAsync(r => r.Key == "payment_received" && r.Variant == "Text" && r.Locale == "en-US");
+        revision.Status = "Approved";
+        revision.ProviderId = "provider";
+        var due = DateTimeOffset.FromUnixTimeSeconds(1700000000);
+        var item = new DeliveryItem
+        {
+            Scope = settings.Scope,
+            Kind = "Template",
+            Match = "Refresh",
+            ProviderId = revision.ProviderId,
+            Id = "refresh",
+            Due = due,
+            Received = due
+        };
+        db.Add(item);
+        await db.SaveChangesAsync();
+        var operation = await catalog.QueueAsync(revision.Id, revision.Version, false, "system");
+        var options = new DbContextOptionsBuilder<MessageBridgeDbContext>().UseNpgsql(db.Database.GetConnectionString()).Options;
+        await using var replica = new MessageBridgeDbContext(options);
+        await replica.Database.OpenConnectionAsync();
+        var pid = ((Npgsql.NpgsqlConnection)replica.Database.GetDbConnection()).ProcessID;
+        await using var tx = await catalog.LockAsync();
+        var competing = new TemplateCatalog(replica, settings).ScheduleAsync();
+        var blocked = db.Database.SqlQuery<bool>($"SELECT pg_backend_pid() = ANY(pg_blocking_pids({pid})) AS \"Value\"");
+        await IntegrationEnvironmentFixture.PollUntilAssertedAsync(() => blocked.SingleAsync(),
+            "The second host did not wait for the catalog transaction.");
+        item.Match = "Scheduled";
+        operation.State = "Running";
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        await competing;
+        await db.Entry(item).ReloadAsync();
+        item.Match.ShouldBe("Scheduled");
+        item.Due.ShouldBe(due);
+        (await catalog.Operations.CountAsync()).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Two_replicas_claim_one_operation_and_one_grant_version()
     {
         await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);

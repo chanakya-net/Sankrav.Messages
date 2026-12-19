@@ -28,6 +28,7 @@ public sealed class MessageBridgeDbContext(DbContextOptions<MessageBridgeDbConte
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
         WhatsAppDispatch.Configure(modelBuilder);
+        DeliveryItem.Configure(modelBuilder);
         Catalog.CatalogModel.Configure(modelBuilder);
         modelBuilder.ApplyConfiguration(new MessageProcessingRecordConfiguration());
     }

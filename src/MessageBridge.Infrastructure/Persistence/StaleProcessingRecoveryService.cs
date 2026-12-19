@@ -23,21 +23,45 @@ public sealed class StaleProcessingRecoveryService(
             return;
         }
 
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+        do
+        {
+            try
+            {
+                await RecoverAsync(cancellationToken);
+            }
+            catch (Exception error) when (error is Npgsql.NpgsqlException or DbUpdateException or TimeoutException or IOException)
+            {
+                // A subsequent sweep rechecks the row version and current state.
+            }
+        } while (await timer.WaitForNextTickAsync(cancellationToken));
+    }
+
+    private async Task RecoverAsync(CancellationToken cancellationToken)
+    {
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
         var threshold = DateTimeOffset.UtcNow - TimeSpan.FromMinutes(_options.StaleThresholdMinutes);
         var stale = await context.Set<MessageProcessingRecord>()
             .Where(record => StaleStatuses.Contains(record.Status) && record.UpdatedAt < threshold)
-            .ToListAsync(cancellationToken);
+            .OrderBy(r => r.UpdatedAt).Take(500).ToListAsync(cancellationToken);
 
         if (stale.Count == 0)
         {
             return;
         }
 
+        var ids = stale.Select(r => r.Id).ToArray();
+        var states = await context.Set<WhatsAppDispatch>().Where(d => ids.Contains(d.ProcessingId))
+            .ToDictionaryAsync(d => d.ProcessingId, d => d.State, cancellationToken);
         var now = DateTimeOffset.UtcNow;
         foreach (var record in stale)
         {
-            record.Status = ProcessingStatus.Abandoned;
+            var state = states.GetValueOrDefault(record.Id);
+            if (state is "RetryScheduled" or "Submitting" or "Preparing")
+            {
+                continue;
+            }
+            record.Status = state is "Accepted" or "Simulated" ? ProcessingStatus.Completed : ProcessingStatus.Abandoned;
             record.UpdatedAt = now;
             record.ProcessedAt = now;
         }

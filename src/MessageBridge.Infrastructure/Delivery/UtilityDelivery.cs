@@ -15,8 +15,10 @@ using Npgsql;
 
 namespace MessageBridge.Infrastructure.Delivery;
 
-internal sealed class UtilityDelivery(MessageBridgeDbContext db, TemplateCatalog catalog, CatalogSettings settings,
-    IPrivateFiles files, MediaClient media, MetaCloudApiSender provider) : IUtilityDelivery
+internal delegate Task<WhatsAppReceipt> SubmitUtility(WhatsAppMessage message, object template, CancellationToken token);
+
+internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, TemplateCatalog catalog, CatalogSettings settings,
+    IPrivateFiles files, MediaClient media, SubmitUtility submit) : IUtilityDelivery
 {
     private sealed record Claim(WhatsAppDispatch Dispatch, MessageProcessingRecord Record, Revision? Revision,
         RegisteredFile? File, MediaPreparation? Media);
@@ -226,10 +228,15 @@ internal sealed class UtilityDelivery(MessageBridgeDbContext db, TemplateCatalog
     private async Task<string?> RecheckAsync(SendUtilityCommand c, Claim claim)
     {
         var d = claim.Dispatch;
+        if (await RecoveryGate.PausedAsync(db, settings))
+        {
+            return "SenderPaused";
+        }
         var product = await catalog.Products.SingleOrDefaultAsync(p => p.ApplicationId == c.ApplicationId);
-        var grant = await catalog.Grants.SingleAsync(g => g.Id == d.GrantId);
+        var grant = await catalog.Grants.SingleOrDefaultAsync(g => g.Id == d.GrantId);
         var r = await catalog.FindAsync(d.RevisionId!.Value);
-        if (product == null || !product.Tenants.Contains(c.TenantId) || grant.Epoch != d.GrantEpoch || grant.Current == null)
+        if (product == null || !product.Tenants.Contains(c.TenantId) || grant == null ||
+            grant.Epoch != d.GrantEpoch || grant.Current != d.RevisionId)
         {
             return "TemplateNotAssigned";
         }
@@ -301,10 +308,16 @@ internal sealed class UtilityDelivery(MessageBridgeDbContext db, TemplateCatalog
             db.Add(attempt);
             await catalog.CommitAsync(tx);
         }
+        return await PostAsync(c, claim, attempt, template, token);
+    }
+
+    private async Task<string> PostAsync(SendUtilityCommand c, Claim claim, WhatsAppAttempt attempt, object template,
+        CancellationToken token)
+    {
         var message = new WhatsAppMessage(c.MessageId, c.PhoneNumber, claim.Revision!.ProviderName, c.LanguageCode,
             null, c.CorrelationId, c.RequestedAtUtc.ToDateTimeOffset(), attempt.CallbackReference);
-        var receipt = await provider.SubmitAsync(message, template, token);
-        return await RecordAsync(claim, attempt, receipt);
+        var receipt = await submit(message, template, token);
+        return await RecordAsync(claim, attempt, receipt, c);
     }
 
     private static void Complete(Claim claim, string state, string? reason)
@@ -333,7 +346,8 @@ internal sealed class UtilityDelivery(MessageBridgeDbContext db, TemplateCatalog
         }
     }
 
-    private async Task<string> RecordAsync(Claim claim, WhatsAppAttempt attempt, WhatsAppReceipt receipt)
+    private async Task<string> RecordAsync(Claim claim, WhatsAppAttempt attempt, WhatsAppReceipt receipt,
+        SendUtilityCommand command)
     {
         attempt.Result = receipt.Outcome.ToString();
         attempt.ErrorCode = receipt.ErrorCode;
@@ -343,15 +357,20 @@ internal sealed class UtilityDelivery(MessageBridgeDbContext db, TemplateCatalog
         attempt.ProviderCode = receipt.ProviderCode;
         attempt.ProviderSubcode = receipt.ProviderSubcode;
         attempt.TraceReference = receipt.TraceReference;
-        Complete(claim, attempt.Result, receipt.ErrorCode);
         try
         {
+            await RecoveryGate.RecordIncidentAsync(db, settings, attempt);
+            await FinishAsync(claim, attempt, receipt, command);
             await db.SaveChangesAsync(CancellationToken.None);
             return attempt.Result;
         }
         catch (Exception e) when (e is DbUpdateException or NpgsqlException or TimeoutException)
         {
             db.ChangeTracker.Clear();
+            if (await DurableWhatsAppSender.PreserveReceiptAsync(db, attempt))
+            {
+                return "Accepted";
+            }
             await DurableWhatsAppSender.HoldAsync(db, attempt.DispatchId, "ReceiptWriteFailed", CancellationToken.None);
             return await db.Set<WhatsAppDispatch>().Where(d => d.Id == attempt.DispatchId).Select(d => d.State).SingleAsync();
         }

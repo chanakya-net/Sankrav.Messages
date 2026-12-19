@@ -139,11 +139,12 @@ internal sealed class Scenario : IDisposable, IPrivateFiles
         return c;
     }
 
-    internal Task<string> SendAsync(SendUtilityCommand c)
+    internal UtilityDelivery Sender(SubmitUtility submit) => new(Db, Catalog, Settings, this, Media, submit);
+
+    internal Task<string> SendAsync(SendUtilityCommand c, SubmitUtility? submit = null)
     {
         Db.ChangeTracker.Clear();
-        var sender = new UtilityDelivery(Db, Catalog, Settings, this, new MediaClient(_http, Settings),
-            new MetaCloudApiSender(_http, Options.Create(Settings.Sender)));
+        var sender = Sender(submit ?? new MetaCloudApiSender(_http, Options.Create(Settings.Sender)).SubmitAsync);
         var job = new UtilityJob("retail", "route", UtilityWire.Seal(c, "route", _secret).Payload);
         return sender.DeliverAsync(job, default);
     }

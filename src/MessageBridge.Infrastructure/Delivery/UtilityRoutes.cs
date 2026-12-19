@@ -16,6 +16,13 @@ internal static class UtilityRoutes
         services.AddSingleton(settings);
         services.AddSingleton<IValidator<UtilityJob>, UtilityValidator>();
         services.AddScoped<TemplateCatalog>();
+        services.AddHttpClient<CatalogClient>(c =>
+        {
+            c.Timeout = TimeSpan.FromSeconds(30);
+            c.MaxResponseContentBufferSize = 2 * 1024 * 1024;
+        }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() =>
+            new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+        services.AddScoped<SubmitUtility>(sp => sp.GetRequiredService<Providers.MetaCloudApiSender>().SubmitAsync);
         services.AddScoped<UtilityDelivery>();
         services.AddSingleton<IUtilityDelivery, UtilityExecutor>();
         services.AddSingleton<IPrivateFiles, AzureFiles>();

@@ -2,6 +2,7 @@ using MessageBridge.Domain.Processing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Logging;
 
 namespace MessageBridge.Infrastructure.Persistence;
 
@@ -11,16 +12,18 @@ public sealed class ProcessingHistoryCleanupService : BackgroundService
     private readonly IDbContextFactory<MessageBridgeDbContext> _contextFactory;
     private readonly IHostEnvironment _environment;
     private readonly TimeSpan _interval;
+    private readonly ILogger<ProcessingHistoryCleanupService>? _logger;
 
     public ProcessingHistoryCleanupService(
         IDbContextFactory<MessageBridgeDbContext> contextFactory,
         IOptions<MessageProcessingHistoryOptions> options,
-        IHostEnvironment environment)
+        IHostEnvironment environment, ILogger<ProcessingHistoryCleanupService>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _contextFactory = contextFactory;
         _options = options.Value;
         _environment = environment;
+        _logger = logger;
         _interval = TimeSpan.FromMilliseconds(_options.CleanupIntervalMilliseconds);
     }
 
@@ -28,9 +31,28 @@ public sealed class ProcessingHistoryCleanupService : BackgroundService
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            await CleanupAsync(stoppingToken);
+            try
+            {
+                await CleanupAsync(stoppingToken);
+            }
+            catch (Exception ex) when (ex is System.Data.Common.DbException or TimeoutException or DbUpdateException
+                or IOException or System.Net.Sockets.SocketException or InvalidOperationException)
+            {
+                _logger?.LogWarning("Processing history cleanup interrupted. Retrying at the next interval.");
+            }
             await Task.Delay(_interval, stoppingToken);
         }
+    }
+
+    internal static async Task CleanupDeliveryAsync(MessageBridgeDbContext db, int limit, CancellationToken token)
+    {
+        var cutoff = DateTimeOffset.UtcNow.AddDays(-30);
+        var expired = DateTimeOffset.UtcNow.AddMinutes(-5);
+        await db.Set<DeliveryEvent>().Where(e => e.Published < cutoff).OrderBy(e => e.Published).Take(limit).ExecuteDeleteAsync(token);
+        await db.Set<DeliveryItem>().Where(i => i.Match == "Scheduled" && i.Received < cutoff)
+            .OrderBy(i => i.Received).Take(limit).ExecuteDeleteAsync(token);
+        await db.Set<DeliveryReview>().Where(r => r.Action == "Preview" && r.At < expired &&
+            !db.Set<DeliveryLink>().Any(l => l.PreviewId == r.Id)).OrderBy(r => r.At).Take(limit).ExecuteDeleteAsync(token);
     }
 
     private async Task CleanupAsync(CancellationToken cancellationToken)
@@ -45,6 +67,10 @@ public sealed class ProcessingHistoryCleanupService : BackgroundService
             ? _options.ProductionRetentionHours
             : _options.DevelopmentRetentionHours;
         var cutoff = DateTimeOffset.UtcNow - TimeSpan.FromHours(retentionHours);
+        if (context.Database.IsRelational())
+        {
+            await CleanupDeliveryAsync(context, _options.CleanupBatchSize, cancellationToken);
+        }
         var stale = await context.Set<MessageProcessingRecord>()
             .Where(record =>
                 !context.Set<WhatsAppDispatch>().Any(d => d.ProcessingId == record.Id) &&

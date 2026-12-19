@@ -1,4 +1,5 @@
 using MassTransit;
+using MessageBridge.Infrastructure.Delivery;
 using MessageBridge.Contracts.V2;
 using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Persistence;
@@ -9,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace MessageBridge.Admin;
 
 internal sealed record TestRequest(Guid RequestId, string Template, Guid? Revision, int Version, bool Confirmed);
-internal sealed record TestResult(Guid RequestId, string State);
+internal sealed record TestResult(Guid RequestId, string State, Guid? DispatchId = null);
 
 internal static class TestMessages
 {
@@ -112,7 +113,7 @@ internal static class TestMessages
         return Results.Accepted(value: new TestResult(request.RequestId, state));
     }
 
-    private static async Task<string> PublishAsync(IMessageBridgePublisher publisher, Guid id, SendUtilityCommand? command, string phone)
+    internal static async Task<string> PublishAsync(IMessageBridgePublisher publisher, Guid id, SendUtilityCommand? command, string phone)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         try
@@ -150,9 +151,14 @@ internal static class TestMessages
     private static async Task<TestResult> ResultAsync(MessageBridgeDbContext db, Guid id, string scope)
     {
         var reference = id.ToString();
-        var state = await db.Set<WhatsAppDispatch>().Where(d => d.TransactionReference == reference &&
+        var dispatch = await db.Set<WhatsAppDispatch>().Where(d => d.TransactionReference == reference &&
             d.TenantId == Tenant && d.Policy == "MetaTest" && (d.Scope == null || d.Scope == scope))
-            .Select(d => d.State).FirstOrDefaultAsync();
-        return new TestResult(id, state ?? "Unconfirmed");
+            .FirstOrDefaultAsync();
+        if (dispatch == null)
+        {
+            return new TestResult(id, "Unconfirmed");
+        }
+        var view = await db.Set<DeliveryView>().FindAsync(dispatch.Id);
+        return new TestResult(id, view?.State ?? DeliveryProjection.Fallback(dispatch), dispatch.Scope == null ? null : dispatch.Id);
     }
 }

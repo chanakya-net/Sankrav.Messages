@@ -1,0 +1,141 @@
+<section class="stack delivery" [attr.inert]="session.pending() ? '' : null">
+  @if (stale()) { <p role="alert">Data may be out of date. Refresh to check the latest evidence.</p> }
+  @if (store.detail(); as d) {
+    <div class="row">
+      <button (click)="back(d.id)">← Back to results</button>
+      <button (click)="load(d.id)">Refresh timeline</button>
+    </div>
+    <div class="panel stack">
+      <span class="eye">{{ d.applicationId }} · {{ d.tenantId }} · {{ d.environment }} · {{ d.policy }}</span>
+      <div class="row"><h1 id="delivery-heading" tabindex="-1">{{ d.templateRevision }}</h1><strong class="pill" role="status">{{ d.state }}</strong></div>
+      <p>Request {{ d.messageId }} · {{ d.locale }} · {{ d.destination || 'Destination withheld' }}</p>
+      @if (d.state === 'Unverified') { <p>Historical request. Submission could not be verified. Do not resend.</p> }
+      @if (d.reason === 'LateReceipt') { <p>Late evidence arrived after the submission lease expired.</p> }
+      <p>Processing {{ d.processing }} · Requested {{ time(d.createdAt) }} · Expires {{ time(d.expiresAt) }}</p>
+      @if (d.conflict) { <strong role="alert">Conflicting evidence. Review all provider events before acting.</strong> }
+      @if (d.state === 'Unknown') { <strong>WhatsApp may have received this message. No automatic resend.</strong> }
+      @if (d.state === 'Accepted') { <p>WhatsApp accepted the message. Delivery remains unconfirmed.</p> }
+      @if (d.policy === 'MetaTest' && !d.callbacks) { <p>Delivery callbacks are not configured for this environment.</p> }
+      @if (d.reason) { <small>{{ d.reason }}</small> }
+    </div>
+    <div class="split">
+      <section class="panel stack">
+        <h2>Delivery timeline</h2>
+        @for (attempt of d.attempts; track attempt.number) {
+          <article class="stack attempt">
+            <strong>Attempt {{ attempt.number }} · {{ attempt.result }}</strong>
+            <p>Submitted {{ time(attempt.startedAt) }}</p>
+            @if (attempt.acceptedAt) { <p>Accepted {{ time(attempt.acceptedAt) }}</p> }
+            @if (attempt.errorCode) { <p>{{ attempt.errorCode }} {{ attempt.providerCode }}</p> }
+            @for (fact of d.facts; track $index) {
+              @if (fact.attempt === attempt.number) {
+                <div>
+                  <strong class="capitalize">{{ fact.kind }} {{ fact.code }}</strong>
+                  <p>Provider {{ time(fact.providerTime) }}</p><small>Received {{ time(fact.received) }}</small>
+                </div>
+              }
+            }
+            <small>{{ attempt.nextEligibleAt ? 'Next eligible ' + time(attempt.nextEligibleAt) : 'No retry scheduled' }}</small>
+          </article>
+        } @empty { <p>No submission recorded.</p> }
+      </section>
+      <section class="panel stack">
+        <h2>Investigation</h2>
+        @if (store.preview(); as preview) {
+          @if (preview.decision; as decision) {
+            <p>{{ decision.current }} → {{ decision.proposed }} · {{ decision.attempts }} attempts · {{ decision.facts }} callbacks</p>
+            <p>{{ decision.explanation }}</p>
+          }
+          <p role="status">{{ preview.decision?.canRepair ? '' : preview.blocker }} Recording a review does not change delivery or send a message.</p>
+          <small>Preview expires {{ time(preview.expires) }}</small>
+          <label>Review reason<input id="review-reason" #reason (input)="reason.value" maxlength="160" placeholder="Exclude personal details"></label>
+          <div class="actions">
+            <button (click)="store.previewResult(null); focusNext('preview-recovery')">Cancel</button>
+            <button class="primary" [disabled]="!reason.value.trim()" (click)="review(d.id, preview.previewId, reason.value)">Record review</button>
+          </div>
+          @if (preview.decision?.canRepair) {
+            <button [disabled]="!reason.value.trim()" (click)="review(d.id, preview.previewId, reason.value, false, true)">
+              Rebuild status from verified evidence
+            </button>
+          }
+          @if (preview.resend) {
+            <strong>Send one more real hello_world greeting to {{ session.account()?.testRecipient }}?</strong>
+            <label class="actions"><input #risk type="checkbox" (change)="risk.checked">
+              The original may still arrive. I accept the risk of a duplicate.</label>
+            <button [disabled]="!risk.checked || !reason.value.trim()" (click)="review(d.id, preview.previewId, reason.value, risk.checked)">
+              Confirm one linked resend
+            </button>
+          }
+        } @else if (d.projected) {
+          <button id="preview-recovery" (click)="preview(d.id)">Preview recovery</button>
+        } @else { <p>Awaiting a verified status projection. Review is unavailable.</p> }
+        @for (link of d.links; track link.child) {
+          <div><strong>Linked request · {{ link.state }}</strong><p>Original {{ link.parent }}</p><p>New {{ link.child }}</p></div>
+        }
+        <h2>Audit history</h2>
+        @for (entry of d.audit; track $index) {
+          <div><strong>{{ entry.action }} · {{ entry.actor }}</strong><p>{{ entry.reason }}</p><small>{{ time(entry.at) }}</small></div>
+        } @empty { <small>No reviews recorded.</small> }
+      </section>
+    </div>
+  }
+  <div class="stack" [hidden]="!!store.detail()">
+    <div class="row">
+      <div><span class="eye">WhatsApp · Operations</span><h1>{{ exceptions() ? 'Exceptions and audit' : 'Delivery history' }}</h1></div>
+      <button (click)="load()">Refresh</button>
+    </div>
+    <form #filters class="panel stack" (submit)="$event.preventDefault(); apply(filters)">
+      <div class="filters">
+        <label>Request ID<input name="request"></label>
+        <label>Application<input name="application"></label>
+        <label>Merchant<input name="merchant"></label>
+        <label>Template revision<input name="template"></label>
+        <label>UTC date<input name="date" type="date"></label>
+        <label>Status<select name="state"><option value="">All</option>
+          @for (state of statuses; track state) { <option>{{ state }}</option> }
+        </select></label>
+      </div>
+      <div class="row">
+        <label class="actions"><input type="checkbox" name="conflict" value="true"> Conflicting evidence only</label>
+        <div class="actions"><button type="button" (click)="filters.reset(); apply(filters)">Clear</button>
+          <button class="primary">Apply filters</button></div>
+      </div>
+    </form>
+    @if (store.results(); as result) {
+      <small role="status">Updated {{ time(result.asOf) }} · Page {{ page + 1 }}</small>
+      @if (result.incident; as incident) {
+        <section class="panel stack">
+          <strong role="alert">Sender paused · {{ incident.code }} · {{ time(incident.opened) }}</strong>
+          <p>Repair the credentials or permission issue and verify a separately authorized test before resuming.</p>
+          <label>Repair record<input #repair maxlength="160" (input)="repair.value"></label>
+          <label class="actions"><input #verified type="checkbox" (change)="verified.checked"> I verified the canary.</label>
+          <button [disabled]="!verified.checked || !repair.value.trim()" (click)="resume(incident.id, repair.value, verified.checked)">
+            Resume sender
+          </button>
+        </section>
+      }
+      @for (resume of result.resumes; track $index) {
+        <p class="panel">Sender resumed · {{ resume.actor }} · {{ time(resume.resumed) }} · {{ resume.reason }}</p>
+      }
+      @for (issue of result.issues; track $index) {
+        <p class="panel">{{ issue.match === 'Waiting' ? 'Unmatched callback' : 'Quarantined callback' }} · {{ time(issue.received) }} · {{ age(issue.received, result.asOf) }}
+          · {{ issue.match === 'Waiting' ? 'Check sender and receipt matching.' : 'Check callback scope and format.' }}</p>
+      }
+      @for (row of result.rows; track row.id) {
+        <article class="panel delivery-row">
+          <div><strong>{{ row.applicationId }} · {{ row.tenantId }}</strong><p>{{ row.templateRevision }}</p></div>
+          <div>{{ row.messageId }}<br><small>{{ time(row.createdAt) }}</small></div>
+          <div><strong>{{ row.state }}</strong> · {{ row.attempts }} {{ row.attempts === 1 ? 'attempt' : 'attempts' }}<br><small>Processing {{ row.processing }}</small>
+            @if (exceptions()) { <p>{{ age(row.createdAt, result.asOf) }} · {{ row.reason || row.state }} · {{ nextAction(row) }}</p> }
+            @if (row.conflict) { <p>Conflicting evidence</p> }
+          </div>
+          <button [id]="'delivery-' + row.id" (click)="load(row.id)">View timeline</button>
+        </article>
+      } @empty { <p class="panel">No matching requests. Try another filter.</p> }
+      <div class="actions">
+        <button [disabled]="!page" (click)="move(page - 1)">Previous</button>
+        <button [disabled]="!result.more" (click)="move(page + 1)">Next</button>
+      </div>
+    } @else if (session.pending()) { <p role="status">Loading delivery history…</p> }
+  </div>
+</section>

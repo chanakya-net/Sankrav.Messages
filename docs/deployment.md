@@ -1,5 +1,7 @@
 > **Historical reference.** The current pipeline only builds and validates. Release, infrastructure and deployment workflows mentioned here have been removed.
 
+The [Phase 3 runbook](phase-3.md) covers delivery history, signed callbacks, status publication and controlled test recovery.
+
 # Deployment Guide
 
 For the private Phase 2 test environment, follow [the additive migration and rollout guide](phase-2.md#compatibility-and-rollback). The new Admin image serves its client and management API over HTTPS on port 8443. Restrict access to private ingress. The validation workflow builds the image and performs no deployment.

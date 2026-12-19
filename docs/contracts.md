@@ -115,3 +115,11 @@ Before publishing contract changes:
 2. Run `buf breaking --against '.git#branch=main'`
 3. Update routing-key references in the README and deployment docs
 4. Regenerate C# code if the `.proto` files changed
+
+## WhatsApp delivery status
+
+The worker sends `MessageBridge.Contracts.V1.WhatsAppDeliveryStatusV1` to the MassTransit queue `{environment}-delivery-{application}` for configured bindings when delivery publication is enabled. Give each product access only to its own environment and application queue. A greeting using the legacy phase1-test application is not a Retail event.
+
+Validate Environment, ApplicationId and TenantId against trusted local ownership. In a single consumer transaction deduplicate EventId, find the request by application, tenant and MessageId, and apply only a strictly greater ProjectionVersion. Acknowledge after commit. Versions may skip. Use OccurredAtUtc for projection time, CorrelationId for tracing, and State, Conflict and Reason for the delivery view. Never turn a status notification into a second send command. Test duplicates, reordered versions and wrong-scope events independently.
+
+See the [operator guide](phase-3.md) for state interpretation and retry limits.

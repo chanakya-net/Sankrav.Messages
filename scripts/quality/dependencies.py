@@ -10,6 +10,7 @@ ALLOWED = {
     "Publisher.EntityFrameworkCore": {"Publisher"},
     "Infrastructure": {"Domain", "Application", "Contracts"},
     "Admin": {"Application", "Infrastructure", "Publisher"},
+    "Webhooks": {"Infrastructure"},
     "Worker": {"Domain", "Application", "Infrastructure"},
 }
 
