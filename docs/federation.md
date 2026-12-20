@@ -8,7 +8,7 @@ cannot authorize anyone. Stop a rollout if the approval owner or independent rec
 
 ## Package and migration boundary
 
-Use SDK 11.0.101. The local read-only feed in `eng/identity-feed` carries the three 1.1.0-preview.5
+Use SDK 11.0.101. The local read-only feed in `eng/identity-feed` carries the three 1.1.0-preview.6
 artifacts from the shared invitation release of Sankrav.Identity. NuGet.Config maps
 `Sankrav.Identity.*` to this source. Check the approved hashes before restoring. An offline copy
 means untrusted builds need no private registry token. Review any change to the feed and its manifest

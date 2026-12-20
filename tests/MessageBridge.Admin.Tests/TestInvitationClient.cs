@@ -13,8 +13,16 @@ internal sealed class TestInvitationClient(TimeProvider clock) : IInvitationClie
     internal const string Mask = "r***i@sankrav.test";
     private readonly Dictionary<InvitationReference, InvitationHandoff> _registered = [];
     private readonly HashSet<InvitationLookup> _invalid = [];
+    private readonly HashSet<InvitationReference> _cancelledOffers = [];
     internal RegisterInvitation? Last { get; private set; }
     internal bool Offline { get; set; }
+    internal int FailureStatus { get; set; } = 503;
+    internal int? RetryAfterSeconds { get; set; }
+    internal bool LoseRegistrationReply { get; set; }
+    internal List<InvitationReference> OfferCancellations { get; } = [];
+    internal int RegistrationAttempts { get; private set; }
+    internal bool WasCancelled(InvitationReference offer) => _cancelledOffers.Contains(offer)
+        && (!_registered.TryGetValue(offer, out var value) || _invalid.Contains(value.Invitation));
     internal int ResolutionCount { get; private set; }
     internal Func<InvitationEvidence, InvitationEvidence>? Alter { get; set; }
 
@@ -22,19 +30,28 @@ internal sealed class TestInvitationClient(TimeProvider clock) : IInvitationClie
     {
         if (Offline)
         {
-            throw new IdentityClientException("unavailable", 503);
+            throw new IdentityClientException("unavailable", FailureStatus) { RetryAfterSeconds = RetryAfterSeconds };
         }
     }
 
     public Task<InvitationStatus> RegisterAsync(RegisterInvitation request, CancellationToken ct)
     {
+        RegistrationAttempts++;
         CheckAvailable();
+        if (_cancelledOffers.Contains(request.Offer))
+        {
+            throw new IdentityClientException("cancelled", 409);
+        }
         Last = request;
         if (!_registered.TryGetValue(request.Offer, out var handoff))
         {
             var lookup = new InvitationLookup(request.Offer, Guid.NewGuid());
             handoff = new InvitationHandoff(lookup, new string('X', 43));
             _registered.Add(request.Offer, handoff);
+        }
+        if (LoseRegistrationReply)
+        {
+            throw new IOException("Synthetic loss after Identity persisted the challenge.");
         }
         return Task.FromResult(new InvitationStatus(request.Offer, handoff.Invitation.ChallengeId, "Queued", Mask));
     }
@@ -44,6 +61,18 @@ internal sealed class TestInvitationClient(TimeProvider clock) : IInvitationClie
         CheckAvailable();
         Assert.Equal(request, _registered[request.Offer].Invitation);
         return Task.FromResult(new InvitationStatus(request.Offer, request.ChallengeId, "Submitted", Mask));
+    }
+
+    public Task<InvitationStatus> CancelOfferAsync(InvitationReference offer, CancellationToken ct)
+    {
+        OfferCancellations.Add(offer);
+        CheckAvailable();
+        _cancelledOffers.Add(offer);
+        if (_registered.TryGetValue(offer, out var existing))
+        {
+            _invalid.Add(existing.Invitation);
+        }
+        return Task.FromResult(new InvitationStatus(offer, existing?.Invitation.ChallengeId ?? offer.InvitationId, "Cancelled"));
     }
 
     public Task<InvitationStatus> CancelAsync(InvitationLookup request, CancellationToken ct)

@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Sankrav.Identity.Contracts;
 
 namespace MessageBridge.Admin.Tests.Identity;
 
@@ -117,24 +118,127 @@ public sealed class InvitationDeliveryTests
             var client = new TestInvitationClient(_clock) { Offline = true };
             var queued = await InvitationAsync(db);
             Assert.NotNull(queued.ProtectedMail);
-            for (var i = 1; i <= 3; i++)
+            int[] delays = [10, 20, 40, 80, 160, 300, 300];
+            for (var i = 0; i < delays.Length; i++)
             {
                 Assert.False(await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
                 var retry = await InvitationAsync(db);
-                Assert.Equal(i, retry.MailAttempts);
+                Assert.Equal(i + 1, retry.MailAttempts);
+                Assert.Equal("Queued", retry.Delivery);
                 Assert.Equal(queued.ProtectedMail, retry.ProtectedMail);
-                Assert.Equal(_clock.Now.AddSeconds(10), retry.MailDue);
+                Assert.Equal(_clock.Now.AddSeconds(delays[i]), retry.MailDue);
                 _clock.Now = retry.MailDue!.Value.AddTicks(-1);
                 Assert.Null(await service.ClaimMailAsync(default));
                 _clock.Now = _clock.Now.AddTicks(1);
             }
+            if (!recovered)
+            {
+                _clock.Now = queued.Expires;
+            }
             client.Offline = !recovered;
-            Assert.Equal(recovered, await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
+            await InvitationMailWorker.ProcessAsync(service, client, _settings, default);
             var final = await InvitationAsync(db);
-            Assert.Equal(4, final.MailAttempts);
-            Clean(final, "Open", recovered ? "Queued" : "Failed");
+            Assert.Equal(delays.Length + (recovered ? 1 : 0), client.RegistrationAttempts);
+            Clean(final, recovered ? "Open" : "Expired", recovered ? "Queued" : "Cancelled");
             Assert.Equal(recovered, final.ChallengeId.HasValue);
+            if (recovered)
+            {
+                Assert.Equal(queued.Id, client.Last?.Offer.InvitationId);
+                Assert.Equal(queued.Expires, client.Last?.Expires);
+            }
             Assert.DoesNotContain(Email, JsonSerializer.Serialize(await db.Set<AccessEvent>().ToListAsync()));
+        });
+
+    [Theory]
+    [InlineData(429)]
+    [InlineData(503)]
+    public Task IdentityRetryAfterDelaysRegistrationUntilServerDeadline(int status) =>
+        WithQueueAsync(async (db, service, _) =>
+        {
+            var client = new TestInvitationClient(_clock) { Offline = true, FailureStatus = status, RetryAfterSeconds = 137 };
+            var queued = await InvitationAsync(db);
+            Assert.False(await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
+            var retry = await InvitationAsync(db);
+            Assert.Equal(_clock.Now.AddSeconds(137), retry.MailDue);
+            Assert.Equal(queued.ProtectedMail, retry.ProtectedMail);
+            client.Offline = false;
+            _clock.Now = retry.MailDue!.Value.AddTicks(-1);
+            Assert.False(await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
+            Assert.Equal(1, client.RegistrationAttempts);
+            _clock.Now = _clock.Now.AddTicks(1);
+            Assert.True(await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
+            Assert.Equal(2, client.RegistrationAttempts);
+            Clean(await InvitationAsync(db), "Open", "Queued");
+        });
+
+    [Fact]
+    public Task LostRegistrationReplyThenRevokeRetriesCancellationByOriginalOfferUntilAcknowledged() =>
+        WithQueueAsync(async (db, service, session) =>
+        {
+            var client = new TestInvitationClient(_clock) { LoseRegistrationReply = true };
+            Assert.False(await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
+            var unknown = await InvitationAsync(db);
+            var offer = Assert.IsType<RegisterInvitation>(client.Last).Offer;
+            Assert.Equal(unknown.Id, offer.InvitationId);
+            Assert.Equal(unknown.Version, offer.Version);
+            Assert.Null(unknown.ChallengeId);
+            Assert.NotNull(unknown.ProtectedMail);
+
+            var command = new TeamCommand(Guid.NewGuid(), "revoke", unknown.Id, unknown.Version, null, "Recipient changed");
+            await service.ChangeAsync(session, command, default);
+            var revoked = await InvitationAsync(db);
+            Clean(revoked, "Revoked", "Cancelled");
+            Assert.Null(revoked.ChallengeId);
+            Assert.Equal(_clock.Now, revoked.SyncDue);
+
+            _config[Issue] = "false";
+            client.Offline = true;
+            Assert.False(await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
+            Assert.Equal(offer, Assert.Single(client.OfferCancellations));
+            Assert.False(client.WasCancelled(offer));
+            var retry = await InvitationAsync(db);
+            Clean(retry, "Revoked", "Cancelled");
+            Assert.Null(retry.ChallengeId);
+            Assert.Equal(_clock.Now.AddSeconds(20), retry.SyncDue);
+            _clock.Now = retry.SyncDue!.Value.AddTicks(-1);
+            Assert.Null(await service.ClaimMailAsync(default));
+
+            client.Offline = false;
+            _clock.Now = _clock.Now.AddTicks(1);
+            Assert.True(await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
+            Assert.True(client.WasCancelled(offer));
+            Assert.Equal(new[] { offer, offer }, client.OfferCancellations);
+            Assert.Equal(1, client.RegistrationAttempts);
+            var final = await InvitationAsync(db);
+            Clean(final, "Revoked", "Cancelled");
+            Assert.Null(final.SyncDue);
+            _clock.Now = _clock.Now.AddHours(1);
+            Assert.Null(await service.ClaimMailAsync(default));
+            Assert.DoesNotContain(Email, JsonSerializer.Serialize(await db.Set<AccessEvent>().ToListAsync()));
+        });
+
+    [Fact]
+    public Task RevocationDuringFirstLeaseCancelsByOfferAndNeverRevealsTheRegistrationAddress() =>
+        WithQueueAsync(async (db, service, session) =>
+        {
+            var leased = await service.ClaimMailAsync(default);
+            Assert.NotNull(leased);
+            var command = new TeamCommand(Guid.NewGuid(), "revoke", leased.Id, 1, null, "Withdraw invitation");
+            await service.ChangeAsync(session, command, default);
+
+            var client = new TestInvitationClient(_clock);
+            Assert.True(await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
+            var offer = Assert.Single(client.OfferCancellations);
+            Assert.Equal(new InvitationReference(leased.Id, 1, _settings.Scope), offer);
+            Assert.True(client.WasCancelled(offer));
+            Assert.Equal(0, client.RegistrationAttempts);
+
+            await service.CompleteMailAsync(leased, null, null, null, default);
+            var final = await InvitationAsync(db);
+            Clean(final, "Revoked", "Cancelled");
+            Assert.Null(final.ChallengeId);
+            Assert.Null(final.SyncDue);
+            Assert.Null(await service.ClaimMailAsync(default));
         });
 
     [Fact]

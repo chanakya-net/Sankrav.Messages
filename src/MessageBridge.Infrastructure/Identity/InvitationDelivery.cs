@@ -10,6 +10,15 @@ namespace MessageBridge.Infrastructure.Identity;
 
 public sealed record InvitationMail(Guid Id, int Attempt, string? Email, Guid? ChallengeId, DateTimeOffset Expires, bool Cancel)
 {
+    public int? RetryAfterSeconds { get; init; }
+
+    internal DateTimeOffset RetryAt(DateTimeOffset now)
+    {
+        var backoff = Math.Min(300, 10 << Math.Clamp(Attempt - 1, 0, 5));
+        var retry = now.AddSeconds(Math.Max(backoff, Math.Min(3600, RetryAfterSeconds ?? 0)));
+        return retry < Expires ? retry : Expires;
+    }
+
     public override string ToString() => nameof(InvitationMail);
 }
 
@@ -49,7 +58,8 @@ public sealed partial class InvitationService
             row.MailDue = null;
             row.ProtectedMail = null;
         }
-        row.SyncDue = row.ChallengeId != null ? now : null;
+        // An earlier registration can have committed even if the reply never reached us.
+        row.SyncDue = row.Expires > now && (row.ChallengeId != null || row.MailAttempts > 0) ? now : null;
     }
 
     // Registration, status polling and cancellation share the invitation lock. Network calls run after the lease commits.
@@ -80,7 +90,11 @@ public sealed partial class InvitationService
             Close(db, row, "Revoked", now, reason: "Issuer access ended");
         }
         InvitationMail? work = null;
-        if (row.ChallengeId != null)
+        if (row.Expires <= now)
+        {
+            row.SyncDue = null;
+        }
+        else if (row.ChallengeId != null || row.State != "Open" && row.SyncDue != null)
         {
             row.SyncDue = now.AddMinutes(2);
             work = new(row.Id, ++row.MailAttempts, null, row.ChallengeId, row.Expires, row.State != "Open");
@@ -115,25 +129,29 @@ public sealed partial class InvitationService
             return;
         }
         var now = clock.GetUtcNow();
-        if (challenge.HasValue && row.ChallengeId == null)
+        if (!work.Cancel && challenge.HasValue && row.ChallengeId == null)
         {
             row.ChallengeId = challenge;
             row.MaskedEmail = maskedEmail;
         }
+        if (row.State == "Open" && now >= row.Expires)
+        {
+            Close(db, row, "Expired", now);
+        }
         if (row.State != "Open")
         {
-            row.SyncDue = work.Cancel && delivery == "Cancelled" || now >= row.Expires || row.ChallengeId == null
-                ? null : now.AddSeconds(10);
+            row.SyncDue = work.Cancel && delivery == "Cancelled" || now >= row.Expires
+                ? null : work.RetryAt(now);
         }
-        else if (row.ChallengeId == null && delivery == null && row.MailAttempts < 4)
+        else if (row.ChallengeId == null && delivery == null)
         {
-            row.MailDue = now.AddSeconds(10);
+            row.MailDue = work.RetryAt(now);
         }
         else
         {
             if (row.ChallengeId != null && delivery is null or "Queued")
             {
-                row.SyncDue = now.AddSeconds(delivery == null ? 15 : 2);
+                row.SyncDue = delivery == null ? work.RetryAt(now) : now.AddSeconds(2);
             }
             else
             {

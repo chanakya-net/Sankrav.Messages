@@ -45,7 +45,11 @@ internal sealed class InvitationMailWorker(IServiceScopeFactory scopes, ILogger<
         InvitationStatus? status = null;
         try
         {
-            if (work.ChallengeId is Guid challenge)
+            if (work.Cancel && work.ChallengeId == null)
+            {
+                status = await client.CancelOfferAsync(offer, ct);
+            }
+            else if (work.ChallengeId is Guid challenge)
             {
                 var lookup = new InvitationLookup(offer, challenge);
                 status = work.Cancel ? await client.CancelAsync(lookup, ct) : await client.StatusAsync(lookup, ct);
@@ -59,6 +63,10 @@ internal sealed class InvitationMailWorker(IServiceScopeFactory scopes, ILogger<
         {
             await invitations.CompleteMailAsync(work, null, work.Cancel ? "Cancelled" : "Failed", null, ct);
             return false;
+        }
+        catch (IdentityClientException error) when (error.StatusCode is 429 or 503)
+        {
+            work = work with { RetryAfterSeconds = error.RetryAfterSeconds };
         }
         catch (Exception e) when (e is IdentityClientException or HttpRequestException or IOException or TimeoutException
             || e is OperationCanceledException && !ct.IsCancellationRequested)

@@ -2,7 +2,7 @@
 
 ## Shared invitation release
 
-The current release uses Identity SDK `1.1.0-preview.5` and the central invitation service. In a fresh
+The current release uses Identity SDK `1.1.0-preview.6` and the central invitation service. In a fresh
 Docker simulation with a real Identity host and worker, API, PostgreSQL and Mailpit, a new recipient
 received a single invitation with a fixed destination and eight-digit code. The browser rejected
 a deliberately incorrect code and created the account with the original code. It displayed inline
