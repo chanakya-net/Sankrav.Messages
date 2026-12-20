@@ -201,20 +201,20 @@ public sealed class InvitationFlowTests
         await host.UpdateAsync(async db => Assert.Equal("Open", (await db.Set<OperatorInvitation>().SingleAsync()).State));
     }
 
-    private static async Task<string> CreateAsync(AdminHost host)
+    internal static async Task<string> CreateAsync(AdminHost host)
     {
         await host.SeedOperatorsAsync();
         using var admin = host.Browser();
         await AdminHost.SignInAsync(admin, "alpha");
         using var created = await ProofBrowserHandler.SendJsonAsync(admin, "/v1/team/invitations",
-            new { alias = "ravi", reason = "Template authoring" });
+            new { alias = "ravi", reason = "Template authoring", email = "ravi@sankrav.test" });
         created.EnsureSuccessStatusCode();
-        var invite = await created.Content.ReadFromJsonAsync<JsonElement>();
-        var fragment = new Uri(invite.GetProperty("link").GetString()!).Fragment[1..];
-        return fragment + "." + invite.GetProperty("code").GetString();
+        var delivered = await TestMailbox.DeliverAsync(host);
+        Assert.Equal("ravi@sankrav.test", delivered.Email);
+        return new Uri(delivered.Link).Fragment[1..];
     }
 
-    private static async Task<string> StageAsync(HttpClient browser, string credential)
+    internal static async Task<string> StageAsync(HttpClient browser, string credential)
     {
         var secret = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         using var start = await StartAsync(browser, secret, credential, "valid");
@@ -233,7 +233,7 @@ public sealed class InvitationFlowTests
         return secret;
     }
 
-    private static async Task<HttpResponseMessage> StartAsync(HttpClient browser, string secret, string credential, string issue)
+    internal static async Task<HttpResponseMessage> StartAsync(HttpClient browser, string secret, string credential, string issue)
     {
         var path = issue switch { "query" => StartUrl + "?query=1", "other-route" => CompleteUrl, _ => StartUrl };
         using var request = new HttpRequestMessage(HttpMethod.Post, path);

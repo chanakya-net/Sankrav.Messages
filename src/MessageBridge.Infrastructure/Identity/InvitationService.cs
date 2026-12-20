@@ -2,13 +2,15 @@ using System.Security.Cryptography;
 using System.Text;
 using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Persistence;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 
 namespace MessageBridge.Infrastructure.Identity;
 
 public sealed partial class InvitationService(
-    MessageBridgeDbContext db, CatalogSettings settings, IConfiguration configuration, TimeProvider clock)
+    MessageBridgeDbContext db, CatalogSettings settings, IConfiguration configuration, TimeProvider clock,
+    IDataProtectionProvider? keys = null)
 {
     private string Scope => settings.Scope;
     private string Issuer => configuration["OperatorIdentity:Issuer"] ?? "";
@@ -59,7 +61,7 @@ public sealed partial class InvitationService(
         }
         var invite = await OpenAsync(id, now, ct);
         InvitationIntent? result = null;
-        if (parts is [_, { Length: 43 }, { Length: 12 }] && parsed && invite?.Verifier != null &&
+        if (parts is [_, { Length: 43 }, "mail" or { Length: 12 }] && parsed && invite?.Verifier != null &&
             CryptographicOperations.FixedTimeEquals(Digest(Scope, id, parts[1], parts[2]), invite.Verifier)
             && await AuthorityAsync(invite.CreatorId, invite.CreatorVersion, ct) != null)
         {
@@ -81,6 +83,20 @@ public sealed partial class InvitationService(
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return result;
+    }
+
+    public async Task<InvitationIntent?> ResumeAsync(InvitationIntent intent, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+        if (!RedemptionEnabled)
+        {
+            throw new CatalogError(503, "Invitation acceptance is paused.");
+        }
+        await using var tx = await IdentityLock.BeginAsync(db, Scope, ct);
+        db.ChangeTracker.Clear();
+        var invite = await OpenAsync(intent.Id, clock.GetUtcNow(), ct);
+        return invite != null && invite.Version == intent.Version && invite.Verifier != null
+            && await AuthorityAsync(invite.CreatorId, invite.CreatorVersion, ct) != null ? intent : null;
     }
 
     private Task<OperatorInvitation?> OpenAsync(Guid id, DateTimeOffset now, CancellationToken ct) =>
@@ -120,6 +136,7 @@ public sealed partial class InvitationService(
         invite.Version++;
         invite.Closed = now;
         invite.Verifier = null;
+        CancelPendingMail(invite);
         context.Add(new AccessEvent
         {
             Scope = invite.Scope,

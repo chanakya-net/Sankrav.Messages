@@ -10,7 +10,14 @@ namespace MessageBridge.Admin;
 
 internal static class TeamApi
 {
-    internal sealed record Invite(string Alias, string Reason);
+    internal sealed record Invite(string Alias, string Reason, string Email)
+    {
+        public override string ToString() => nameof(Invite);
+    }
+    internal sealed record Replace(long Version, string Reason, string Email)
+    {
+        public override string ToString() => nameof(Replace);
+    }
     internal sealed record Transition(long Version, string Reason);
     private sealed class Row
     {
@@ -23,19 +30,26 @@ internal static class TeamApi
         public DateTimeOffset? Created { get; init; }
         public DateTimeOffset? Changed { get; init; }
         public DateTimeOffset? Expires { get; init; }
+        public string? Delivery { get; init; }
         public long Version { get; init; }
     }
 
     private const int PageSize = 25;
 
+    internal static string? LocalInbox(IConfiguration config, CatalogSettings settings) =>
+        settings.Simulation && settings.Environment == "local" && config["OperatorAccess:Mail:Security"] == "Mailpit"
+            ? "http://127.0.0.1:8125" : null;
+
     internal static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/team", PageAsync);
         api.MapPost("/team/invitations", (HttpContext c, InvitationService service, Invite input) =>
-            ExecuteAsync(c, service, new TeamCommand(Id(c), "create", null, 0, input.Alias, input.Reason)));
-        foreach (var action in new[] { "replace", "revoke", "disable", "restore" })
+            ExecuteAsync(c, service, new TeamCommand(Id(c), "create", null, 0, input.Alias, input.Reason) { Email = input.Email }));
+        api.MapPost("/team/invitations/{id:guid}/replace", (Guid id, HttpContext c, InvitationService service, Replace input) =>
+            ExecuteAsync(c, service, new TeamCommand(Id(c), "replace", id, input.Version, null, input.Reason) { Email = input.Email }));
+        foreach (var action in new[] { "revoke", "disable", "restore" })
         {
-            var kind = action is "replace" or "revoke" ? "invitations" : "managers";
+            var kind = action == "revoke" ? "invitations" : "managers";
             api.MapPost($"/team/{kind}/{{id:guid}}/{action}", (Guid id, HttpContext c, InvitationService service, Transition input) =>
                 ExecuteAsync(c, service, new TeamCommand(Id(c), action, id, input.Version, null, input.Reason)));
         }
@@ -45,9 +59,13 @@ internal static class TeamApi
 
     private static async Task<IResult> ExecuteAsync(HttpContext c, InvitationService service, TeamCommand command)
     {
+        if (command.Action is "create" or "replace" && !c.RequestServices.GetRequiredService<IInvitationMailer>().Configured)
+        {
+            throw new CatalogError(503, "Invitation email is not configured. Check the mail settings.");
+        }
         var actor = (OperatorSession)c.Items[typeof(OperatorSession)]!;
         var result = await service.ChangeAsync(actor, command, c.RequestAborted);
-        return Results.Json(result, statusCode: result.Link == null ? 200 : 201);
+        return Results.Json(result, statusCode: result.Created ? 201 : 200);
     }
 
     private static int Offset(string? cursor, IDataProtector keys)
@@ -110,6 +128,7 @@ internal static class TeamApi
                           Created = i.Created,
                           Changed = i.Closed ?? i.Created,
                           Expires = i.Expires,
+                          Delivery = i.Delivery,
                           Version = i.Version
                       };
         var rows = await members.Concat(invites).Where(x => (alias == "" || x.Alias.Contains(alias)) && (state == "" || x.State == state))
@@ -119,6 +138,7 @@ internal static class TeamApi
         return new
         {
             IssuanceEnabled = enabled,
+            LocalInbox = LocalInbox(c.RequestServices.GetRequiredService<IConfiguration>(), settings),
             Items = rows.Take(PageSize).Select(x => new
             {
                 x.Id,
@@ -131,6 +151,7 @@ internal static class TeamApi
                 x.Changed,
                 x.Expires,
                 x.Version,
+                x.Delivery,
                 Actions = Actions(x, enabled)
             }),
             Next = rows.Length > PageSize ? keys.Protect((offset + PageSize).ToString(CultureInfo.InvariantCulture)) : null
@@ -159,6 +180,7 @@ internal static class TeamApi
                 Created = a.Created,
                 Changed = a.Changed,
                 Expires = null,
+                Delivery = null,
                 Version = a.AccessVersion
             });
     }

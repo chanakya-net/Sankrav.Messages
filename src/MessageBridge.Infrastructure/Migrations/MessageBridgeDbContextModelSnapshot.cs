@@ -17,7 +17,7 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220152701_OperatorAccess";
+    public override string LastMigrationId => "20261220161803_OperatorInvitationMail";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1548,6 +1548,9 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("CreatorVersion")
                     .HasColumnType("bigint");
 
+                b.Property<string>("Delivery")
+                    .HasColumnType("text");
+
                 b.Property<DateTimeOffset>("Expires")
                     .HasColumnType("timestamp with time zone");
 
@@ -1555,8 +1558,17 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text");
 
+                b.Property<int>("MailAttempts")
+                    .HasColumnType("integer");
+
+                b.Property<DateTimeOffset?>("MailDue")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<string>("Product")
                     .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("ProtectedMail")
                     .HasColumnType("text");
 
                 b.Property<Guid?>("ReplacementId")
@@ -1591,10 +1603,15 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("Scope", "CreatorId");
 
+                b.HasIndex("Scope", "MailDue")
+                    .HasFilter("\"Delivery\" = 'Queued'");
+
                 b.HasIndex("Scope", "State", "Expires");
 
                 b.ToTable("OperatorInvitation", t =>
                     {
+                        t.HasCheckConstraint("CK_InvitationMail", "(\"Delivery\" IS NULL OR \"Delivery\" IN ('Queued', 'Submitted', 'Failed', 'Cancelled'))\nAND ((\"Delivery\" IS NOT DISTINCT FROM 'Queued' AND \"State\" = 'Open'\n      AND \"ProtectedMail\" IS NOT NULL AND \"MailDue\" IS NOT NULL)\n  OR (\"Delivery\" IS DISTINCT FROM 'Queued' AND \"ProtectedMail\" IS NULL AND \"MailDue\" IS NULL))");
+
                         t.HasCheckConstraint("CK_InvitationState", "\"Role\" = 'TemplateManager' AND \"Version\" > 0 AND \"Expires\" > \"Created\" AND\n((\"State\" = 'Open' AND \"Verifier\" IS NOT NULL AND \"Closed\" IS NULL)\nOR (\"State\" IN ('Accepted','Replaced','Revoked','Expired') AND \"Verifier\" IS NULL AND \"Closed\" IS NOT NULL))\nAND (\"State\" = 'Accepted') = (\"AccountId\" IS NOT NULL)\nAND (\"State\" = 'Replaced') = (\"ReplacementId\" IS NOT NULL)");
                     });
             });

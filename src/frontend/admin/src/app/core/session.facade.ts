@@ -5,7 +5,7 @@ import { requiresLogin, sameAccount } from './access';
 import { captureInvitation, invitationError, takeInvitation } from './invitation';
 import { Api, Failure } from './api';
 import {
-  authorizationUrl, clearAttempt, type Completion, completionNotice, consumeAttempt, newAttempt, returnPage,
+  authorizationUrl, clearAttempt, type Completion, completionNotice, consumeAttempt, hasJoinTab, newAttempt, returnPage,
 } from './identity-navigation';
 import { SessionStore, type Session } from './session.store';
 import { Dialog } from '../shared/dialog';
@@ -70,15 +70,16 @@ export class SessionFacade {
       return;
     }
     if (location.pathname === '/sign-in' && query.has('error')) {
-      clearAttempt();
+      if (query.get('error') !== 'mfa_enrollment' || !hasJoinTab()) clearAttempt();
       history.replaceState(history.state, '', '/sign-in');
       const message = query.get('error') === 'mfa_enrollment'
         ? 'Enroll an authenticator in Sankrav Account before signing in to Sankrav Messages.'
         : 'Sign-in could not be completed. Continue again.';
-      await this.state.login(message + ' If you were joining, reopen your original invitation link.');
+      await this.state.login(message + ' If you were joining, reopen your original invitation link.',
+        query.get('error') === 'mfa_enrollment');
       return;
     }
-    clearAttempt();
+    if (location.pathname !== '/join' || !hasJoinTab()) clearAttempt();
     await this.restore();
   }
 
@@ -89,6 +90,7 @@ export class SessionFacade {
       if (epoch !== this.state.epoch()) return;
       this.lastActivity = -Infinity;
       this.state.authorize(session);
+      clearAttempt();
       takeInvitation();
     } catch (error) {
       if (error instanceof Failure && requiresLogin(error)) await this.state.login();
@@ -99,7 +101,7 @@ export class SessionFacade {
   signIn(forceFresh = false, invitation?: string): void {
     void this.state.run(async () => {
       const epoch = this.state.epoch();
-      const attempt = await newAttempt();
+      const attempt = await newAttempt(!invitation ? 'signin' : invitation === 'resume' ? 'resume' : 'join');
       try {
         if (this.state.epoch() !== epoch) {
           attempt.cancel();
@@ -143,15 +145,28 @@ export class SessionFacade {
     }
     await this.state.login();
     if (epoch !== this.state.epoch()) return;
-    const result = await this.api.request<Completion>('/auth/identity/complete', 'POST', { tabSecret });
+    let result: Completion;
+    try {
+      result = await this.api.request<Completion>('/auth/identity/complete', 'POST', { tabSecret });
+    } catch (error) {
+      if (epoch !== this.state.epoch()) return;
+      if (!hasJoinTab() || !(error instanceof Failure) || error.status !== 503) {
+        clearAttempt();
+        throw error;
+      }
+      await this.state.login('Sign-in is temporarily unavailable. Reopen the invitation email to try again.', true);
+      return;
+    }
     if (epoch !== this.state.epoch()) return;
+    const retry = result.returnPage === '/join' && result.outcome === 'retry';
+    if (!retry) clearAttempt();
     if (result.outcome === 'authenticated') {
       history.replaceState(history.state, '', returnPage(result.returnPage));
       await this.restore();
       if (epoch === this.state.epoch()) this.channel.postMessage('changed');
       return;
     }
-    await this.state.login(completionNotice(result));
+    await this.state.login(completionNotice(result), retry);
   }
 
   async signOut(): Promise<void> {

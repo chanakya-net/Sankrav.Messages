@@ -4,6 +4,20 @@
 1.1.0-preview.4 (all three feed hashes verified). Local simulation only. Production promotion remains
 subject to [federation gates](federation-evidence.md) and [role cutover](operator-roles.md).
 
+## Email invitation follow-up
+
+A fresh isolated simulation exercised the emailed-link flow with a separate approved Admin and
+two new recipients. Both invitation messages and both Identity verification messages reached
+the test Mailpit inbox. One recipient enrolled an authenticator before signing in. The other
+attempted sign-in without an authenticator, returned to the invitation, enrolled, and retried from
+the same tab. Both reached Templates. PostgreSQL showed two accepted invitations, no retained mail
+payloads and only the Admin enrollment. Restricted routes, disable and restore passed in both runs.
+The original manual link and code remain supported only for pre-migration invitations.
+
+Transport tests used a local test relay for STARTTLS, authentication, refusal and redaction. No
+external mail was sent. The original acceptance matrix below records the preceding operator
+access verification. See [the test instructions](testing.md) to repeat the new journeys.
+
 ## Evidence boundaries
 
 - **Browser** means Chromium with real local Sankrav Identity Host, Worker, PostgreSQL, MFA, pinned

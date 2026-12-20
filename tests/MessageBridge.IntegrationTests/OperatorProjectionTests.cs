@@ -9,6 +9,7 @@ using MessageBridge.IntegrationTests.Persistence;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MessageBridge.IntegrationTests;
 
@@ -71,6 +72,8 @@ public sealed class OperatorProjectionTests(IntegrationEnvironmentFixture fixtur
         context.Request.QueryString = new QueryString(query);
         var clock = new Clock();
         var service = new InvitationService(db, _settings, _config, clock);
+        using var services = new ServiceCollection().AddSingleton(_config).BuildServiceProvider();
+        context.RequestServices = services;
         var page = JsonSerializer.SerializeToElement(await TeamApi.PageAsync(context, db, _settings, service, _keys, clock),
             JsonSerializerOptions.Web);
         Assert.DoesNotContain(Foreign, page.GetRawText());

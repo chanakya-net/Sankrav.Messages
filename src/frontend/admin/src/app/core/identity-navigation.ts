@@ -1,4 +1,5 @@
 const tabKey = 'mb.identity.tab';
+const joinKey = 'mb.identity.join';
 const pages = new Set(['/overview', '/applications', '/templates', '/usage', '/budgets', '/exceptions', '/people']);
 
 export function returnPage(path = location.pathname): string {
@@ -9,10 +10,20 @@ function base64Url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export async function newAttempt() {
-  const secret = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+// Only the regular SDK tab proof survives an MFA setup interruption. A same-tab retry
+// must match the digest bound to the server's short-lived HttpOnly invitation cookie.
+export function hasJoinTab(): boolean {
+  return sessionStorage.getItem(joinKey) === '1' && !!sessionStorage.getItem(tabKey);
+}
+
+export async function newAttempt(mode: 'join' | 'resume' | 'signin') {
+  const secret = mode === 'resume' ? sessionStorage.getItem(tabKey) : base64Url(crypto.getRandomValues(new Uint8Array(32)));
+  if (!secret || (mode === 'resume' && !hasJoinTab())) throw new Error('Reopen the invitation email to join.');
+
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
   sessionStorage.setItem(tabKey, secret);
+  if (mode === 'signin') sessionStorage.removeItem(joinKey);
+  else sessionStorage.setItem(joinKey, '1');
   return {
     digest: base64Url(new Uint8Array(digest)),
     cancel: () => {
@@ -23,12 +34,13 @@ export async function newAttempt() {
 
 export function consumeAttempt(): string | null {
   const secret = sessionStorage.getItem(tabKey);
-  clearAttempt();
+  if (!hasJoinTab()) clearAttempt();
   return secret;
 }
 
 export function clearAttempt(): void {
   sessionStorage.removeItem(tabKey);
+  sessionStorage.removeItem(joinKey);
 }
 
 export function authorizationUrl(value: string, accountPortal: string): string {
@@ -39,7 +51,8 @@ export function authorizationUrl(value: string, accountPortal: string): string {
   return url.href;
 }
 
-export function portalPage(origin: string | undefined, path: '/Account/Security' | '/Account/Devices'): string | null {
+export function portalPage(origin: string | undefined,
+  path: '/Account/Create' | '/Account/Security' | '/Account/Devices'): string | null {
   if (!origin) return null;
   try {
     const url = new URL(origin);
@@ -62,4 +75,15 @@ export function completionNotice(result: Completion): string {
     + (result.reference ?? '(reference unavailable)') + ', then sign in again.';
   if (result.outcome === 'denied') return 'This Sankrav Account cannot access Sankrav Messages.';
   return 'Sign-in could not be completed. Continue with Sankrav Account again.';
+}
+
+export function mailpitLink(inbox: string | null | undefined): string | null {
+  if (!inbox) return null;
+  try {
+    const url = new URL(inbox);
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    return local && ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
 }

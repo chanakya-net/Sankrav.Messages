@@ -28,7 +28,7 @@ test('joining strips the fragment, sends credentials only to Messaging and compl
   await page.goto(link);
   await expect(page).toHaveURL('/join');
   await expect(page.getByLabel('Activation code')).toBeVisible();
-  await captureAccess(page, info, 'join');
+  await captureAccess(page, info, 'legacy-join');
   const input = page.getByLabel('Activation code');
   await input.fill(code + 'X');
   await expect(input).toHaveValue(code + 'X');

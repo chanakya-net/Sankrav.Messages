@@ -27,7 +27,15 @@
 
   @if (list.data(); as page) {
     @if (!page.issuanceEnabled) { <p role="status" class="mb-warn-box">New invitations are paused for this workspace.</p> }
+    @if (mailpitLink(page.localInbox); as inbox) {
+      <p class="mb-warn-box">Local testing uses addresses ending in &#64;sankrav.test.
+        <a [href]="inbox" target="_blank" rel="noopener noreferrer">Open Mailpit</a> to read invitation emails.</p>
+    }
     <p class="muted">Member status shows current access. An accepted invitation remains on record after access changes.</p>
+    @if (page.issuanceEnabled) {
+      <p class="muted">To use a different email or switch from a manually shared link, choose Replace invitation
+        on the open invitation. The previous link will stop working.</p>
+    }
     @if (page.items.length) {
       <div class="mb-table-wrap">
         <table>
@@ -37,7 +45,14 @@
               <tr>
                 <td><strong>{{ item.alias }}</strong><br><small>{{ item.role === 'TemplateManager' ? 'Template Manager' : 'Admin' }}</small></td>
                 <td data-label="Record">{{ item.kind }}</td>
-                <td data-label="Status"><span class="pill" [class.good]="item.state === 'Active'" [class.warn]="item.state === 'Open'">{{ item.state }}</span></td>
+                <td data-label="Status">
+                  <span class="pill" [class.good]="item.state === 'Active'" [class.warn]="item.state === 'Open'">{{ item.state }}</span>
+                  @if (item.delivery) {
+                    <br><small [class.danger]="item.delivery === 'Failed'">{{ mailStatus(item.delivery, item.state === 'Open') }}</small>
+                  } @else if (item.kind === 'Invitation' && item.state === 'Open') {
+                    <br><small>Manually shared link</small>
+                  }
+                </td>
                 <td data-label="Created by">{{ item.creator || '—' }}</td>
                 <td>
                   <small>Created {{ time(item.created) }}<br>Changed {{ time(item.changed) }}</small>
@@ -72,7 +87,7 @@
 </section>
 @if (prompt(); as current) {
   <dialog #modal aria-labelledby="action-heading" (cancel)="close()">
-    <form class="stack" autocomplete="off" (submit)="$event.preventDefault(); confirm(alias, reason)">
+    <form class="stack" novalidate autocomplete="off" (submit)="$event.preventDefault(); confirm(alias, reason)">
       <h2 id="action-heading">{{ actions[current.action][0] }}</h2>
       <p>{{ session.label() }} · Template Manager</p>
       <p>{{ actions[current.action][2] }}</p>
@@ -86,6 +101,15 @@
         <input #alias [readOnly]="!!current.target" [value]="current.target?.alias ?? ''" autocapitalize="none" placeholder="ravi">
       </label>
       @if (!current.target) { <small>Use 1–40 lowercase letters, digits or hyphens. Start with a letter.</small> }
+      @if (current.action === 'invite' || current.action === 'replace') {
+        <label>Email address
+          <input #email type="email" required autocomplete="off" placeholder="ravi&#64;example.com"
+            aria-describedby="email-help">
+        </label>
+        <small id="email-help">Check the address carefully. Anyone with the private link and an eligible account can
+          accept this invitation first. Keep the link private.</small>
+        @if (mailpitLink(list.data()?.localInbox)) { <small>Use &#64;sankrav.test for local testing.</small> }
+      }
       <label>Reason<input #reason placeholder="Template preparation for the support team"></label>
       <small>Use 4–120 characters. Leave out sensitive details, email addresses and links.</small>
       @if (feedback()) { <p class="alert" role="alert">{{ feedback() }}</p> }
@@ -94,22 +118,5 @@
         <button type="submit" class="primary" [disabled]="session.pending()">{{ actions[current.action][1] }}</button>
       </div>
     </form>
-  </dialog>
-}
-@if (delivery(); as issued) {
-  <dialog #modal aria-labelledby="delivery-heading" (cancel)="close()">
-    <section class="stack">
-      <h2 id="delivery-heading">Invitation created</h2>
-      <p>Expires {{ time(issued.expires) }}. Copy both values before closing. They are shown only once.</p>
-      <p class="mb-warn-box">Share the link and code privately through separate trusted channels.
-        Anyone with both and an eligible Sankrav Account can claim this invitation first.</p>
-      <label>Private link<input #link readonly [value]="issued.link" (focus)="link.select()"></label>
-      <button type="button" (click)="copy(issued.link, 'Link')">Copy link</button>
-      <label>Activation code<input #code readonly [value]="issued.code" (focus)="code.select()"></label>
-      <button type="button" (click)="copy(issued.code, 'Code')">Copy code</button>
-      <p role="status">{{ feedback() }}</p>
-      <small>If you lose either value, replace the invitation to get a new pair.</small>
-      <button type="button" class="primary" (click)="close()">Done</button>
-    </section>
   </dialog>
 }

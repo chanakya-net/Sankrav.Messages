@@ -1,10 +1,13 @@
 import {
   afterRenderEffect, ChangeDetectionStrategy, Component, DestroyRef, type ElementRef, inject, signal, viewChild,
 } from '@angular/core';
+import { mailpitLink } from '../../core/identity-navigation';
 import { Api } from '../../core/api';
 import { PagedQuery } from '../../shared/paged-query';
 import { time } from '../../shared/time';
-import { actions, type Action, type Delivery, invalidAlias, invalidReason, type Item, teamPath, type TeamPage } from './team-action';
+import {
+  actions, type Action, invalidAlias, invalidEmail, invalidReason, type Item, mailStatus, teamPath, type TeamPage, type TeamResult,
+} from './team-action';
 
 @Component({
   selector: 'mb-team',
@@ -20,7 +23,9 @@ export class Team {
   readonly time = time;
   readonly actions = actions;
   readonly prompt = signal<{ action: Action; target?: Item } | null>(null);
-  readonly delivery = signal<Delivery | null>(null);
+  readonly email = viewChild<ElementRef<HTMLInputElement>>('email');
+  readonly mailStatus = mailStatus;
+  readonly mailpitLink = mailpitLink;
   readonly feedback = signal('');
   readonly modal = viewChild<ElementRef<HTMLDialogElement>>('modal');
 
@@ -47,46 +52,44 @@ export class Team {
 
   close(): void {
     this.modal()?.nativeElement.close();
-    const issued = this.delivery();
-    this.delivery.set(null);
     this.prompt.set(null);
     this.feedback.set('');
-    if (issued && !this.session.unavailable()) this.list.reload();
   }
 
-  async copy(value: string, name: string): Promise<void> {
-    const current = this.delivery();
-    let result = name + ' copied.';
-    try {
-      await navigator.clipboard.writeText(value);
-    } catch {
-      result = 'Copy failed. Select the ' + name.toLowerCase() + ' and copy it manually, or replace this invitation.';
-    }
-    if (current === this.delivery()) this.feedback.set(result);
+  private validate(alias: HTMLInputElement, reason: HTMLInputElement, email?: HTMLInputElement): boolean {
+    const aliasError = alias.readOnly ? '' : invalidAlias(alias.value);
+    const emailError = email ? invalidEmail(email, !!mailpitLink(this.list.data()?.localInbox)) : '';
+    const error = aliasError || emailError || invalidReason(reason.value);
+    if (!error) return true;
+    this.feedback.set(error);
+    (aliasError ? alias : emailError ? email : reason)?.focus();
+    return false;
   }
 
   async confirm(alias: HTMLInputElement, reason: HTMLInputElement): Promise<void> {
     const request = this.prompt();
     if (!request || this.session.pending()) return;
     const { action, target } = request;
-    const aliasError = target ? '' : invalidAlias(alias.value);
-    const error = aliasError || invalidReason(reason.value);
-    if (error) {
-      this.feedback.set(error);
-      (aliasError ? alias : reason).focus();
-      return;
-    }
-    const body = { reason: reason.value.trim(), ...(target ? { version: target.version } : { alias: alias.value }) };
+    const email = this.email()?.nativeElement;
+    if ((action === 'invite' || action === 'replace') && !email) return;
+    if (!this.validate(alias, reason, email)) return;
+    const body = {
+      reason: reason.value.trim(),
+      ...(target ? { version: target.version } : { alias: alias.value }),
+      ...(email ? { email: email.value.trim() } : {}),
+    };
     const epoch = this.session.epoch();
     this.close();
+    let notice = 'Access changes saved.';
     await this.session.run(async () => {
-      const result = await this.api.request<Delivery | { state: string }>(teamPath(action, target), 'POST', body);
-      if (this.session.active(epoch, !this.destroy.destroyed) && 'link' in result && result.link) this.delivery.set(result);
+      const result = await this.api.request<TeamResult>(teamPath(action, target), 'POST', body);
+      if (result.delivery) {
+        const title = action === 'invite' ? 'Invitation created' : 'Invitation replaced';
+        notice = [title, mailStatus(result.delivery), 'Expires ' + time(result.expires)].join(' · ');
+      }
     });
-    if (!this.session.active(epoch, !this.destroy.destroyed) || this.session.error() || this.delivery()) return;
+    if (!this.session.active(epoch, !this.destroy.destroyed) || this.session.error()) return;
     this.reload();
-    this.session.setNotice(action === 'invite' || action === 'replace'
-      ? 'Invitation saved. Replace it if you did not receive both credentials.'
-      : 'Access changes saved.');
+    this.session.setNotice(notice);
   }
 }

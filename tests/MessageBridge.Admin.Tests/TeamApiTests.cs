@@ -11,6 +11,7 @@ namespace MessageBridge.Admin.Tests;
 public sealed class TeamApiTests
 {
     private const string Create = "/v1/team/invitations";
+    private const string Email = "ravi@sankrav.test";
     private const string Reason = "Prepare winter templates";
 
     [Fact]
@@ -20,14 +21,19 @@ public sealed class TeamApiTests
         await host.SeedOperatorsAsync();
         using var client = host.Browser();
         await AdminHost.SignInAsync(client, "alpha");
-        var input = new { alias = "ravi", reason = Reason };
+        var input = new { alias = "ravi", reason = Reason, email = Email };
         client.DefaultRequestHeaders.Add("Idempotency-Key", Guid.NewGuid().ToString("D"));
         var response = await client.PostAsJsonAsync(Create, input);
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
         var result = await response.Content.ReadFromJsonAsync<JsonElement>();
-        var link = result.GetProperty("link").GetString()!;
+        result.GetProperty("delivery").GetString().ShouldBe("Queued");
+        result.TryGetProperty("link", out _).ShouldBeFalse();
+        result.TryGetProperty("code", out _).ShouldBeFalse();
+        result.GetRawText().ShouldNotContain(Email);
+        var (email, link) = await TestMailbox.DeliverAsync(host);
+        email.ShouldBe(Email);
         link.ShouldStartWith(FederatedTestProtocol.Origin + "/join#");
-        result.GetProperty("code").GetString()!.Length.ShouldBe(12);
+        link.ShouldEndWith(".mail");
         var retry = await client.PostAsJsonAsync(Create, input);
         retry.StatusCode.ShouldBe(HttpStatusCode.OK);
         (await retry.Content.ReadAsStringAsync()).ShouldNotContain(link);
@@ -40,10 +46,11 @@ public sealed class TeamApiTests
         item.GetProperty("creator").GetString().ShouldBe("alpha");
         var change = new { version = 1, reason = Reason };
         var path = Create + "/" + item.GetProperty("id").GetGuid();
-        var second = await client.PostAsJsonAsync(path + "/replace", change);
+        var second = await client.PostAsJsonAsync(path + "/replace", new { change.version, change.reason, email = Email });
         second.StatusCode.ShouldBe(HttpStatusCode.Created);
         var replacement = await second.Content.ReadFromJsonAsync<JsonElement>();
-        replacement.GetProperty("link").GetString().ShouldNotBe(link);
+        replacement.TryGetProperty("link", out _).ShouldBeFalse();
+        (await TestMailbox.DeliverAsync(host)).Link.ShouldNotBe(link);
         (await client.PostAsJsonAsync(path + "/revoke", change)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         var revoke = Create + "/" + replacement.GetProperty("id").GetGuid() + "/revoke";
         (await client.PostAsJsonAsync(revoke, change)).EnsureSuccessStatusCode();
@@ -68,12 +75,13 @@ public sealed class TeamApiTests
         await host.SeedOperatorsAsync();
         using var client = host.Browser();
         await AdminHost.SignInAsync(client, "alpha");
-        (await client.PostAsJsonAsync(Create, new { alias, reason = Reason })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await client.PostAsJsonAsync(Create, new { alias = "someone", reason = Reason, role = "Admin" }))
+        (await client.PostAsJsonAsync(Create, new { alias, reason = Reason, email = Email }))
             .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await client.PostAsJsonAsync(Create, new { alias = "someone", reason = "bad@test.invalid" }))
+        (await client.PostAsJsonAsync(Create, new { alias = "someone", reason = Reason, email = Email, role = "Admin" }))
             .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await client.PostAsJsonAsync(Create, new { alias = "disabled", reason = Reason }))
+        (await client.PostAsJsonAsync(Create, new { alias = "someone", reason = "bad@test.invalid", email = Email }))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await client.PostAsJsonAsync(Create, new { alias = "disabled", reason = Reason, email = Email }))
             .StatusCode.ShouldBe(HttpStatusCode.Conflict);
         await host.UpdateAsync(async db => (await db.Set<OperatorInvitation>().CountAsync()).ShouldBe(0));
     }
@@ -128,7 +136,8 @@ public sealed class TeamApiTests
         (await browser.GetAsync("/v1/team")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         await AdminHost.SignInAsync(browser, "alpha");
         browser.DefaultRequestHeaders.Remove("X-CSRF");
-        (await browser.PostAsJsonAsync(Create, new { alias = "someone", reason = Reason })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await browser.PostAsJsonAsync(Create, new { alias = "someone", reason = Reason, email = Email }))
+            .StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         await host.UpdateAsync(async db =>
         {
             var denied = await db.Set<AuditEntry>().Where(e => e.Action.StartsWith("Denied")).ToArrayAsync();

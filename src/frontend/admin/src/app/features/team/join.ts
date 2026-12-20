@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { takeInvitation } from '../../core/invitation';
 import { SessionFacade } from '../../core/session.facade';
 
@@ -10,13 +10,16 @@ import { SessionFacade } from '../../core/session.facade';
 })
 export class Join {
   readonly session = inject(SessionFacade);
-  readonly invitation = signal(takeInvitation());
+  readonly state = this.session.state;
+  readonly invitation = signal(takeInvitation() ?? (this.state.resumeInvitation() ? 'resume' : ''));
+  readonly legacy = computed(() => this.invitation() !== 'resume' && !this.invitation().endsWith('.mail'));
   readonly submitted = signal(false);
 
-  accept(code: HTMLInputElement): void {
-    if (this.session.state.pending() || this.session.state.account() || !this.invitation()) return;
-    const credential = this.invitation() + '.' + code.value.trim().toUpperCase();
-    code.value = '';
+  accept(code?: HTMLInputElement): void {
+    if (this.state.pending() || this.state.account() || !this.invitation()) return;
+    if (this.legacy() && !code?.reportValidity()) return;
+    const credential = this.invitation() + (code ? '.' + code.value.trim().toUpperCase() : '');
+    if (code) code.value = '';
     this.submitted.set(true);
     this.forget();
     this.session.signIn(true, credential);

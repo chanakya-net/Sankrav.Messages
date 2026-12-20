@@ -1,15 +1,15 @@
 import { captureAccess, expect, id, session, test } from './fixtures';
 
 const expires = '2026-12-21T12:00:00Z';
-const issued = { link: 'https://admin.test/join#' + id + '.' + 'Q'.repeat(43), code: 'A1B2C3D4E5F6', expires };
+const issued = { id, state: 'Open', version: 1, delivery: 'Queued', expires };
 const member = {
   alias: 'ravi', kind: 'Member', id, state: 'Active', role: 'TemplateManager', version: 5,
   created: '2026-12-20T12:00:00Z', changed: '2026-12-20T12:00:00Z', creator: 'operator', actions: ['disable'],
 };
 const invitation = { ...member, kind: 'Invitation', alias: 'leela', state: 'Open', actions: ['replace', 'revoke'], expires };
-const list = { items: [member, invitation], next: null, issuanceEnabled: true };
+const list = { items: [member, invitation], next: null, issuanceEnabled: true, localInbox: 'http://127.0.0.1:8125' };
 
-test('people uses proofs, validates inputs and clears both credentials on close', async ({ page }, info) => {
+test('people validates the email and submits with proof without exposing the private link', async ({ page }, info) => {
   const requests: unknown[] = [];
   await page.route('**/v1/team', route => {
     expect(route.request().headers()['x-operation-proof']).toBe('fixture-proof');
@@ -24,6 +24,7 @@ test('people uses proofs, validates inputs and clears both credentials on close'
   const invite = page.getByRole('button', { name: 'Invite Template Manager' });
   await expect(invite).toBeVisible();
   await captureAccess(page, info, 'admin');
+  await expect(page.getByRole('link', { name: 'Open Mailpit' })).toHaveAttribute('href', 'http://127.0.0.1:8125/');
   await invite.click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('submit content to Meta');
@@ -34,6 +35,16 @@ test('people uses proofs, validates inputs and clears both credentials on close'
   await expect(alias).toBeFocused();
   await expect(dialog.getByRole('alert')).toContainText('reserved');
   await alias.fill('dev');
+  const email = dialog.getByLabel('Email address');
+  await submit.click();
+  await expect(email).toBeFocused();
+  await email.fill('dev');
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('Enter a complete email');
+  await email.fill('dev@example.org');
+  await submit.click();
+  await expect(dialog.getByRole('alert')).toContainText('Use an @sankrav.test');
+  await email.fill('dev@sankrav.test');
   const reason = dialog.getByLabel('Reason');
   await reason.fill('user@example.com');
   await submit.click();
@@ -41,18 +52,34 @@ test('people uses proofs, validates inputs and clears both credentials on close'
   expect(requests).toHaveLength(0);
   await reason.fill('  Prepare templates ');
   await reason.press('Enter');
-  await expect(dialog).toContainText('Invitation created');
-  await expect(dialog.getByLabel('Private link')).toHaveValue(issued.link);
-  await expect(dialog.getByLabel('Activation code')).toHaveValue(issued.code);
-  await expect(dialog.getByRole('button', { name: 'Copy link' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Copy code' })).toBeVisible();
-  expect(requests).toEqual([{ alias: 'dev', reason: 'Prepare templates' }]);
-  await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await expect(invite).toBeVisible();
+  await expect(page.getByText(/Invitation created · Email queued/)).toBeVisible();
+  expect(requests).toEqual([{ alias: 'dev', email: 'dev@sankrav.test', reason: 'Prepare templates' }]);
+  await expect(page.getByLabel('Private link')).toHaveCount(0);
+  await expect(page.getByLabel('Activation code')).toHaveCount(0);
   const saved = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, history.state, document.body.innerHTML]));
-  expect(saved).not.toContain(issued.code);
-  expect(saved).not.toContain(issued.link);
+  expect(saved).not.toContain('dev@sankrav.test');
+});
+
+test('replacement delivers to the new email and distinguishes queued, failed and submitted', async ({ page }) => {
+  const items = ['Queued', 'Submitted', 'Failed'].map((delivery, index) => ({
+    ...invitation, alias: 'test-' + index, id: index ? id + index : id, delivery,
+  }));
+  await page.route('**/v1/team', route => route.fulfill({ json: { ...list, items, localInbox: null } }));
+  await page.route('**/v1/team/invitations/' + id + '/replace', route => {
+    expect(route.request().postDataJSON()).toEqual({ email: 'other@example.test', version: 5, reason: 'Correct address' });
+    return route.fulfill({ status: 201, json: issued });
+  });
+  await page.goto('/people');
+  await expect(page.getByText('Submitted to mail server')).toBeVisible();
+  await expect(page.getByText('Email queued')).toBeVisible();
+  await expect(page.getByText(/Email failed. Replace/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open Mailpit' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Replace invitation for test-0' }).click();
+  await page.getByLabel('Email address').fill('other@example.test');
+  await page.getByLabel('Reason').fill('Correct address');
+  await page.getByRole('dialog').getByRole('button', { name: 'Replace invitation' }).click();
+  await expect(page.getByText(/Invitation replaced · Email queued/)).toBeVisible();
 });
 
 test('disable targets the selected manager and updates access separately from the invitation state', async ({ page }) => {
@@ -81,14 +108,11 @@ test('disable targets the selected manager and updates access separately from th
   await expect(page.getByRole('button', { name: 'Revoke invitation for leela' })).toBeVisible();
 });
 
-test('an account change discards credential dialogs and team data immediately', async ({ page }) => {
+test('an account change discards invitation dialogs and team data immediately', async ({ page }) => {
   await page.route('**/v1/team', route => route.fulfill({ json: list }));
-  await page.route('**/v1/team/invitations/' + id + '/replace', route => route.fulfill({ status: 201, json: issued }));
   await page.goto('/people');
   await page.getByRole('button', { name: 'Replace invitation for leela' }).click();
-  await page.getByLabel('Reason').fill('Replacement code');
-  await page.getByRole('dialog').getByRole('button', { name: 'Replace invitation' }).click();
-  await expect(page.getByLabel('Activation code')).toHaveValue(issued.code);
+  await page.getByLabel('Email address').fill('private-email@sankrav.test');
   await page.route('**/v1/session', route => route.fulfill({
     json: { ...session, role: 'TemplateManager', accessVersion: 2, login: 'ravi' },
   }));

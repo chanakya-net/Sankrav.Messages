@@ -2,15 +2,12 @@
 import { strict as assert } from 'node:assert'
 import { randomUUID } from 'node:crypto'
 import { chromium } from 'playwright'
+import { enroll, inboxLink, newRecipient, register } from './invitation-mail.mjs'
 import { browserOptions, completeIdentity, signInWithIdentity, simulationOrigin } from './identity-sign-in.mjs'
 
 const origin = simulationOrigin()
-const recipient = {
-  identifier: process.env.MB_JOIN_IDENTIFIER,
-  password: process.env.MB_JOIN_PASSWORD,
-  totp: process.env.MB_JOIN_TOTP_SECRET,
-}
-assert.ok(Object.values(recipient).every(Boolean), 'Configure a fresh synthetic recipient with MFA')
+const recipient = newRecipient()
+const retry = process.env.MB_TEST_MFA_RETRY === '1'
 const alias = 'manager-' + randomUUID().slice(0, 12)
 const browser = await chromium.launch(browserOptions())
 const admin = await browser.newPage({viewport:{width:1440,height:900}})
@@ -37,16 +34,20 @@ try {
   assert.equal(owner.simulation, true)
   assert.equal(owner.role, 'Admin')
   step = 'Issue invitation'
+  await admin.getByRole('link', {name:'Open Mailpit'}).waitFor()
   await button(admin, 'Invite Template Manager').click()
+  await admin.getByLabel('Email address').fill(recipient.identifier)
   await admin.getByLabel('Operator alias').fill(alias)
   await admin.getByLabel('Reason', {exact:true}).fill('Prepare seasonal templates')
+  const response = admin.waitForResponse(r => new URL(r.url()).pathname === '/v1/team/invitations')
   await button(admin, 'Create invitation').click()
-  const link = await admin.getByLabel('Private link').inputValue()
-  const code = await admin.getByLabel('Activation code').inputValue()
-  assert.equal(new URL(link).origin, origin.origin)
-  assert.equal(new URL(link).pathname, '/join')
-  assert.equal(code.length, 12)
-  await button(admin, 'Done').click()
+  const created = await (await response).json()
+  assert.ok(created.delivery === 'Queued' && !created.link && !created.code && !created.email)
+  step = 'Mailpit invitation receipt'
+  const link = await inboxLink(recipient.identifier,
+    /https:\/\/messages\.sankrav\.test:5187\/join#[a-f0-9-]{36}\.[A-Za-z0-9_-]{43}\.mail/)
+  await button(admin, 'Refresh').click()
+  await admin.getByRole('row').filter({hasText:alias}).getByText(/Submitted to mail server/).waitFor()
   await button(admin, 'Revoke invitation for ' + alias).waitFor()
   await capture(admin, 'admin-people')
   step = 'Join and verify'
@@ -55,14 +56,19 @@ try {
     const url = new URL(r.url())
     if (r.resourceType() === 'document') url.hash = ''
     const outbound = url.href + (r.postData() ?? '') + JSON.stringify(r.headers())
-    if (url.origin !== origin.origin && [code, new URL(link).hash.slice(1)].some(v => outbound.includes(v))) leaked = true
+    if (url.origin !== origin.origin && outbound.includes(new URL(link).hash.split('.')[1])) leaked = true
   })
   await manager.goto(link)
-  await manager.getByLabel('Activation code').waitFor()
+  await manager.getByRole('heading', {name:'Join as a Template Manager'}).waitFor()
+  assert.equal(await manager.getByLabel('Activation code').count(), 0)
   assert.equal(new URL(manager.url()).hash.length, 0)
   await capture(manager, 'manager-join')
-  await manager.getByLabel('Activation code').fill(code)
-  await button(manager, 'Accept and continue with Sankrav Account').click()
+  step = 'Register and verify through Mailpit'
+  await register(manager, recipient)
+  step = 'Authenticator enrollment and return to invitation'
+  await enroll(manager, recipient, origin, retry)
+  step = 'Sign in with newly enrolled authenticator'
+  await button(manager, retry ? 'Retry with Sankrav Account' : 'Accept and continue with Sankrav Account').click()
   await completeIdentity(manager, origin, recipient)
   step = 'Automatic admission'
   const ready = manager.locator('#new')

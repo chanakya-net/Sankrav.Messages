@@ -31,6 +31,7 @@ internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher?
         builder.UseSetting("Utility:Bindings:retail:ManifestKeyVariable", _name);
         builder.UseSetting("Utility:Bindings:retail:RegistrationKeyVariable", _name + "_files");
         builder.UseSetting("Admin:KeyDirectory", Path.Combine(Path.GetTempPath(), _name));
+        builder.UseSetting("OperatorAccess:Mail:Security", "Mailpit");
         builder.UseSetting("OperatorAccess:IssuanceEnabled", "true");
         builder.UseSetting("OperatorAccess:RedemptionEnabled", "true");
         builder.UseSetting("OperatorIdentity:Issuer", FederatedTestProtocol.Issuer);
@@ -48,6 +49,10 @@ internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher?
             {
                 services.AddSingleton(ReportClock);
             }
+            services.Remove(services.Single(x => x.ServiceType == typeof(IHostedService)
+                && x.ImplementationType == typeof(InvitationMailWorker)));
+            services.RemoveAll<IInvitationMailer>();
+            services.AddSingleton<IInvitationMailer, TestMailbox>();
             services.RemoveAll<IIdentityProtocolClient>();
             services.RemoveAll<IProductIdentityClient>();
             services.RemoveAll<IIdentityCredentialSource>();

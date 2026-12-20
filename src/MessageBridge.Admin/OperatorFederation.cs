@@ -124,12 +124,15 @@ internal sealed class OperatorFederation(
         }
         var attempt = context.RequestServices.GetRequiredService<OperatorAttemptStore>().CompletedAttemptId;
         var joining = returnPage == "/join";
-        if (joining && await context.RequestServices.GetRequiredService<OperatorAccess>().HasActiveSessionAsync(context))
+        var access = context.RequestServices.GetRequiredService<OperatorAccess>();
+        if (joining && await access.HasActiveSessionAsync(context))
         {
+            access.ForgetInvitation(context);
             return Results.Ok(new { outcome = "denied", returnPage });
         }
         if (attempt is null || verified.Iss != Issuer || verified.Aud != options.Value.ClientId || !verified.Amr.Contains("mfa"))
         {
+            access.ForgetInvitation(context);
             return Results.Unauthorized();
         }
         var auth = new IdentityLogin(verified.Iss, options.Value.Product, verified.Aud, verified.Sub, verified.Sid,
@@ -140,9 +143,13 @@ internal sealed class OperatorFederation(
             ? await store.JoinAsync(auth, status, lifetime, token => RecheckAsync(auth, token), ct,
                 context.RequestServices.GetRequiredService<IdentityWorkWakeup>().Notify)
             : await store.EstablishAsync(auth, status, clock.GetUtcNow(), lifetime, ct);
+        if (decision.Outcome != "unavailable")
+        {
+            access.ForgetInvitation(context);
+        }
         if (decision.Outcome == "approved" && decision.SessionId.HasValue)
         {
-            context.RequestServices.GetRequiredService<OperatorAccess>().Issue(context, decision.SessionId.Value);
+            access.Issue(context, decision.SessionId.Value);
             return Results.Ok(new { outcome = "authenticated", returnPage = joining ? "/templates" : returnPage });
         }
         return Results.Ok(new

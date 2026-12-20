@@ -18,6 +18,7 @@ public sealed class InvitationAdmissionRaceTests(IntegrationEnvironmentFixture f
     private const string Product = "messages-sim";
     private const string Client = "messages-sim-web-local";
     private static readonly DateTimeOffset Now = new(2026, 12, 20, 0, 0, 0, TimeSpan.Zero);
+    private readonly EphemeralDataProtectionProvider _keys = new();
     private readonly CatalogSettings _settings = new();
     private readonly TimeProvider _clock = new FixedClock();
     private readonly IConfiguration _config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -192,7 +193,7 @@ public sealed class InvitationAdmissionRaceTests(IntegrationEnvironmentFixture f
     {
         var admin = await db.Set<OperatorSession>().Include(s => s.Account).SingleAsync(s => s.Account.Role == "Admin");
         var command = new TeamCommand(Guid.NewGuid(), "disable", manager.Account.Id, manager.AccessVersion, null, "Staff change");
-        var service = new InvitationService(db, _settings, _config, _clock);
+        var service = new InvitationService(db, _settings, _config, _clock, _keys);
         await service.ChangeAsync(admin, command, default);
     }
 
@@ -201,14 +202,16 @@ public sealed class InvitationAdmissionRaceTests(IntegrationEnvironmentFixture f
         await WithInvitationAsync(async (issuer, first, second, intent) =>
         {
             var admin = await issuer.Set<OperatorSession>().AsNoTracking().Include(s => s.Account).SingleAsync();
-            var a = new InvitationService(first, _settings, _config, _clock);
-            var b = new InvitationService(second, _settings, _config, _clock);
-            var create = new TeamCommand(Guid.NewGuid(), "create", null, 0, "shared", "Prepare templates");
+            var a = new InvitationService(first, _settings, _config, _clock, _keys);
+            var b = new InvitationService(second, _settings, _config, _clock, _keys);
+            var create = new TeamCommand(Guid.NewGuid(), "create", null, 0, "shared", "Prepare templates")
+            { Email = "recipient@sankrav.test" };
             var results = await Task.WhenAll(Record.ExceptionAsync(() => a.ChangeAsync(admin, create, default)),
                 Record.ExceptionAsync(() => b.ChangeAsync(admin, create with { OperationId = Guid.NewGuid() }, default)));
             Assert.Single(results, e => e == null);
             Assert.Single(results, e => e is CatalogError { Status: 409 });
-            var replace = new TeamCommand(Guid.NewGuid(), "replace", intent.Id, intent.Version, null, "Credentials misplaced");
+            var replace = new TeamCommand(Guid.NewGuid(), "replace", intent.Id, intent.Version, null, "Credentials misplaced")
+            { Email = "recipient@sankrav.test" };
             var revoke = replace with { OperationId = Guid.NewGuid(), Action = "revoke" };
             results = await Task.WhenAll(Record.ExceptionAsync(() => a.ChangeAsync(admin, replace, default)),
                 Record.ExceptionAsync(() => b.ChangeAsync(admin, revoke, default)));
@@ -225,8 +228,9 @@ public sealed class InvitationAdmissionRaceTests(IntegrationEnvironmentFixture f
         await WithInvitationAsync(async (issuer, first, second, intent) =>
         {
             var admin = await issuer.Set<OperatorSession>().AsNoTracking().Include(s => s.Account).SingleAsync();
-            var service = new InvitationService(first, _settings, _config, _clock);
-            var replace = new TeamCommand(Guid.NewGuid(), "replace", intent.Id, intent.Version, null, "Credentials misplaced");
+            var service = new InvitationService(first, _settings, _config, _clock, _keys);
+            var replace = new TeamCommand(Guid.NewGuid(), "replace", intent.Id, intent.Version, null, "Credentials misplaced")
+            { Email = "recipient@sankrav.test" };
             await issuer.Database.ExecuteSqlRawAsync("""
                 ALTER TABLE "AccessEvent" ADD CONSTRAINT fail_test_write CHECK ("State" <> 'Open') NOT VALID
                 """);
@@ -268,20 +272,30 @@ public sealed class InvitationAdmissionRaceTests(IntegrationEnvironmentFixture f
             var auth = new IdentityLogin(Issuer, Product, Client, "issuer", "sid-admin", 1, Now, ["mfa"]);
             var decision = await Store(issuer).EstablishAsync(auth, Status(), Now, TimeSpan.FromHours(1), default);
             var session = await Store(issuer).ReadAsync(decision.SessionId!.Value, Now, TimeSpan.FromMinutes(30), default);
-            var service = new InvitationService(issuer, _settings, _config, _clock);
-            var command = new TeamCommand(Guid.NewGuid(), "create", null, 0, "colleague", "Template authoring");
-            var invitation = await service.ChangeAsync(session!, command, default);
-            var credential = new Uri(invitation.Link!).Fragment[1..] + "." + invitation.Code;
-            var intent = await new InvitationService(first, _settings, _config, _clock).VerifyAsync(credential, "first", default);
-            Assert.NotNull(intent);
-            var replica = new InvitationService(second, _settings, _config, _clock);
-            Assert.Equal(intent, await replica.VerifyAsync(credential, "second", default));
+            var intent = await IssueAndVerifyAsync(issuer, first, second, session!);
             await exercise(issuer, first, second, intent);
         }
         finally
         {
             await fixture.DropDatabaseAsync(name);
         }
+    }
+
+    private async Task<InvitationIntent> IssueAndVerifyAsync(MessageBridgeDbContext issuer, MessageBridgeDbContext first,
+        MessageBridgeDbContext second, OperatorSession session)
+    {
+        var service = new InvitationService(issuer, _settings, _config, _clock, _keys);
+        var command = new TeamCommand(Guid.NewGuid(), "create", null, 0, "colleague", "Template authoring")
+        { Email = "recipient@sankrav.test" };
+        var invitation = await service.ChangeAsync(session!, command, default);
+        var mail = await service.ClaimMailAsync(default);
+        Assert.Equal(invitation.Id, mail!.Id);
+        var credential = new Uri(mail.Link).Fragment[1..];
+        var intent = await new InvitationService(first, _settings, _config, _clock).VerifyAsync(credential, "first", default);
+        Assert.NotNull(intent);
+        var replica = new InvitationService(second, _settings, _config, _clock, _keys);
+        Assert.Equal(intent, await replica.VerifyAsync(credential, "second", default));
+        return intent;
     }
 
     private async Task<IdentityLogin> CompleteAsync(MessageBridgeDbContext db, InvitationIntent intent, string subject)

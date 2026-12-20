@@ -7,17 +7,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MessageBridge.Infrastructure.Identity;
 
-public sealed record TeamCommand(Guid OperationId, string Action, Guid? Target, long Version, string? Alias, string Reason);
-public sealed record TeamResult(
-    Guid Id, long Version, string State, DateTimeOffset? Expires = null, string? Link = null, string? Code = null)
+public sealed record TeamCommand(Guid OperationId, string Action, Guid? Target, long Version, string? Alias, string Reason)
 {
+    public string? Email { get; init; }
+    public override string ToString() => Action;
+}
+public sealed record TeamResult(
+    Guid Id, long Version, string State, DateTimeOffset? Expires = null, string? Delivery = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public bool Created { get; init; }
     public override string ToString() => State;
 }
 
 public sealed partial class InvitationService
 {
-    private const string Alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
     [GeneratedRegex(@"(@|://|www\.|[\p{L}\d-]+\.[\p{L}]{2,}|\b[a-z]+:|\d{1,3}(?:\.\d{1,3}){3})",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking)]
     private static partial Regex Contact();
@@ -37,6 +40,10 @@ public sealed partial class InvitationService
             throw new CatalogError(400, "Use a short, non-sensitive reason without links or contact details.");
         }
         command = command with { Reason = command.Reason.Trim() };
+        if (command.Action is "create" or "replace")
+        {
+            command = command with { Email = Recipient(command.Email) };
+        }
         await using var tx = await IdentityLock.BeginAsync(db, Scope, ct);
         db.ChangeTracker.Clear();
         var actor = await AuthorityAsync(session.Account.Id, session.AccessVersion, ct) ?? throw new CatalogError(403, "PermissionDenied");
@@ -67,11 +74,11 @@ public sealed partial class InvitationService
     {
         if (prior.InvitationId is Guid id)
         {
-            return await Invitations.Where(i => i.Id == id).Select(i => new TeamResult(i.Id, i.Version, i.State, i.Expires, null, null))
+            return await Invitations.Where(i => i.Id == id).Select(i => new TeamResult(i.Id, i.Version, i.State, i.Expires, i.Delivery))
                 .SingleAsync(ct);
         }
         return await Accounts.Where(a => a.Id == prior.TargetId)
-            .Select(a => new TeamResult(a.Id, a.AccessVersion, a.Enabled ? "Enabled" : "Disabled", null, null, null)).SingleAsync(ct);
+            .Select(a => new TeamResult(a.Id, a.AccessVersion, a.Enabled ? "Enabled" : "Disabled", null, null)).SingleAsync(ct);
     }
 
     private void Record(OperatorAccount actor, TeamCommand command, TeamResult result, string hash, DateTimeOffset now)
@@ -123,6 +130,7 @@ public sealed partial class InvitationService
                 prior.State = "Revoked";
                 prior.Closed = now;
                 prior.Verifier = null;
+                CancelPendingMail(prior);
                 prior.Version++;
                 return new(prior.Id, prior.Version, prior.State);
             }
@@ -144,7 +152,7 @@ public sealed partial class InvitationService
             await db.SaveChangesAsync(ct);
         }
         var secret = System.Buffers.Text.Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
-        var code = RandomNumberGenerator.GetString(Alphabet, 12);
+        var link = $"{origin.TrimEnd('/')}/join#{id:D}.{secret}.mail";
         var invitation = new OperatorInvitation
         {
             Id = id,
@@ -157,10 +165,13 @@ public sealed partial class InvitationService
             CreatorVersion = actor.AccessVersion,
             Created = now,
             Expires = now.AddHours(24),
-            Verifier = Digest(Scope, id, secret, code)
+            Verifier = Digest(Scope, id, secret, "mail"),
+            Delivery = "Queued",
+            MailDue = now,
+            ProtectedMail = ProtectMail(id, command.Email!, link)
         };
         db.Add(invitation);
-        return new(id, invitation.Version, invitation.State, invitation.Expires, $"{origin.TrimEnd('/')}/join#{id:D}.{secret}", code);
+        return new(id, invitation.Version, invitation.State, invitation.Expires, invitation.Delivery) { Created = true };
     }
 
     private async Task ReserveAsync(string? alias, DateTimeOffset now, CancellationToken ct)

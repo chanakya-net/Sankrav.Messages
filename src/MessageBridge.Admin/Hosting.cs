@@ -33,6 +33,8 @@ internal static class Hosting
         builder.Services.AddScoped<Infrastructure.Governance.ContactPolicy>();
         builder.Services.AddScoped<OperatorAccess>();
         builder.Services.AddScoped<Infrastructure.Identity.InvitationService>();
+        builder.Services.AddSingleton<IInvitationMailer, InvitationMailer>();
+        builder.Services.AddHostedService<InvitationMailWorker>();
         builder.Services.AddScoped<ProductBootstrap>();
         builder.Services.AddScoped<DeliveryApi>();
         ReportServices.Register(builder, settings);

@@ -37,7 +37,7 @@ function testCredentials() {
   return { identifier, password, totp }
 }
 
-function totpCode(secret) {
+export function totpCode(secret) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
   const bytes = []
   let accumulator = 0

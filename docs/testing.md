@@ -37,12 +37,14 @@ journeys including proof-bound actions, cross-tab sign-out, budgets and export. 
 be disposable simulation; never point it at MetaTest or production. Test evidence remains in the local
 database.
 
-For the separate invitation journey, enable both [simulation switches](operator-roles.md) and provide
-a fresh synthetic recipient with enrolled MFA through `MB_JOIN_IDENTIFIER`, `MB_JOIN_PASSWORD`
-and `MB_JOIN_TOTP_SECRET`. Run `bun run test:operator-access` with the Admin inputs above.
-Set `MB_ACCESS_EVIDENCE` to a private directory for sanitized screenshots. Each run binds the recipient.
-Wait for a fresh authenticator interval between independent sign-ins. Never capture the delivery dialog,
-browser traces, callback queries, authentication form or invitation header.
+For the separate invitation journey, enable both [simulation switches](operator-roles.md) and the
+Identity Mailpit sink. Run `bun run test:operator-access` with the Admin inputs above. It generates a
+fresh synthetic mailbox, retrieves both emails from loopback Mailpit, registers the new user, enrolls
+TOTP and joins. Repeat with `MB_TEST_MFA_RETRY=1` to exercise the missing-authenticator response and
+same-tab retry. `MB_TEST_MAILPIT_PORT` defaults to 8125. Set `MB_ACCESS_EVIDENCE` to a private
+directory for sanitized screenshots. Wait for a fresh authenticator interval between independent
+Admin sign-ins. Never capture browser traces, mailbox links, callback queries, authentication forms,
+recovery codes or the invitation header.
 
 Set `DOTNET_ENVIRONMENT=Test` for local integration tests. The suite uses Testcontainers and fake HTTP. To use a cached RabbitMQ delayed exchange plugin v4.0.7 set `MESSAGEBRIDGE_RABBITMQ_PLUGIN` to its absolute path. The fixture verifies the pinned SHA-256 digest. Keep the [authorized Meta test](phase-1.md) outside CI.
 

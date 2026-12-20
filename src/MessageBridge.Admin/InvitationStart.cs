@@ -50,7 +50,11 @@ internal static class InvitationStart
                 {
                     throw Invalid();
                 }
-                attempts.Invitation = await VerifyAsync(context, credential);
+                attempts.Invitation = await VerifyAsync(context, credential, input.TabDigest);
+            }
+            else
+            {
+                context.RequestServices.GetRequiredService<OperatorAccess>().ForgetInvitation(context);
             }
         }
         else if (supplied)
@@ -60,6 +64,24 @@ internal static class InvitationStart
         await next(context);
     }
 
+    internal static async Task<bool> CanResumeAsync(HttpContext context, OperatorAccess access)
+    {
+        if (access.RememberedInvitation(context) is not { } intent || await access.HasActiveSessionAsync(context))
+        {
+            return false;
+        }
+        try
+        {
+            var invitations = context.RequestServices.GetRequiredService<InvitationService>();
+            return await invitations.ResumeAsync(intent, context.RequestAborted) != null;
+        }
+        catch (CatalogError error) when (error.Status == 503)
+        {
+            // A redemption pause must not block ordinary sign-in.
+            return false;
+        }
+    }
+
     private static bool ExactStart(HttpContext context)
     {
         var raw = context.Features.Get<IHttpRequestFeature>()?.RawTarget;
@@ -67,7 +89,7 @@ internal static class InvitationStart
             && (string.IsNullOrEmpty(raw) || raw == Start);
     }
 
-    private static async Task<InvitationIntent> VerifyAsync(HttpContext context, string credential)
+    private static async Task<InvitationIntent> VerifyAsync(HttpContext context, string credential, string tabDigest)
     {
         var request = context.Request;
         var services = context.RequestServices;
@@ -77,16 +99,36 @@ internal static class InvitationStart
         {
             throw new CatalogError(403, "InvalidCSRF");
         }
-        if (await services.GetRequiredService<OperatorAccess>().HasActiveSessionAsync(context))
+        var access = services.GetRequiredService<OperatorAccess>();
+        if (await access.HasActiveSessionAsync(context))
         {
+            access.ForgetInvitation(context);
             throw new CatalogError(409, "Sign out before accepting the invitation.");
         }
+        var invitations = services.GetRequiredService<InvitationService>();
+        if (credential == "resume")
+        {
+            var remembered = access.RememberedInvitation(context, tabDigest) ?? throw Invalid();
+            if (await invitations.ResumeAsync(remembered, context.RequestAborted) is { } validated)
+            {
+                // Do not extend the absolute retry deadline. Only the original link can issue a new ticket.
+                return validated;
+            }
+            access.ForgetInvitation(context);
+            throw Invalid();
+        }
         var source = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-        return await services.GetRequiredService<InvitationService>().VerifyAsync(credential, source, context.RequestAborted)
-            ?? throw Invalid();
+        var verified = await invitations.VerifyAsync(credential, source, context.RequestAborted);
+        if (verified == null)
+        {
+            access.ForgetInvitation(context);
+            throw Invalid();
+        }
+        access.RememberInvitation(context, verified, tabDigest);
+        return verified;
     }
 
-    private static CatalogError Invalid() => new(400, "Invitation unavailable. Check both credentials or request a replacement.");
+    private static CatalogError Invalid() => new(400, "Invitation unavailable. Reopen your latest private link or request a replacement.");
 
     private static async Task<StartIdentity> ReadAsync(HttpRequest request, CancellationToken ct)
     {

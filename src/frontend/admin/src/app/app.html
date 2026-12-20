@@ -249,7 +249,7 @@
             <p class="muted">Complete sign-out to clear this operator session.</p>
             <div><button type="button" class="primary" [disabled]="state.pending()" (click)="session.signOut()">Retry sign-out</button></div>
           </div>
-        } @else if (state.environment() && section() === 'join') {
+        } @else if (state.environment() && (section() === 'join' || state.resumeCallback())) {
           @for (generation of [state.epoch()]; track generation) { <mb-join /> }
         } @else if (state.environment()) {
           @defer (on immediate) {

@@ -24,6 +24,10 @@ public sealed class OperatorInvitation
     public long Version { get; set; } = 1;
     public DateTimeOffset? Closed { get; set; }
     public Guid? AccountId { get; set; }
+    [JsonIgnore] public string? ProtectedMail { get; set; }
+    public string? Delivery { get; set; }
+    public int MailAttempts { get; set; }
+    public DateTimeOffset? MailDue { get; set; }
     public Guid? ReplacementId { get; set; }
 }
 
@@ -65,6 +69,13 @@ internal static class TeamModel
         var invite = model.Entity<OperatorInvitation>();
         invite.HasIndex(i => new { i.Scope, i.Alias }).IsUnique().HasFilter("\"State\" = 'Open'");
         invite.HasIndex(i => new { i.Scope, i.State, i.Expires });
+        invite.HasIndex(i => new { i.Scope, i.MailDue }).HasFilter("\"Delivery\" = 'Queued'");
+        invite.ToTable(t => t.HasCheckConstraint("CK_InvitationMail", """
+            ("Delivery" IS NULL OR "Delivery" IN ('Queued', 'Submitted', 'Failed', 'Cancelled'))
+            AND (("Delivery" IS NOT DISTINCT FROM 'Queued' AND "State" = 'Open'
+                  AND "ProtectedMail" IS NOT NULL AND "MailDue" IS NOT NULL)
+              OR ("Delivery" IS DISTINCT FROM 'Queued' AND "ProtectedMail" IS NULL AND "MailDue" IS NULL))
+            """));
         invite.Property(i => i.Version).IsConcurrencyToken();
         invite.HasOne<OperatorAccount>().WithMany().HasForeignKey(i => new { i.Scope, i.CreatorId })
             .HasPrincipalKey(a => new { a.Scope, a.Id }).OnDelete(DeleteBehavior.Restrict);

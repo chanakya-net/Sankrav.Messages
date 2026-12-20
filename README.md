@@ -51,7 +51,8 @@ docker compose -f docker-compose.yml -f docker-compose.identity-sim.yml up
 
 Open [Templates](https://messages.sankrav.test:5187/templates) and select **Continue with Sankrav Account**.
 Admin accounts require independent approval. An approved Admin can invite Template Managers from
-**People and access**. Invitation acceptance, MFA and both automatic Identity receipts complete
+**People and access** by email. In local simulation, open [Mailpit](http://127.0.0.1:8125) for the
+invitation and account verification emails. Invitation acceptance, MFA and both automatic Identity receipts complete
 manager access. See the [role cutover and invitation runbook](docs/operator-roles.md) before upgrading.
 
 Use `docker compose -f docker-compose.yml -f docker-compose.identity-sim.yml up --build -d --wait` to rebuild after source changes and wait for readiness in the background.

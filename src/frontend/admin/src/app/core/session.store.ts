@@ -2,7 +2,7 @@ import { computed, inject } from '@angular/core';
 import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
 import { Api, Failure, RequestCancelled, requiresReauthentication } from './api';
 import { can, valid, requiresLogin, denied, sessionProblem } from './access';
-import { portalPage } from './identity-navigation';
+import { clearAttempt, hasJoinTab, mailpitLink, portalPage } from './identity-navigation';
 import { Dialog } from '../shared/dialog';
 import type { Issue } from '../features/templates/models';
 
@@ -25,10 +25,22 @@ export interface Session {
   csrf: string;
 }
 
+interface Bootstrap {
+  csrf: string;
+  environment: string;
+  accountPortal?: string;
+  localInbox?: string | null;
+  resumeInvitation?: boolean;
+}
+
 interface State {
   account: Omit<Session, 'csrf'> | null;
   environment: string;
   enrollmentPortal: string | null;
+  creationPortal: string | null;
+  localInbox: string | null;
+  resumeInvitation: boolean;
+  resumeCallback: boolean;
   error: string;
   retry: boolean;
   issues: Issue[];
@@ -47,7 +59,7 @@ interface State {
 const initial: State = {
   account: null, environment: '', enrollmentPortal: null, error: '', retry: false, issues: [], notice: '', activity: '',
   dirty: false, pending: false, unavailable: false, proofRequired: false, retryLogout: false, denied: false, epoch: 0,
-  generation: 0,
+  generation: 0, creationPortal: null, localInbox: null, resumeInvitation: false, resumeCallback: false,
 };
 
 export const SessionStore = signalStore(
@@ -77,12 +89,21 @@ export const SessionStore = signalStore(
     dirtyState(dirty: boolean) {
       patchState(store, { dirty });
     },
-    async login(notice = '') {
+    async login(notice = '', joinCallback = false) {
       const epoch = store.epoch();
-      const data = await api.request<{ csrf: string; environment: string; accountPortal?: string }>('/auth/start');
+      const data = await api.request<Bootstrap>('/auth/start');
       if (store.epoch() !== epoch) return;
       api.csrf = data.csrf;
-      patchState(store, { environment: data.environment, notice, enrollmentPortal: portalPage(data.accountPortal, '/Account/Security') });
+      const resumeInvitation = data.resumeInvitation === true && hasJoinTab();
+      if (!resumeInvitation && (joinCallback || location.pathname === '/join')) clearAttempt();
+      const resumeCallback = joinCallback && resumeInvitation;
+      if (resumeCallback) history.replaceState(history.state, '', '/join');
+      patchState(store, {
+        environment: data.environment, notice: resumeCallback ? '' : notice, resumeInvitation, resumeCallback,
+        enrollmentPortal: portalPage(data.accountPortal, '/Account/Security'),
+        creationPortal: portalPage(data.accountPortal, '/Account/Create'),
+        localInbox: mailpitLink(data.localInbox),
+      });
     },
     authorize({ csrf, ...account }: Session) {
       if (!valid(account)) throw new Failure('Account disabled', 403);
