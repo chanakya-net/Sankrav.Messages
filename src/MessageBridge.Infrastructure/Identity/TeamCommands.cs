@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -129,8 +130,7 @@ public sealed partial class InvitationService
             {
                 prior.State = "Revoked";
                 prior.Closed = now;
-                prior.Verifier = null;
-                CancelPendingMail(prior);
+                CancelPendingMail(prior, now);
                 prior.Version++;
                 return new(prior.Id, prior.Version, prior.State);
             }
@@ -142,7 +142,7 @@ public sealed partial class InvitationService
         {
             await ReserveAsync(alias, now, ct);
         }
-        if (!IssuanceEnabled || configuration["OperatorIdentity:PublicOrigin"] is not { Length: > 0 } origin)
+        if (!IssuanceEnabled)
         {
             throw new CatalogError(503, "Invitation creation is paused.");
         }
@@ -151,8 +151,6 @@ public sealed partial class InvitationService
         {
             await db.SaveChangesAsync(ct);
         }
-        var secret = System.Buffers.Text.Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
-        var link = $"{origin.TrimEnd('/')}/join#{id:D}.{secret}.mail";
         var invitation = new OperatorInvitation
         {
             Id = id,
@@ -165,10 +163,9 @@ public sealed partial class InvitationService
             CreatorVersion = actor.AccessVersion,
             Created = now,
             Expires = now.AddHours(24),
-            Verifier = Digest(Scope, id, secret, "mail"),
             Delivery = "Queued",
             MailDue = now,
-            ProtectedMail = ProtectMail(id, command.Email!, link)
+            ProtectedMail = MailProtector(id).Protect(command.Email!)
         };
         db.Add(invitation);
         return new(id, invitation.Version, invitation.State, invitation.Expires, invitation.Delivery) { Created = true };

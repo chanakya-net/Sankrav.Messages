@@ -13,7 +13,8 @@ internal sealed class AdminSecretSource(IConfiguration config, IOptions<Identity
     public async ValueTask<string> GetAsync(string reference, CancellationToken cancellationToken)
     {
         var allowed = settings.Value.CredentialReferences;
-        if (reference != allowed.Redemption && reference != allowed.Status && reference != allowed.Signals && reference != allowed.Delivery)
+        if (reference != allowed.Redemption && reference != allowed.Status && reference != allowed.Signals && reference != allowed.Delivery
+            && reference != allowed.Invitations)
         {
             throw new IdentityClientException("invalid_credential");
         }
@@ -41,10 +42,10 @@ internal sealed class AdminSecretSource(IConfiguration config, IOptions<Identity
 internal sealed class OperatorFederation(
     IOptions<IdentityClientOptions> options,
     IdentityOperatorStore store, IProductIdentityClient product, TimeProvider clock, IConfiguration config)
-    : IIdentityCompletion
+    : IIdentityCompletion, IIdentityInvitationCompletion
 {
     private static readonly string[] Pages =
-        ["/overview", "/applications", "/templates", "/usage", "/budgets", "/exceptions", "/people", "/join"];
+        ["/overview", "/applications", "/templates", "/usage", "/budgets", "/exceptions", "/people"];
     internal TimeProvider Clock => clock;
     internal TimeSpan Idle => TimeSpan.FromMinutes(Math.Clamp(config.GetValue("Admin:IdleMinutes", 30), 1, 240));
     internal string Issuer => options.Value.Issuer;
@@ -67,6 +68,7 @@ internal sealed class OperatorFederation(
         services.AddScoped<IIdentityAttemptStore>(sp => sp.GetRequiredService<OperatorAttemptStore>());
         services.AddScoped<OperatorFederation>();
         services.AddScoped<IIdentityCompletion>(sp => sp.GetRequiredService<OperatorFederation>());
+        services.AddScoped<IIdentityInvitationCompletion>(sp => sp.GetRequiredService<OperatorFederation>());
         services.AddScoped<OperationProofs>();
         services.AddSingleton<IIdentityCredentialSource, AdminSecretSource>();
         services.AddScoped<IdentityProvisioning>();
@@ -116,7 +118,15 @@ internal sealed class OperatorFederation(
         }
     }
 
-    public async Task<IResult> CompleteAsync(HttpContext context, IdentityResult verified, string returnPage, CancellationToken ct)
+    public Task<IResult> CompleteAsync(HttpContext context, IdentityResult verified, string returnPage, CancellationToken ct) =>
+        CompleteAsync(context, verified, returnPage, null, ct);
+
+    public Task<IResult> CompleteInvitationAsync(
+        HttpContext context, IdentityResult verified, InvitationHandoff handoff, CancellationToken ct) =>
+        CompleteAsync(context, verified, "/join", handoff, ct);
+
+    private async Task<IResult> CompleteAsync(HttpContext context, IdentityResult verified, string returnPage,
+        InvitationHandoff? handoff, CancellationToken ct)
     {
         if (config.GetValue<bool>("OperatorIdentity:AdmissionPaused"))
         {
@@ -125,28 +135,35 @@ internal sealed class OperatorFederation(
         var attempt = context.RequestServices.GetRequiredService<OperatorAttemptStore>().CompletedAttemptId;
         var joining = returnPage == "/join";
         var access = context.RequestServices.GetRequiredService<OperatorAccess>();
-        if (joining && await access.HasActiveSessionAsync(context))
+        if (joining != (handoff != null) || joining && await access.HasActiveSessionAsync(context))
         {
-            access.ForgetInvitation(context);
             return Results.Ok(new { outcome = "denied", returnPage });
         }
         if (attempt is null || verified.Iss != Issuer || verified.Aud != options.Value.ClientId || !verified.Amr.Contains("mfa"))
         {
-            access.ForgetInvitation(context);
             return Results.Unauthorized();
         }
         var auth = new IdentityLogin(verified.Iss, options.Value.Product, verified.Aud, verified.Sub, verified.Sid,
             verified.SecurityRevision, DateTimeOffset.FromUnixTimeSeconds(verified.AuthTime), verified.Amr, attempt);
+        if (handoff != null)
+        {
+            var proof = await ResolveAsync(context, auth, handoff, ct);
+            if (proof == null)
+            {
+                return Results.Ok(new { outcome = "denied", returnPage });
+            }
+            auth = auth with { Invitation = proof };
+        }
         var status = await CheckAsync(verified.Sub, verified.Sid, ct);
+        if (auth.Invitation != null && status.ContactVersion != auth.Invitation.ContactVersion)
+        {
+            return Results.Ok(new { outcome = "denied", returnPage });
+        }
         var lifetime = TimeSpan.FromMinutes(Math.Clamp(config.GetValue("Admin:AbsoluteMinutes", 480), 1, 1440));
         var decision = joining
             ? await store.JoinAsync(auth, status, lifetime, token => RecheckAsync(auth, token), ct,
                 context.RequestServices.GetRequiredService<IdentityWorkWakeup>().Notify)
             : await store.EstablishAsync(auth, status, clock.GetUtcNow(), lifetime, ct);
-        if (decision.Outcome != "unavailable")
-        {
-            access.ForgetInvitation(context);
-        }
         if (decision.Outcome == "approved" && decision.SessionId.HasValue)
         {
             access.Issue(context, decision.SessionId.Value);
@@ -158,5 +175,30 @@ internal sealed class OperatorFederation(
             reference = decision.RequestId,
             returnPage
         });
+    }
+
+    private async Task<VerifiedOffer?> ResolveAsync(HttpContext c, IdentityLogin login, InvitationHandoff handoff, CancellationToken ct)
+    {
+        var lookup = handoff.Invitation;
+        var offer = lookup.Offer;
+        var intent = new InvitationIntent(offer.InvitationId, offer.Version, lookup.ChallengeId);
+        var settings = c.RequestServices.GetRequiredService<CatalogSettings>();
+        if (offer.Workspace != settings.Scope ||
+            !await c.RequestServices.GetRequiredService<InvitationService>().CanStartAsync(intent, ct))
+        {
+            return null;
+        }
+        try
+        {
+            var client = c.RequestServices.GetRequiredService<IInvitationClient>();
+            var evidence = await client.ResolveAsync(new ResolveInvitation(handoff, login.Subject, login.Sid, login.Revision), ct);
+            return evidence.Invitation == lookup && evidence.Subject == login.Subject && evidence.Sid == login.Sid
+                && evidence.Issuer == login.Issuer && evidence.SecurityRevision == login.Revision && evidence.Expires > Clock.GetUtcNow()
+                ? new VerifiedOffer(intent, offer.Workspace, evidence.Expires, evidence.ContactVersion) : null;
+        }
+        catch (IdentityClientException error) when (error.StatusCode == 409)
+        {
+            return null;
+        }
     }
 }

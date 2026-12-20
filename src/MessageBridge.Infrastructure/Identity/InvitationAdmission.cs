@@ -15,7 +15,8 @@ public sealed partial class IdentityOperatorStore
         ArgumentNullException.ThrowIfNull(login);
         ArgumentNullException.ThrowIfNull(status);
         ArgumentNullException.ThrowIfNull(refresh);
-        if (login.AttemptId == null || !MatchesDeployment(login) || lifetime <= TimeSpan.Zero)
+        if (login.AttemptId == null || !MatchesDeployment(login) || lifetime <= TimeSpan.Zero
+            || login.Invitation?.ContactVersion != status.ContactVersion)
         {
             return new("denied");
         }
@@ -73,7 +74,7 @@ public sealed partial class IdentityOperatorStore
                 var service = new InvitationService(db, settings, configuration, clock ?? TimeProvider.System);
                 now = (clock ?? TimeProvider.System).GetUtcNow();
                 if (attempt.Expires > now && ValidLogin(login, status, now)
-                    && await service.AcceptAsync(attempt, now, ct) is { } manager)
+                    && await service.AcceptAsync(attempt, login.Invitation, now, ct) is { } manager)
                 {
                     next = await LinkManagerAsync(attempt, login, manager, now, ct);
                     outcome = "provisioning";

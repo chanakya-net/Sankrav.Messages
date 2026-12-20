@@ -1,84 +1,87 @@
+import { createHash } from 'node:crypto';
 import { captureAccess, expect, id, session, test } from './fixtures';
 
-const credential = id + '.' + 'S'.repeat(43);
-const link = '/join#' + credential;
-const code = 'ABCDEFGH2345';
+const handoff = 'H'.repeat(350);
+const link = '/join#' + handoff;
 
-test('joining strips the fragment, sends credentials only to Messaging and completes with no approval', async ({ page }, info) => {
+test('Identity handoff starts one new SDK transaction and reaches Templates without another prompt', async ({ page }) => {
   let starts = 0;
+  let digest = '';
   await page.route('**/v1/session', route => route.fulfill({ json: { ...session, login: 'ravi', role: 'TemplateManager' } }));
   await page.route('**/v1/session', route => route.fulfill({ status: 401 }), { times: 1 });
-  await page.route('**/auth/identity/start', route => {
+  await page.route('**/auth/identity/invitation', route => {
     starts++;
     const request = route.request();
-    expect(request.headers()['x-messaging-invitation']).toBe(credential + '.' + code);
+    expect(request.method()).toBe('POST');
     expect(request.headers()['x-csrf']).toBe('anonymous');
-    expect(request.postDataJSON()).toEqual({ tabDigest: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), forceFresh: true,
-       returnPage: '/join' });
+    expect(request.postDataJSON()).toEqual({ tabDigest: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), handoff });
+    digest = request.postDataJSON().tabDigest;
     return route.fulfill({ json: { navigationUrl: 'https://accounts.test/connect/authorize?state=synthetic' } });
   });
   await page.route('https://accounts.test/connect/authorize?*', route => {
     expect(route.request().headers()['x-messaging-invitation']).toBeUndefined();
+    expect(route.request().url()).not.toContain(handoff);
     return route.fulfill({
       contentType: 'text/html',
       body: '<!doctype html><meta http-equiv="refresh" content="0; url=https://admin.test/sign-in?complete=1">',
     });
   });
-  await page.route('**/auth/identity/complete', route => route.fulfill({ json: { outcome: 'authenticated', returnPage: '/templates' } }));
+  await page.route('**/auth/identity/complete', route => {
+    const body = route.request().postDataJSON();
+    expect(Object.keys(body)).toEqual(['tabSecret']);
+    expect(createHash('sha256').update(body.tabSecret).digest('base64url')).toBe(digest);
+    return route.fulfill({ json: { outcome: 'authenticated', returnPage: '/templates' } });
+  });
   await page.goto(link);
-  await expect(page).toHaveURL('/join');
-  await expect(page.getByLabel('Activation code')).toBeVisible();
-  await captureAccess(page, info, 'legacy-join');
-  const input = page.getByLabel('Activation code');
-  await input.fill(code + 'X');
-  await expect(input).toHaveValue(code + 'X');
-  expect(await input.evaluate(el => el.matches(':invalid'))).toBe(true);
-  await input.fill('   ' + code.toLowerCase() + '   ');
-  expect(starts).toBe(0);
-  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, history.state]))).not.toContain(credential);
-  await page.keyboard.press('Enter');
   await expect(page.locator('#new')).toBeVisible();
   await expect(page.locator('header')).toContainText('Template Manager');
   await expect(page).toHaveURL('/templates');
   expect(starts).toBe(1);
+  expect(await page.evaluate(() => sessionStorage.getItem('mb.identity.tab'))).toBeNull();
 });
 
-test('active sessions must switch accounts and an anonymous reload cannot recover the secret', async ({ page }) => {
+test('an existing operator session must switch explicitly and never consumes the handoff', async ({ page }) => {
   await page.goto(link);
   await expect(page.getByRole('heading', { name: /Already signed in/ })).toBeVisible();
-  await expect(page.getByLabel('Activation code')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Sign out to switch accounts/ })).toBeVisible();
+  await expect(page).toHaveURL('/join');
   await page.route('**/v1/session', route => route.fulfill({ status: 401 }));
   await page.reload();
-  await expect(page.getByText(/Reopen your latest private/)).toBeVisible();
-  await expect(page.getByLabel('Activation code')).toHaveCount(0);
+  await expect(page.getByText(/Reopen the latest invitation email/)).toBeVisible();
 });
 
-test('a disabled prior session can start an invitation signed out', async ({ page }) => {
-  await page.route('**/v1/session', route => route.fulfill({ status: 403, json: { error: 'Account disabled' } }));
-  await page.goto(link);
-  await expect(page.getByLabel('Activation code')).toBeVisible();
-  await expect(page).toHaveURL('/join');
-});
-
-test('a throttled invitation shows safe retry guidance', async ({ page }) => {
+test('an invalid or retired invitation format never initiates authorization', async ({ page }) => {
   await page.route('**/v1/session', route => route.fulfill({ status: 401 }));
-  await page.route('**/auth/identity/start', route => route.fulfill({ status: 429, json: { error: 'raw fixture details' } }));
-  await page.goto(link);
-  await page.getByLabel('Activation code').fill(code);
-  await page.getByRole('button', { name: /Accept and continue/ }).click();
-  await expect(page.getByRole('alert')).toContainText('Wait 15 minutes');
-  await expect(page.locator('body')).not.toContainText('raw fixture details');
-  await expect(page.getByLabel('Activation code')).toHaveCount(0);
-  await page.goto(link);
-  await expect(page).toHaveURL('/join');
-  await expect(page.getByLabel('Activation code')).toHaveValue('');
+  for (const fragment of ['', id + '.' + 'A'.repeat(43), id + '.' + 'A'.repeat(43) + '.mail', 'H'.repeat(1025)]) {
+    await page.goto('/join#' + fragment);
+    await expect(page).toHaveURL(/\/join#?$/);
+    await expect(page.getByText(/Reopen the latest invitation email/)).toBeVisible();
+    await expect(page.locator('input')).toHaveCount(0);
+  }
 });
 
-test('provisioning explains normal sign-in recovery without an approval reference', async ({ page }) => {
-  await page.addInitScript(() => sessionStorage.setItem('mb.identity.tab', 'synthetic'));
-  await page.route('**/auth/identity/complete', route => route.fulfill({ json: { outcome: 'provisioning', returnPage: '/join' } }));
-  await page.goto('/sign-in?complete=1');
-  await expect(page.getByText(/Finishing account setup/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Continue with Sankrav Account' })).toBeEnabled();
-  await expect(page.locator('body')).not.toContainText(/approv|reference/i);
+test('a disabled previous session can continue from Identity without exposing the handoff', async ({ page }, info) => {
+  await page.route('**/v1/session', route => route.fulfill({ status: 403, json: { error: 'Account disabled' } }));
+  let release!: () => void;
+  const response = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/auth/identity/invitation', async route => {
+    await response;
+    await route.fulfill({ status: 429, json: { error: 'private details' } });
+  });
+  const waiting = page.waitForRequest('**/auth/identity/invitation');
+  await page.goto(link);
+  await waiting;
+  await expect(page).toHaveURL('/join');
+  await expect(page.getByRole('heading', { name: 'Joining Sankrav Messaging' })).toBeVisible();
+  await expect(page.locator('input')).toHaveCount(0);
+  await captureAccess(page, info, 'join');
+  const saved = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, history.state, document.body.innerHTML]));
+  expect(saved).not.toContain(handoff);
+  release();
+  await expect(page.getByRole('alert')).toContainText('Too many attempts');
+  await expect(page.locator('body')).not.toContainText('private details');
+  await expect(page.getByRole('link', { name: 'Sign in to Sankrav Messaging' })).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem('mb.identity.tab'))).toBeNull();
 });

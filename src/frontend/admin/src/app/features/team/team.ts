@@ -83,9 +83,10 @@ export class Team {
     let notice = 'Access changes saved.';
     await this.session.run(async () => {
       const result = await this.api.request<TeamResult>(teamPath(action, target), 'POST', body);
-      if (result.delivery) {
+      if (action === 'invite' || action === 'replace') {
         const title = action === 'invite' ? 'Invitation created' : 'Invitation replaced';
-        notice = [title, mailStatus(result.delivery), 'Expires ' + time(result.expires)].join(' · ');
+        notice = [title, mailStatus(result.delivery) || 'Email status unavailable', result.maskedEmail,
+          'Expires ' + time(result.expires)].filter(Boolean).join(' · ');
       }
     });
     if (!this.session.active(epoch, !this.destroy.destroyed) || this.session.error()) return;

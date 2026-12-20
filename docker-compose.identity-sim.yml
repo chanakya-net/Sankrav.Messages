@@ -2,10 +2,8 @@
 services:
   admin:
     environment:
-      OperatorAccess__Mail__Security: Mailpit
-      OperatorAccess__Mail__Host: host.docker.internal
-      OperatorAccess__Mail__Port: "1125"
-      OperatorAccess__Mail__From: invitations@sankrav.test
+      OperatorIdentity__CredentialReferences__Invitations: identity--product-invitation--messages-sim-web-local
+      OperatorAccess__LocalInbox: "true"
       OperatorAccess__IssuanceEnabled: ${OPERATOR_INVITATIONS:-false}
       OperatorAccess__RedemptionEnabled: ${OPERATOR_REDEMPTION:-false}
       Database__PrepareFrequentQueries: "true"

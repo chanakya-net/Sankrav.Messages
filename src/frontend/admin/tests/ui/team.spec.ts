@@ -6,7 +6,8 @@ const member = {
   alias: 'ravi', kind: 'Member', id, state: 'Active', role: 'TemplateManager', version: 5,
   created: '2026-12-20T12:00:00Z', changed: '2026-12-20T12:00:00Z', creator: 'operator', actions: ['disable'],
 };
-const invitation = { ...member, kind: 'Invitation', alias: 'leela', state: 'Open', actions: ['replace', 'revoke'], expires };
+const invitation = { ...member, kind: 'Invitation', alias: 'leela', state: 'Open', actions: ['replace', 'revoke'],
+  delivery: 'Submitted', maskedEmail: 'l***@sankrav.test', expires };
 const list = { items: [member, invitation], next: null, issuanceEnabled: true, localInbox: 'http://127.0.0.1:8125' };
 
 test('people validates the email and submits with proof without exposing the private link', async ({ page }, info) => {
@@ -23,11 +24,14 @@ test('people validates the email and submits with proof without exposing the pri
   await page.goto('/people');
   const invite = page.getByRole('button', { name: 'Invite Template Manager' });
   await expect(invite).toBeVisible();
+  await expect(page.getByText('l***@sankrav.test')).toBeVisible();
   await captureAccess(page, info, 'admin');
   await expect(page.getByRole('link', { name: 'Open Mailpit' })).toHaveAttribute('href', 'http://127.0.0.1:8125/');
   await invite.click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('submit content to Meta');
+  await expect(dialog).toContainText('one invitation email with a Join link and code');
+  await expect(dialog).toContainText('must use this address');
   const alias = dialog.getByLabel('Operator alias');
   await alias.fill('system');
   const submit = dialog.getByRole('button', { name: 'Create invitation' });

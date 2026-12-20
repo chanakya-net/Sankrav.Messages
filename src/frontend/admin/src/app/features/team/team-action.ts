@@ -6,6 +6,7 @@ export interface Item {
   role: 'Admin' | 'TemplateManager';
   state: string;
   creator: string | null;
+  maskedEmail?: string | null;
   created: string | null;
   changed: string | null;
   expires: string | null;
@@ -24,6 +25,7 @@ export interface TeamResult {
   state: string;
   delivery: Delivery;
   expires?: string;
+  maskedEmail?: string | null;
 }
 export function mailStatus(delivery: Delivery, open = true): string {
   switch (delivery) {
@@ -36,8 +38,10 @@ export function mailStatus(delivery: Delivery, open = true): string {
 }
 
 export const actions = {
-  invite: ['Invite Template Manager', 'Create invitation', 'We’ll email a private invitation link to your colleague.'],
-  replace: ['Replace invitation', 'Replace invitation', 'The old link stops working immediately. Enter the new recipient email.'],
+  invite: ['Invite Template Manager', 'Create invitation',
+    'Sankrav Identity will send one invitation email with a Join link and code.'],
+  replace: ['Replace invitation', 'Replace invitation',
+    'The old link and code stop working immediately. Enter the new recipient email.'],
   revoke: ['Revoke invitation', 'Revoke invitation', 'The recipient will no longer be able to join with this invitation.'],
   disable: ['Disable access', 'Disable access', 'End all dashboard sessions for this person. Their work and history will be kept.'],
   restore: ['Restore access', 'Restore access', 'The same Template Manager can sign in again with their original account.'],

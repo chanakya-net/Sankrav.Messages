@@ -1,6 +1,6 @@
-import { expect, id, session, test } from './fixtures';
+import { expect, session, test } from './fixtures';
 
-const link = '/join#' + id + '.' + 'H'.repeat(43);
+const link = '/join#' + 'H'.repeat(200);
 
 for (const role of ['Admin', 'TemplateManager']) {
   test('first authenticated frame targets People for ' + role + ' and never loads Templates', async ({ page }) => {
@@ -24,15 +24,15 @@ for (const role of ['Admin', 'TemplateManager']) {
 
 test('same-document sign-in and invitation history never recover an abandoned credential', async ({ page }) => {
   await page.route('**/v1/session', route => route.fulfill({ status: 401 }));
-  await page.goto(link);
-  await expect(page.getByLabel('Activation code')).toBeVisible();
+  await page.goto('/join');
+  await expect(page.getByText(/Reopen the latest invitation email/)).toBeVisible();
   await page.evaluate(() => {
     history.pushState({}, '', '/sign-in');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
   await expect(page.getByRole('heading', { name: 'Sign in to Sankrav Messages' })).toBeVisible();
   await page.goBack();
-  await expect(page.getByText(/Reopen your latest private/)).toBeVisible();
+  await expect(page.getByText(/Reopen the latest invitation email/)).toBeVisible();
   await expect(page.getByLabel('Activation code')).toHaveCount(0);
 });
 
@@ -49,8 +49,12 @@ test('a new invitation during session bootstrap restarts the landing page with t
   const waiting = page.waitForRequest('**/v1/session');
   await page.goto('/join');
   await waiting;
+  await page.route('**/auth/identity/invitation', route => {
+    expect(route.request().postDataJSON().handoff).toBe(link.slice(6));
+    return route.fulfill({ status: 400 });
+  });
   await page.goto(link);
-  await expect(page.getByLabel('Activation code')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Invitation unavailable');
   release();
   expect(requests).toBe(2);
   await expect(page).toHaveURL('/join');
@@ -74,6 +78,6 @@ test('pagehide before bootstrap removes the invitation before a persisted pagesh
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
   });
   release();
-  await expect(page.getByText(/Reopen your latest private/)).toBeVisible();
+  await expect(page.getByText(/Reopen the latest invitation email/)).toBeVisible();
   await expect(page.getByLabel('Activation code')).toHaveCount(0);
 });

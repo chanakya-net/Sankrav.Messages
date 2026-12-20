@@ -8,13 +8,12 @@ internal static class AccessRoutes
 {
     internal static void MapAccess(this WebApplication app)
     {
-        app.MapGet("/auth/start", async (HttpContext c, IAntiforgery xsrf, CatalogSettings settings, OperatorAccess access,
+        app.MapGet("/auth/start", (HttpContext c, IAntiforgery xsrf, CatalogSettings settings, OperatorAccess access,
             IConfiguration config) => Results.Ok(new
             {
                 settings.Environment,
                 accountPortal = access.Portal,
                 csrf = xsrf.GetAndStoreTokens(c).RequestToken,
-                resumeInvitation = await InvitationStart.CanResumeAsync(c, access),
                 localInbox = TeamApi.LocalInbox(config, settings)
             }));
         app.MapGet("/auth/logout-start", async (HttpContext c, OperatorAccess access, IAntiforgery xsrf) =>

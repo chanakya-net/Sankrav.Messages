@@ -33,8 +33,7 @@
     }
     <p class="muted">Member status shows current access. An accepted invitation remains on record after access changes.</p>
     @if (page.issuanceEnabled) {
-      <p class="muted">To use a different email or switch from a manually shared link, choose Replace invitation
-        on the open invitation. The previous link will stop working.</p>
+      <p class="muted">To correct an email address, choose Replace invitation. The old link and code will stop working.</p>
     }
     @if (page.items.length) {
       <div class="mb-table-wrap">
@@ -43,14 +42,18 @@
           <tbody>
             @for (item of page.items; track item.kind + item.id) {
               <tr>
-                <td><strong>{{ item.alias }}</strong><br><small>{{ item.role === 'TemplateManager' ? 'Template Manager' : 'Admin' }}</small></td>
+                <td>
+                  <strong>{{ item.alias }}</strong><br>
+                  <small>{{ item.role === 'TemplateManager' ? 'Template Manager' : 'Admin' }}</small>
+                  @if (item.maskedEmail) { <br><small>{{ item.maskedEmail }}</small> }
+                </td>
                 <td data-label="Record">{{ item.kind }}</td>
                 <td data-label="Status">
                   <span class="pill" [class.good]="item.state === 'Active'" [class.warn]="item.state === 'Open'">{{ item.state }}</span>
                   @if (item.delivery) {
                     <br><small [class.danger]="item.delivery === 'Failed'">{{ mailStatus(item.delivery, item.state === 'Open') }}</small>
                   } @else if (item.kind === 'Invitation' && item.state === 'Open') {
-                    <br><small>Manually shared link</small>
+                    <br><small>Email status unavailable</small>
                   }
                 </td>
                 <td data-label="Created by">{{ item.creator || '—' }}</td>
@@ -89,7 +92,7 @@
   <dialog #modal aria-labelledby="action-heading" (cancel)="close()">
     <form class="stack" novalidate autocomplete="off" (submit)="$event.preventDefault(); confirm(alias, reason)">
       <h2 id="action-heading">{{ actions[current.action][0] }}</h2>
-      <p>{{ session.label() }} · Template Manager</p>
+      <p>Sankrav Messaging · {{ session.label() }} · Template Manager</p>
       <p>{{ actions[current.action][2] }}</p>
       @if (current.action === 'invite' || current.action === 'replace') {
         <div class="mb-warn-box">
@@ -106,8 +109,8 @@
           <input #email type="email" required autocomplete="off" placeholder="ravi&#64;example.com"
             aria-describedby="email-help">
         </label>
-        <small id="email-help">Check the address carefully. Anyone with the private link and an eligible account can
-          accept this invitation first. Keep the link private.</small>
+        <small id="email-help">Check the address carefully. Your colleague must use this address to join.
+          Existing accounts keep their password and authenticator.</small>
         @if (mailpitLink(list.data()?.localInbox)) { <small>Use &#64;sankrav.test for local testing.</small> }
       }
       <label>Reason<input #reason placeholder="Template preparation for the support team"></label>

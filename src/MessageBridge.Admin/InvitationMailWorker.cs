@@ -1,11 +1,13 @@
+using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Identity;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Sankrav.Identity.Client;
+using Sankrav.Identity.Contracts;
 
 namespace MessageBridge.Admin;
 
-internal sealed class InvitationMailWorker(IServiceScopeFactory scopes, IInvitationMailer mailer,
-    ILogger<InvitationMailWorker> log) : BackgroundService
+internal sealed class InvitationMailWorker(IServiceScopeFactory scopes, ILogger<InvitationMailWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -14,42 +16,56 @@ internal sealed class InvitationMailWorker(IServiceScopeFactory scopes, IInvitat
             var sent = false;
             try
             {
-                if (mailer.Configured)
-                {
-                    await using var scope = scopes.CreateAsyncScope();
-                    var invitations = scope.ServiceProvider.GetRequiredService<InvitationService>();
-                    sent = await ProcessAsync(invitations, mailer, stoppingToken);
-                }
+                await using var scope = scopes.CreateAsyncScope();
+                var services = scope.ServiceProvider;
+                sent = await ProcessAsync(services.GetRequiredService<InvitationService>(),
+                    services.GetRequiredService<IInvitationClient>(),
+                    services.GetRequiredService<CatalogSettings>(), stoppingToken);
             }
             catch (Exception e) when (e is NpgsqlException or DbUpdateException or TimeoutException or InvalidOperationException)
             {
-                log.LogWarning("Invitation mail processing interrupted ({FailureType}).", e.GetType().Name);
+                log.LogWarning("Invitation processing interrupted ({FailureType}).", e.GetType().Name);
             }
             if (!sent)
             {
-                await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken);
+                await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
             }
         }
     }
 
-    internal static async Task<bool> ProcessAsync(InvitationService invitations, IInvitationMailer transport, CancellationToken ct)
+    internal static async Task<bool> ProcessAsync(
+        InvitationService invitations, IInvitationClient client, CatalogSettings settings, CancellationToken ct)
     {
-        var mail = await invitations.ClaimMailAsync(ct);
-        if (mail == null)
+        var work = await invitations.ClaimMailAsync(ct);
+        if (work == null)
         {
             return false;
         }
-        var submitted = false;
+        var offer = new InvitationReference(work.Id, 1, settings.Scope);
+        InvitationStatus? status = null;
         try
         {
-            await transport.SendAsync(mail.Email, mail.Link, mail.Expires, ct);
-            submitted = true;
+            if (work.ChallengeId is Guid challenge)
+            {
+                var lookup = new InvitationLookup(offer, challenge);
+                status = work.Cancel ? await client.CancelAsync(lookup, ct) : await client.StatusAsync(lookup, ct);
+            }
+            else
+            {
+                status = await client.RegisterAsync(new RegisterInvitation(offer, work.Email!, work.Expires, "join"), ct);
+            }
         }
-        catch (InvalidOperationException)
+        catch (IdentityClientException error) when (error.StatusCode == 409)
         {
-            // Never record SMTP diagnostics. A failed submission schedules a bounded retry of this same link.
+            await invitations.CompleteMailAsync(work, null, work.Cancel ? "Cancelled" : "Failed", null, ct);
+            return false;
         }
-        await invitations.CompleteMailAsync(mail, submitted, ct);
-        return submitted;
+        catch (Exception e) when (e is IdentityClientException or HttpRequestException or IOException or TimeoutException
+            || e is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            // Reuse the exact same offer for retry. Never record provider payloads or recipient details.
+        }
+        await invitations.CompleteMailAsync(work, status?.ChallengeId, status?.Delivery, status?.MaskedEmail, ct);
+        return status != null;
     }
 }

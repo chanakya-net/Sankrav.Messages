@@ -8,6 +8,10 @@ namespace MessageBridge.Infrastructure.Tests.Identity;
 public sealed class InvitationAdmissionTests
 {
     [Theory]
+    [InlineData("no-proof")]
+    [InlineData("wrong-challenge")]
+    [InlineData("expired-evidence")]
+    [InlineData("contact-mismatch")]
     [InlineData("missing")]
     [InlineData("ordinary")]
     [InlineData("wrong-version")]
@@ -64,7 +68,7 @@ public sealed class InvitationAdmissionTests
     {
         await using var fixture = new IdentityScenario();
         var login = await ArrangeAsync(fixture, "valid");
-        var pending = await fixture.Establish(login with { AttemptId = null });
+        var pending = await fixture.Establish(login with { AttemptId = null, Invitation = null });
         var db = fixture.Db;
         var store = Store(fixture);
         var notified = false;
@@ -111,7 +115,7 @@ public sealed class InvitationAdmissionTests
         Assert.Null(decision.RequestId);
         var accepted = await db.Set<OperatorInvitation>().SingleAsync();
         Assert.Equal("Accepted", accepted.State);
-        Assert.Null(accepted.Verifier);
+        Assert.Null(accepted.ProtectedMail);
         var member = await db.Set<OperatorAccount>().SingleAsync(a => a.Id == accepted.AccountId);
         Assert.Equal("TemplateManager", member.Role);
         Assert.Equal("superseded", (await db.Set<IdentityEnrollment>().SingleAsync(r => r.Id == pending.RequestId)).State);
@@ -168,12 +172,17 @@ public sealed class InvitationAdmissionTests
             Expires = problem == "expired" ? Now : Now.AddHours(23),
             Version = problem == "wrong-version" ? 2 : 1,
             State = problem == "revoked" ? "Revoked" : "Open",
-            Verifier = new byte[32]
+            ChallengeId = Guid.NewGuid()
         };
         var attempt = Attempt(fixture, problem == "ordinary" ? null : invitation.Id, Now.AddSeconds(-5));
         db.AddRange(invitation, attempt);
+        var challenge = problem == "wrong-challenge" ? Guid.NewGuid() : invitation.ChallengeId!.Value;
+        var intent = new InvitationIntent(invitation.Id, 1, challenge);
+        var proof = new VerifiedOffer(intent, fixture.Settings.Scope, problem == "expired-evidence" ? Now : Now.AddMinutes(1),
+            problem == "contact-mismatch" ? 1 : 0);
         var login = Login() with
         {
+            Invitation = problem == "no-proof" ? null : proof,
             Subject = problem == "already-linked" ? Login().Subject : "new-user",
             AttemptId = problem == "missing" ? null : attempt.Id,
             Methods = problem == "mfa" ? ["password"] : ["mfa"],
@@ -207,7 +216,7 @@ public sealed class InvitationAdmissionTests
         await db.SaveChangesAsync();
         if (problem == "denied")
         {
-            var pending = await fixture.Establish(login with { AttemptId = null });
+            var pending = await fixture.Establish(login with { AttemptId = null, Invitation = null });
             await fixture.Command("identity-deny", pending.RequestId!.Value.ToString(), fixture.Settings.Scope, "dev", "Policy denial");
         }
         return login;

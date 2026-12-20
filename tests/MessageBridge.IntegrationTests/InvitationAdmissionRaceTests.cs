@@ -56,7 +56,7 @@ public sealed class InvitationAdmissionRaceTests(IntegrationEnvironmentFixture f
             issuer.ChangeTracker.Clear();
             var invitation = await issuer.Set<OperatorInvitation>().SingleAsync();
             Assert.Equal("Accepted", invitation.State);
-            Assert.Null(invitation.Verifier);
+            Assert.Null(invitation.ProtectedMail);
             var session = await issuer.Set<OperatorSession>().SingleAsync(s => s.Id == accepted.SessionId);
             Assert.Equal(results[0] == accepted ? alpha.Subject : beta.Subject, session.ProviderSubject);
             var member = await issuer.Set<OperatorAccount>().SingleAsync(a => a.Role == "TemplateManager");
@@ -83,7 +83,7 @@ public sealed class InvitationAdmissionRaceTests(IntegrationEnvironmentFixture f
             Assert.Null(denied.RequestId);
             var invitation = await second.Set<OperatorInvitation>().AsNoTracking().SingleAsync();
             Assert.Equal("Revoked", invitation.State);
-            Assert.Null(invitation.Verifier);
+            Assert.Null(invitation.ProtectedMail);
             Assert.Empty(await second.Set<IdentityEnrollment>().ToListAsync());
             Assert.Empty(await second.Set<IdentitySignalWork>().ToListAsync());
             Assert.Single(await second.Set<OperatorAccount>().ToListAsync());
@@ -94,7 +94,8 @@ public sealed class InvitationAdmissionRaceTests(IntegrationEnvironmentFixture f
         await WithInvitationAsync(async (issuer, first, second, intent) =>
         {
             var login = await CompleteAsync(first, intent, "ravi");
-            var pending = await Store(first).EstablishAsync(login with { AttemptId = null }, Status(), Now, TimeSpan.FromHours(1), default);
+            var ordinary = login with { AttemptId = null, Invitation = null };
+            var pending = await Store(first).EstablishAsync(ordinary, Status(), Now, TimeSpan.FromHours(1), default);
             var cli = new IdentityProvisioning(second, _settings, _clock, _config);
             var args = new[] { "identity-approve", pending.RequestId!.Value.ToString("D"), "other", _settings.Scope, "ops", "Review" };
             var committed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -218,13 +219,13 @@ public sealed class InvitationAdmissionRaceTests(IntegrationEnvironmentFixture f
             Assert.Single(results, e => e == null);
             Assert.Single(results, e => e is CatalogError { Status: 409 });
             var closed = await issuer.Set<OperatorInvitation>().AsNoTracking().SingleAsync(i => i.Id == intent.Id);
-            Assert.Null(closed.Verifier);
+            Assert.Null(closed.ProtectedMail);
             Assert.True(closed.State is "Replaced" or "Revoked");
             Assert.Equal(1, await issuer.Set<OperatorInvitation>().CountAsync(i => i.Alias == "shared" && i.State == "Open"));
         });
 
     [Fact]
-    public async Task AuditFailureRollsBackReplacementAndPreservesTheOriginalVerifier() =>
+    public async Task AuditFailureRollsBackReplacementAndPreservesTheOriginalChallenge() =>
         await WithInvitationAsync(async (issuer, first, second, intent) =>
         {
             var admin = await issuer.Set<OperatorSession>().AsNoTracking().Include(s => s.Account).SingleAsync();
@@ -239,7 +240,7 @@ public sealed class InvitationAdmissionRaceTests(IntegrationEnvironmentFixture f
             Assert.Equal(intent.Id, original.Id);
             Assert.Equal(intent.Version, original.Version);
             Assert.Equal("Open", original.State);
-            Assert.NotNull(original.Verifier);
+            Assert.Equal(intent.ChallengeId, original.ChallengeId);
             Assert.Single(await second.Set<AccessEvent>().AsNoTracking().ToListAsync());
         });
 
@@ -290,11 +291,12 @@ public sealed class InvitationAdmissionRaceTests(IntegrationEnvironmentFixture f
         var invitation = await service.ChangeAsync(session!, command, default);
         var mail = await service.ClaimMailAsync(default);
         Assert.Equal(invitation.Id, mail!.Id);
-        var credential = new Uri(mail.Link).Fragment[1..];
-        var intent = await new InvitationService(first, _settings, _config, _clock).VerifyAsync(credential, "first", default);
-        Assert.NotNull(intent);
+        var intent = new InvitationIntent(invitation.Id, 1, Guid.NewGuid());
+        await service.CompleteMailAsync(mail, intent.ChallengeId, "Queued", "r***i@sankrav.test", default);
+        var firstService = new InvitationService(first, _settings, _config, _clock);
         var replica = new InvitationService(second, _settings, _config, _clock, _keys);
-        Assert.Equal(intent, await replica.VerifyAsync(credential, "second", default));
+        Assert.True(await firstService.CanStartAsync(intent, default));
+        Assert.True(await replica.CanStartAsync(intent, default));
         return intent;
     }
 
@@ -314,7 +316,10 @@ public sealed class InvitationAdmissionRaceTests(IntegrationEnvironmentFixture f
         };
         db.Add(attempt);
         await db.SaveChangesAsync();
-        return new IdentityLogin(Issuer, Product, Client, subject, "sid-" + subject, 1, Now, ["mfa"], attempt.Id);
+        return new IdentityLogin(Issuer, Product, Client, subject, "sid-" + subject, 1, Now, ["mfa"], attempt.Id)
+        {
+            Invitation = new VerifiedOffer(intent, _settings.Scope, Now.AddSeconds(30), 0)
+        };
     }
 
     private Task AdminCommandAsync(MessageBridgeDbContext db, string command) =>

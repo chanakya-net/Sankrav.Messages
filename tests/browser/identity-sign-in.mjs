@@ -66,9 +66,14 @@ export async function signInWithIdentity(page, origin) {
   await page.getByRole('button', { name: 'Overview', exact: true }).waitFor()
 }
 
-export async function completeIdentity(page, origin, credentials) {
+export function identityOrigin() {
   const issuer = new URL(process.env.MB_TEST_IDENTITY_ORIGIN || 'https://accounts.sankrav.test:8443')
   assert.equal(issuer.origin, 'https://accounts.sankrav.test:8443')
+  return issuer
+}
+
+async function completeIdentity(page, origin, credentials) {
+  const issuer = identityOrigin()
   await page.waitForURL(url => url.origin === issuer.origin || url.searchParams.get('complete') === '1')
   for (let step = 0; step < 5 && new URL(page.url()).origin === issuer.origin; step++) {
     const password = page.locator('#signin-password')
@@ -88,4 +93,33 @@ export async function completeIdentity(page, origin, credentials) {
     }
   }
   await page.waitForURL(url => url.origin === origin.origin)
+}
+
+// No helper sign-in or retry in an invited journey. The provider must reuse enrollment assurance.
+export async function continueInvitation(page, origin) {
+  assert.equal(new URL(page.url()).origin, identityOrigin().origin)
+  const continuation = page.locator('#invitation-continue').getByRole('button', {name:/Continue to Sankrav/i})
+  const start = page.waitForResponse(r => r.url() === origin.origin + '/auth/identity/invitation')
+  const completion = page.waitForResponse(r => r.url() === origin.origin + '/auth/identity/complete')
+  const [started] = await Promise.all([start, continuation.click()])
+  // Identity can ask for explicit consent on the first client binding. Never supply credentials again.
+  const consent = page.locator('form[action*="handler=Continue"] button')
+  if (await Promise.race([completion.then(() => false), consent.waitFor().then(() => true)])) {
+    assert.equal(new URL(page.url()).pathname, '/Account/ContinueAs')
+    assert.equal(await page.locator('#signin-password,#mfa-totp-code').count(), 0)
+    await consent.click()
+  }
+  const completed = await completion
+  assert.ok(started.ok() && completed.ok())
+  const { handoff, tabDigest } = started.request().postDataJSON()
+  assert.ok(/^[A-Za-z0-9_-]{1,1024}$/.test(handoff))
+  const { tabSecret } = completed.request().postDataJSON()
+  assert.equal(createHash('sha256').update(tabSecret).digest('base64url'), tabDigest)
+  const decision = await completed.json()
+  assert.equal(decision.outcome, 'authenticated')
+  assert.equal(decision.returnPage, '/templates')
+  await page.locator('#new').waitFor()
+  assert.equal(new URL(page.url()).origin, origin.origin)
+  assert.equal(new URL(page.url()).pathname, '/templates')
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('mb.identity.tab')), null)
 }

@@ -1,9 +1,6 @@
 using MessageBridge.Application;
 using System.Security.Claims;
 using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
-using Microsoft.Extensions.Options;
 using MessageBridge.Contracts.V2;
 using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Identity;
@@ -28,54 +25,6 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, CatalogSettings 
 
     internal void Issue(HttpContext c, Guid id) =>
         c.Response.Cookies.Append(Cookie, _protector.Protect(id.ToString("N")), Options);
-
-    // Keep only a protected reference to the verified intent. The SDK still owns the sign-in attempt.
-    private sealed record RetryTicket(InvitationIntent Intent, string TabDigest, DateTimeOffset Until);
-    private string RetryCookie => Cookie + "-join";
-
-    private IDataProtector? RetryProtector(HttpContext c)
-    {
-        var name = c.RequestServices.GetRequiredService<IOptions<AntiforgeryOptions>>().Value.Cookie.Name;
-        if (name == null || c.Request.Cookies[name] is not { Length: > 0 and <= 4096 } csrf)
-        {
-            return null;
-        }
-        var binding = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(csrf)));
-        return _protector.CreateProtector("invitation.retry.v1", binding);
-    }
-
-    internal void RememberInvitation(HttpContext c, InvitationIntent intent, string tabDigest)
-    {
-        var protector = RetryProtector(c) ?? throw new CatalogError(403, "InvalidCSRF");
-        var ticket = new RetryTicket(intent, tabDigest, Clock.GetUtcNow().AddMinutes(15));
-        c.Response.Cookies.Append(RetryCookie, protector.Protect(JsonSerializer.Serialize(ticket)), Options);
-    }
-
-    internal InvitationIntent? RememberedInvitation(HttpContext c, string? tabDigest = null)
-    {
-        if (c.Request.Cookies[RetryCookie] is not { Length: > 0 and <= 2048 } value || RetryProtector(c) is not { } protector)
-        {
-            return null;
-        }
-        try
-        {
-            var retry = JsonSerializer.Deserialize<RetryTicket>(protector.Unprotect(value));
-            return retry != null && retry.Until > Clock.GetUtcNow() && (tabDigest == null || retry.TabDigest == tabDigest)
-                ? retry.Intent : null;
-        }
-        catch (Exception error) when (error is CryptographicException or JsonException)
-        {
-            return null;
-        }
-    }
-
-    internal void ForgetInvitation(HttpContext c)
-    {
-        if (c.Request.Cookies.ContainsKey(RetryCookie))
-        {
-            c.Response.Cookies.Delete(RetryCookie, Options);
-        }
-    }
 
     private Guid? Handle(HttpContext c)
     {
@@ -185,7 +134,6 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, CatalogSettings 
         {
             return Results.Json(new { error = "InvalidCSRF" }, statusCode: 403);
         }
-        ForgetInvitation(c);
         await c.CancelSankravIdentityAsync();
         var pending = id.HasValue && await store.LogoutAsync(id.Value, Clock.GetUtcNow(), c.RequestAborted);
         c.Response.Cookies.Delete(Cookie, Options);

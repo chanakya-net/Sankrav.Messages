@@ -39,9 +39,8 @@ database.
 
 For the separate invitation journey, enable both [simulation switches](operator-roles.md) and the
 Identity Mailpit sink. Run `bun run test:operator-access` with the Admin inputs above. It generates a
-fresh synthetic mailbox, retrieves both emails from loopback Mailpit, registers the new user, enrolls
-TOTP and joins. Repeat with `MB_TEST_MFA_RETRY=1` to exercise the missing-authenticator response and
-same-tab retry. `MB_TEST_MAILPIT_PORT` defaults to 8125. Set `MB_ACCESS_EVIDENCE` to a private
+fresh synthetic mailbox, retrieves the single invitation from loopback Mailpit, registers the new user, enrolls
+TOTP and joins without a second login. It checks wrong-code rejection, a fixed recipient and no second registration challenge. `MB_TEST_MAILPIT_PORT` defaults to 8125. Set `MB_ACCESS_EVIDENCE` to a private
 directory for sanitized screenshots. Wait for a fresh authenticator interval between independent
 Admin sign-ins. Never capture browser traces, mailbox links, callback queries, authentication forms,
 recovery codes or the invitation header.

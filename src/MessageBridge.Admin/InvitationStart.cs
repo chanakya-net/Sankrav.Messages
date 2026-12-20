@@ -1,150 +1,70 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Identity;
 using Microsoft.AspNetCore.Antiforgery;
-using Microsoft.AspNetCore.Http.Features;
-using Microsoft.Extensions.Options;
 using Sankrav.Identity.AspNetCore;
-using Sankrav.Identity.Client;
+using Sankrav.Identity.Contracts;
 
 namespace MessageBridge.Admin;
 
-// The SDK owns the challenge. Only a local, nonsecret intent follows its attempt into storage.
 internal static class InvitationStart
 {
-    private const string Header = "X-Messaging-Invitation";
-    private const string Start = "/auth/identity/start";
-    private const int Maximum = 2048;
-    private static readonly JsonSerializerOptions Strict = new(JsonSerializerDefaults.Web)
-    {
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        RespectNullableAnnotations = true,
-        PropertyNameCaseInsensitive = false,
-        AllowDuplicateProperties = false
-    };
+    private const string Route = "/auth/identity/invitation";
 
     internal static async Task BindAsync(HttpContext context, RequestDelegate next)
     {
         var request = context.Request;
-        var supplied = request.Headers.TryGetValue(Header, out var credentials);
-        if (supplied)
+        if (request.Headers.Remove("X-Messaging-Invitation"))
         {
-            request.Headers.Remove(Header);
+            throw Invalid();
         }
-        if (HttpMethods.IsPost(request.Method) && request.Path.StartsWithSegments(Start))
+        if (HttpMethods.IsPost(request.Method) && (request.Path.StartsWithSegments(Route)
+            || request.Path.StartsWithSegments("/auth/identity/start")))
         {
+            var services = context.RequestServices;
             if (!request.Headers.ContainsKey("X-CSRF") ||
-                !await context.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(context))
+                !await services.GetRequiredService<IAntiforgery>().IsRequestValidAsync(context))
             {
                 throw new CatalogError(403, "InvalidCSRF");
             }
-            var attempts = context.RequestServices.GetRequiredService<OperatorAttemptStore>();
-            attempts.Started = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
-            var input = await ReadAsync(request, context.RequestAborted);
-            if (input.ReturnPage == "/join" || supplied)
+            var attempts = services.GetRequiredService<OperatorAttemptStore>();
+            attempts.Started = services.GetRequiredService<TimeProvider>().GetUtcNow();
+            if (request.Path.StartsWithSegments(Route))
             {
-                if (credentials is not [string { Length: > 0 and <= 128 } credential]
-                    || input.ReturnPage != "/join" || !input.ForceFresh
-                    || !ExactStart(context))
-                {
-                    throw Invalid();
-                }
-                attempts.Invitation = await VerifyAsync(context, credential, input.TabDigest);
+                attempts.Invitation = await ReadAsync(context);
             }
-            else
-            {
-                context.RequestServices.GetRequiredService<OperatorAccess>().ForgetInvitation(context);
-            }
-        }
-        else if (supplied)
-        {
-            throw Invalid();
         }
         await next(context);
     }
 
-    internal static async Task<bool> CanResumeAsync(HttpContext context, OperatorAccess access)
-    {
-        if (access.RememberedInvitation(context) is not { } intent || await access.HasActiveSessionAsync(context))
-        {
-            return false;
-        }
-        try
-        {
-            var invitations = context.RequestServices.GetRequiredService<InvitationService>();
-            return await invitations.ResumeAsync(intent, context.RequestAborted) != null;
-        }
-        catch (CatalogError error) when (error.Status == 503)
-        {
-            // A redemption pause must not block ordinary sign-in.
-            return false;
-        }
-    }
+    private static CatalogError Invalid() => new(400, "Invitation unavailable. Reopen your latest private invitation.");
 
-    private static bool ExactStart(HttpContext context)
-    {
-        var raw = context.Features.Get<IHttpRequestFeature>()?.RawTarget;
-        return context.Request.Path.Value == Start && !context.Request.QueryString.HasValue
-            && (string.IsNullOrEmpty(raw) || raw == Start);
-    }
-
-    private static async Task<InvitationIntent> VerifyAsync(HttpContext context, string credential, string tabDigest)
+    private static async Task<InvitationIntent> ReadAsync(HttpContext context)
     {
         var request = context.Request;
-        var services = context.RequestServices;
-        var origin = services.GetRequiredService<IOptions<IdentityClientOptions>>().Value.PublicOrigin;
-        if (request.PathBase.HasValue || !string.Equals(origin, "https://" + request.Host, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(request.Headers.Origin, origin, StringComparison.OrdinalIgnoreCase))
+        if (request.Path.Value != Route || request.QueryString.HasValue || !request.HasJsonContentType()
+            || request.ContentLength is <= 0 or > 2048)
         {
-            throw new CatalogError(403, "InvalidCSRF");
-        }
-        var access = services.GetRequiredService<OperatorAccess>();
-        if (await access.HasActiveSessionAsync(context))
-        {
-            access.ForgetInvitation(context);
-            throw new CatalogError(409, "Sign out before accepting the invitation.");
-        }
-        var invitations = services.GetRequiredService<InvitationService>();
-        if (credential == "resume")
-        {
-            var remembered = access.RememberedInvitation(context, tabDigest) ?? throw Invalid();
-            if (await invitations.ResumeAsync(remembered, context.RequestAborted) is { } validated)
-            {
-                // Do not extend the absolute retry deadline. Only the original link can issue a new ticket.
-                return validated;
-            }
-            access.ForgetInvitation(context);
             throw Invalid();
         }
-        var source = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-        var verified = await invitations.VerifyAsync(credential, source, context.RequestAborted);
-        if (verified == null)
+        if (await context.RequestServices.GetRequiredService<OperatorAccess>().HasActiveSessionAsync(context))
         {
-            access.ForgetInvitation(context);
-            throw Invalid();
+            throw new CatalogError(409, "Sign out before joining.");
         }
-        access.RememberInvitation(context, verified, tabDigest);
-        return verified;
-    }
-
-    private static CatalogError Invalid() => new(400, "Invitation unavailable. Reopen your latest private link or request a replacement.");
-
-    private static async Task<StartIdentity> ReadAsync(HttpRequest request, CancellationToken ct)
-    {
-        if (!request.HasJsonContentType() || request.ContentLength is <= 0 or > Maximum)
-        {
-            throw new CatalogError(400, "Invalid sign-in request.");
-        }
-        request.EnableBuffering(Maximum + 1, Maximum + 1);
-        var buffer = new byte[Maximum + 1];
-        var count = await request.Body.ReadAtLeastAsync(buffer, buffer.Length, false, ct);
+        request.EnableBuffering(2049, 2049);
+        var buffer = new byte[2049];
+        var count = await request.Body.ReadAtLeastAsync(buffer, buffer.Length, false, context.RequestAborted);
         request.Body.Position = 0;
-        if (count > Maximum || JsonSerializer.Deserialize<StartIdentity>(buffer.AsSpan(0, count), Strict) is not { } start
-            || start.TabDigest is not { Length: 43 } || !start.TabDigest.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
+        if (count > 2048 || JsonSerializer.Deserialize<StartInvitation>(buffer.AsSpan(0, count), JsonSerializerOptions.Web)
+            is not { } input || !InvitationHandoff.TryDecode(input.Handoff, out var handoff))
         {
-            throw new CatalogError(400, "Invalid sign-in request.");
+            throw Invalid();
         }
-        return start;
+        var lookup = handoff.Invitation;
+        var settings = context.RequestServices.GetRequiredService<CatalogSettings>();
+        var intent = new InvitationIntent(lookup.Offer.InvitationId, lookup.Offer.Version, lookup.ChallengeId);
+        var service = context.RequestServices.GetRequiredService<InvitationService>();
+        return lookup.Offer.Workspace == settings.Scope && await service.CanStartAsync(intent, context.RequestAborted)
+            ? intent : throw Invalid();
     }
 }

@@ -4,26 +4,20 @@ See [local verification by acceptance case](operator-verification.md) for the te
 
 An Admin grants Template Manager access in **People and access**. Enter an operator alias, the
 colleague’s email address and a short non-sensitive reason. Confirm the workspace, then select
-**Create invitation**. Messaging emails a private, single-use link that expires in 24 hours.
-Refresh to see whether the mail server accepted it. If the address was wrong or the email is lost,
-replace the open invitation with the correct address. Replacing or revoking immediately invalidates
-the original link. Existing manually shared invitations still require their original activation codes.
+**Create invitation**. Sankrav Identity sends one private email containing the invitation link and
+an eight-digit code. It expires in 24 hours. Select Refresh to see submission status and the masked
+destination. Replace an offer to correct the address or revoke it to stop access. An invitation
+can only be used by the verified account for the original destination.
 
-Keep the message private. The link proves possession of the emailed credential. The openid-only
-Identity adapter strips email claims, so Messaging cannot compare the sign-in email with the recipient.
-A forwarded link could be claimed by a different eligible account. The permanent binding uses the
-verified issuer and subject of the first account to complete the flow.
+Open the email link. New recipients choose **Create account and join**, provide their name, language,
+password and consent, then enter the code from the same invitation once. Identity creates the
+account and presents authenticator setup. Confirm the first authenticator code, save the recovery
+codes privately and continue to Messaging. No second registration email or password login is required.
+Existing users sign in to the matching account. Switch accounts if another person is signed in.
 
-Open **Accept invitation** in a signed-out browser. Leave that tab open. New users select **Create a
-Sankrav Account**, verify the email sent by Identity and sign in. Use **Set up an authenticator** in
-the invitation to open Account security. Save the recovery codes privately. Return to the original tab
-and sign in with MFA. Users who already have an authenticator can proceed directly. If Identity requests
-enrollment during sign-in, finish setup and use **Retry with Sankrav Account** in the same tab within
-15 minutes. After that, reopen the original email. Five invalid attempts in 15 minutes temporarily
-block the invitation. Messaging also limits failed starts
-per source. After acceptance, technical linking and history protection continue automatically. If setup
-takes longer than five seconds, sign in normally after the worker catches up. A manager needs no approval.
-A prior open Admin request is superseded. Explicit denials require independent resolution.
+Five failed code attempts block registration with that code. An explicit resend rotates the link and code.
+Reopen the latest email to resume after an interrupted browser session. When linking is still in progress,
+wait for the two automatic receipts, then sign in normally. No independent manager approval is needed.
 
 Managers share drafts, upload synthetic samples, and can send saved template content to provider review
 when enabled. They see aggregate counts and current assignments. Only Admins publish, import, control
@@ -33,29 +27,23 @@ person. Central security blocks still apply. Manage Admins through [independent 
 
 ## Email delivery
 
-The local Identity simulation overlay sends to the existing Mailpit SMTP listener on
-`host.docker.internal:1125`. Open [Mailpit](http://127.0.0.1:8125) for both the invitation and the
-separate Identity verification email. Use `@sankrav.test` addresses. This is a shared local test
-mailbox. Never use it for production. The overlay requires the Identity loopback proxy to be running.
+The local Identity worker delivers to [Mailpit](http://127.0.0.1:8125). Use synthetic addresses
+ending in `@sankrav.test`. Identity may send security notices after authenticator setup. These
+contain no additional registration challenge.
 
-For real delivery configure the Admin host through its environment or secret manager. Do not use
-the local overlay for hosted instances. Set the registered public HTTPS origin first.
+Messaging stores an encrypted destination until Identity acknowledges registration. Its worker
+retries with the same immutable invitation ID and workspace. The credential name in the simulation
+overlay is `identity--product-invitation--messages-sim-web-local`. Never grant another client this
+credential. Run the matching Identity migration, then use `prepare-messaging.py --upgrade` on an
+existing matching directory before restarting Messaging. See the Identity repository's
+`docs/product-invitations.md` for hosted SMTP settings, service credentials and client registration.
+Submitted means relay acceptance. Check the mailbox or provider event log for delivery.
 
-| Setting | Value |
-|---|---|
-| `OperatorAccess__Mail__Host` and `OperatorAccess__Mail__Port` | SMTP server hostname and explicit port |
-| `OperatorAccess__Mail__Security` | `StartTls` (default) or `SslOnConnect` for implicit TLS |
-| `OperatorAccess__Mail__From` | Verified sender mailbox without a display name |
-| `OperatorAccess__Mail__Username` | SMTP login |
-| `OperatorAccess__Mail__PasswordFile` | Absolute path to the mounted SMTP password. Alternatively inject `OperatorAccess__Mail__Password` directly. Set only one. |
-
-The outbox saves an encrypted address and link in the same transaction as the invitation. Keep
-the Data Protection ring shared and persistent. Submission happens outside the transaction.
-Up to three attempts reuse the same link. An interrupted acknowledgement can cause duplicate email
-but cannot create a second membership. Submission means SMTP acceptance. Check relay events for
-delivery or bounces. The queued payload is erased on submission, final failure or closure. A failed
-invitation can be replaced. Keep tracking and link rewriting disabled on the mail relay to preserve
-the fragment. Identity owns its own account verification mail configuration.
+Identity binds an opaque handoff to the exact product, client, workspace, invitation version, subject,
+contact revision and current MFA session. The adapter carries it in a separate protected browser attempt.
+The product resolves the handoff once and rechecks the offer under lock. Ordinary sign-in cannot claim
+an invitation. Cancellation and replacement close access immediately in Messaging and queue cancellation
+in Identity. No credentials, invitation links or raw email addresses are returned in team responses.
 
 ## Upgrade and recovery
 
@@ -63,7 +51,8 @@ the fragment. Identity owns its own account verification mail configuration.
    Close dashboard ingress and admission. Drain writes and stop every equal-access Admin replica.
    Preserve product delivery, webhook intake and signed event processing through compatible hosts or
    durable retries. Keep both invitation switches off.
-2. Apply the EF migrations through `20261220161803_OperatorInvitationMail`. The preceding
+2. Apply the EF migrations through `20261220170707_SharedInvitations`. This retires outstanding
+   development invitations issued without a verified target. Issue fresh invitations after upgrade. The preceding
    `20261220152701_OperatorAccess` migration invalidates pre-cutover sessions,
    attempts and proofs across the database. All existing roles start held. Restart hosts to clear prepared plans.
 3. Review each scope using the inventory below. Verify each person independently against their approval,
@@ -92,7 +81,7 @@ psql -X -v ON_ERROR_STOP=1 -v scope="$SCOPE" -v issuer="$ISSUER" -v product="$PR
    ingress. Preserve the schema and replay revocations after any restore. Never start an equal-access
    binary against restricted accounts. Keep reconciliation and business processing running.
 
-Exclude the X-Messaging-Invitation header, bodies, fragments, query strings and proof material from
+Exclude request bodies, fragments, query strings and proof material from
 ingress logs, APM, recordings and error reports. Keep TLS and the registered origins unchanged. Monitor
 denied access events, expiry, unacknowledged signals, stream gaps and setup delays with the Admin audit
 and `identity-work`. Pause invitations and admission on unexpected privileges or stale access.

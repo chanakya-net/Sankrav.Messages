@@ -71,10 +71,12 @@ export class Api {
     return await this.send<T>(path, method, prepared);
   }
 
-  startIdentity<T>(body: unknown, anonymousCsrf: string, invitation?: string): Promise<T> {
-    const request = this.requestData(body, false, '', anonymousCsrf);
-    if (invitation) request.headers['X-Messaging-Invitation'] = invitation;
-    return this.send<T>('/auth/identity/start', 'POST', request);
+  startIdentity<T>(body: unknown, anonymousCsrf: string): Promise<T> {
+    return this.send<T>('/auth/identity/start', 'POST', this.requestData(body, false, '', anonymousCsrf));
+  }
+
+  startInvitation(tabDigest: string, handoff: string, csrf: string): Promise<{ navigationUrl: string }> {
+    return this.send('/auth/identity/invitation', 'POST', this.requestData({ tabDigest, handoff }, false, '', csrf));
   }
 
   private async send<T>(path: string, method: string,

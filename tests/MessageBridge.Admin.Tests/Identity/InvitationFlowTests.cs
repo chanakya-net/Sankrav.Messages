@@ -9,29 +9,33 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Sankrav.Identity.Contracts;
 
 namespace MessageBridge.Admin.Tests.Identity;
 
 public sealed class InvitationFlowTests
 {
-    private const string StartUrl = "/auth/identity/start";
+    private const string StartUrl = "/auth/identity/invitation";
     private const string CompleteUrl = "/auth/identity/complete";
 
     [Theory]
-    [InlineData("missing-header", HttpStatusCode.BadRequest)]
+    [InlineData("legacy-header", HttpStatusCode.BadRequest)]
+    [InlineData("missing-handoff", HttpStatusCode.BadRequest)]
     [InlineData("normal-start", HttpStatusCode.BadRequest)]
-    [InlineData("no-fresh", HttpStatusCode.BadRequest)]
-    [InlineData("wrong-origin", HttpStatusCode.Forbidden)]
+    [InlineData("wrong-origin", HttpStatusCode.BadRequest)]
     [InlineData("csrf", HttpStatusCode.Forbidden)]
     [InlineData("query", HttpStatusCode.BadRequest)]
     [InlineData("extra-field", HttpStatusCode.BadRequest)]
     [InlineData("signed-in", HttpStatusCode.Conflict)]
     [InlineData("oversized", HttpStatusCode.BadRequest)]
-    [InlineData("other-route", HttpStatusCode.BadRequest)]
-    public async Task JoinRequiresExplicitSignedOutFreshIntentBeforeCheckingCredentials(string issue, HttpStatusCode expected)
+    [InlineData("malformed", HttpStatusCode.BadRequest)]
+    [InlineData("other-scope", HttpStatusCode.BadRequest)]
+    [InlineData("other-challenge", HttpStatusCode.BadRequest)]
+    [InlineData("other-version", HttpStatusCode.BadRequest)]
+    public async Task JoinRequiresAnExactInvitationIntentAndSignedOutBrowser(string issue, HttpStatusCode expected)
     {
         await using var host = new AdminHost();
-        await host.SeedOperatorsAsync();
+        var handoff = await CreateAsync(host);
         using var browser = host.Browser(false);
         if (issue == "signed-in")
         {
@@ -41,13 +45,23 @@ public sealed class InvitationFlowTests
         {
             await AdminHost.TokenAsync(browser, "/auth/start");
         }
-        var value = issue == "oversized" ? new string('x', 129) : "placeholder";
-        using var response = await StartAsync(browser, "tab", value, issue);
+        var lookup = handoff.Invitation;
+        var changed = issue switch
+        {
+            "other-scope" => lookup with { Offer = lookup.Offer with { Workspace = "different" } },
+            "other-version" => lookup with { Offer = lookup.Offer with { Version = lookup.Offer.Version + 1 } },
+            "other-challenge" => lookup with { ChallengeId = Guid.NewGuid() },
+            _ => lookup
+        };
+        using var response = await StartAsync(browser, "tab", handoff with { Invitation = changed }, issue);
         Assert.Equal(expected, response.StatusCode);
+        Assert.DoesNotContain(handoff.Token, await response.Content.ReadAsStringAsync());
+        Assert.Equal(0, host.Services.GetRequiredService<TestInvitationClient>().ResolutionCount);
         await host.UpdateAsync(async db =>
         {
-            Assert.Empty(await db.Set<InvitationFailure>().ToListAsync());
+            Assert.Empty(await db.Set<IdentityEnrollment>().ToListAsync());
             Assert.False(await db.Set<IdentityAttempt>().AnyAsync(a => a.InvitationId != null));
+            Assert.Equal("Open", (await db.Set<OperatorInvitation>().SingleAsync()).State);
         });
     }
 
@@ -60,10 +74,7 @@ public sealed class InvitationFlowTests
         await AdminHost.TokenAsync(browser, "/auth/start");
         var secret = await StageAsync(browser, credential);
         var completion = ProofBrowserHandler.SendJsonAsync(browser, CompleteUrl, new { tabSecret = secret });
-        await host.Services.GetRequiredService<IdentityWorkWakeup>().WaitAsync(default);
-        using var worker = new IdentityReconciliationWorker(host.Services.GetRequiredService<IServiceScopeFactory>(),
-            NullLogger<IdentityReconciliationWorker>.Instance);
-        await worker.DrainAsync(default);
+        await DrainReceiptsAsync(host);
         using var response = await completion;
         response.EnsureSuccessStatusCode();
         var result = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -77,7 +88,8 @@ public sealed class InvitationFlowTests
             Assert.Empty(await db.Set<IdentityEnrollment>().ToListAsync());
             var invite = await db.Set<OperatorInvitation>().SingleAsync();
             Assert.Equal("Accepted", invite.State);
-            Assert.Null(invite.Verifier);
+            Assert.Null(invite.ProtectedMail);
+            Assert.Equal(credential.Invitation.ChallengeId, invite.ChallengeId);
             var link = await db.Set<OperatorIdentityLink>().SingleAsync(l => l.AccountId == invite.AccountId);
             Assert.Equal(FederatedTestProtocol.Subject("recipient"), link.Subject);
             Assert.NotNull(link.LinkedAt);
@@ -90,6 +102,15 @@ public sealed class InvitationFlowTests
         await AdminHost.SignInAsync(fresh, "recipient");
         var another = await fresh.GetFromJsonAsync<JsonElement>("/v1/session");
         Assert.Equal("TemplateManager", another.GetProperty("role").GetString());
+    }
+
+    private static async Task DrainReceiptsAsync(AdminHost host)
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        await host.Services.GetRequiredService<IdentityWorkWakeup>().WaitAsync(stop.Token);
+        using var worker = new IdentityReconciliationWorker(host.Services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<IdentityReconciliationWorker>.Instance);
+        await worker.DrainAsync(default);
     }
 
     [Fact]
@@ -150,7 +171,6 @@ public sealed class InvitationFlowTests
                 var invitation = await db.Set<OperatorInvitation>().SingleAsync();
                 invitation.State = "Replaced";
                 invitation.Version++;
-                invitation.Verifier = null;
             });
         }
         using var response = await ProofBrowserHandler.SendJsonAsync(browser, CompleteUrl, new { tabSecret = secret });
@@ -201,7 +221,7 @@ public sealed class InvitationFlowTests
         await host.UpdateAsync(async db => Assert.Equal("Open", (await db.Set<OperatorInvitation>().SingleAsync()).State));
     }
 
-    internal static async Task<string> CreateAsync(AdminHost host)
+    internal static async Task<InvitationHandoff> CreateAsync(AdminHost host)
     {
         await host.SeedOperatorsAsync();
         using var admin = host.Browser();
@@ -209,23 +229,23 @@ public sealed class InvitationFlowTests
         using var created = await ProofBrowserHandler.SendJsonAsync(admin, "/v1/team/invitations",
             new { alias = "ravi", reason = "Template authoring", email = "ravi@sankrav.test" });
         created.EnsureSuccessStatusCode();
-        var delivered = await TestMailbox.DeliverAsync(host);
-        Assert.Equal("ravi@sankrav.test", delivered.Email);
-        return new Uri(delivered.Link).Fragment[1..];
+        return await TestInvitationClient.RegisterAsync(host);
     }
 
-    internal static async Task<string> StageAsync(HttpClient browser, string credential)
+    internal static async Task<string> StageAsync(HttpClient browser, InvitationHandoff credential, string account = "recipient")
     {
         var secret = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         using var start = await StartAsync(browser, secret, credential, "valid");
         start.EnsureSuccessStatusCode();
         var navigation = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("navigationUrl").GetString()!;
-        Assert.DoesNotContain(credential.Split('.'), value => navigation.Contains(value, StringComparison.Ordinal));
+        Assert.DoesNotContain(credential.Token, navigation);
+        Assert.DoesNotContain(credential.Encode(), navigation);
+        Assert.DoesNotContain("ravi", navigation);
         var callback = QueryHelpers.AddQueryString("/auth/identity/callback", new Dictionary<string, string?>
         {
             ["state"] = QueryHelpers.ParseQuery(new Uri(navigation).Query)["state"].ToString(),
             ["iss"] = FederatedTestProtocol.Issuer,
-            ["code"] = "recipient"
+            ["code"] = account
         });
         using var redirected = await browser.GetAsync(callback);
         Assert.Equal("/sign-in?complete=1", redirected.Headers.Location!.OriginalString);
@@ -233,26 +253,39 @@ public sealed class InvitationFlowTests
         return secret;
     }
 
-    internal static async Task<HttpResponseMessage> StartAsync(HttpClient browser, string secret, string credential, string issue)
+    internal static async Task<HttpResponseMessage> StartAsync(
+        HttpClient browser, string secret, InvitationHandoff handoff, string issue)
     {
-        var path = issue switch { "query" => StartUrl + "?query=1", "other-route" => CompleteUrl, _ => StartUrl };
+        var path = issue switch { "query" => StartUrl + "?query=1", "normal-start" => "/auth/identity/start", _ => StartUrl };
         using var request = new HttpRequestMessage(HttpMethod.Post, path);
         var body = new Dictionary<string, object>
         {
-            ["tabDigest"] = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(secret))),
-            ["returnPage"] = issue == "normal-start" ? "/templates" : "/join",
-            ["forceFresh"] = issue != "no-fresh"
+            ["tabDigest"] = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(secret)))
         };
+        if (issue == "normal-start")
+        {
+            body.Add("returnPage", "/join");
+            body.Add("forceFresh", false);
+        }
+        else if (issue != "missing-handoff")
+        {
+            body.Add("handoff", issue switch
+            {
+                "oversized" => new string('x', 1025),
+                "malformed" => "invalid-handoff",
+                _ => handoff.Encode()
+            });
+        }
         if (issue == "extra-field")
         {
             body.Add("role", "Admin");
         }
+        if (issue == "legacy-header")
+        {
+            request.Headers.Add("X-Messaging-Invitation", "unsupported");
+        }
         request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         request.Headers.Add("Origin", issue == "wrong-origin" ? "https://elsewhere.test" : FederatedTestProtocol.Origin);
-        if (issue != "missing-header")
-        {
-            request.Headers.Add("X-Messaging-Invitation", credential);
-        }
         return await browser.SendAsync(request);
     }
 }

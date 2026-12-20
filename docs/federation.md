@@ -8,8 +8,8 @@ cannot authorize anyone. Stop a rollout if the approval owner or independent rec
 
 ## Package and migration boundary
 
-Use SDK 11.0.101. The local read-only feed in `eng/identity-feed` carries the three 1.1.0-preview.4
-artifacts built from Sankrav.Identity `a91849fb221994b13a7010a6f1091c83ece0cb4f`. NuGet.Config maps
+Use SDK 11.0.101. The local read-only feed in `eng/identity-feed` carries the three 1.1.0-preview.5
+artifacts from the shared invitation release of Sankrav.Identity. NuGet.Config maps
 `Sankrav.Identity.*` to this source. Check the approved hashes before restoring. An offline copy
 means untrusted builds need no private registry token. Review any change to the feed and its manifest
 against the independent release record. Never overwrite a published version. For the next version, build
@@ -54,7 +54,7 @@ The Identity Worker and Admin share an internal network. Host port 5187 maps to 
 The Worker uses the internal Admin listener on 5187. Browser requests to the receiver paths return 404.
 
 In the Identity repository use a fresh synthetic project. The setup command creates a constrained CA.
-The handoff script issues a product-specific leaf and writes only four scoped credentials plus TLS
+The handoff script issues a product-specific leaf and writes five scoped credentials plus TLS
 files under a new operator-private directory. Do not place it inside either build context.
 
 ```sh

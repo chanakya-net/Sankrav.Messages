@@ -30,33 +30,31 @@ public sealed class InvitationServiceTests
     }
 
     [Fact]
-    public async Task ThrottlingIsSharedByInvitationAndSourceAndClearsAtFifteenMinutes()
+    public async Task RegistrationAndStatusJobsRetainOnlyAMaskedAddressAndCheckScopeAndChallenge()
     {
         await using var f = new IdentityScenario();
         var (service, admin) = await SetUpAsync(f);
         var invite = await service.ChangeAsync(admin, Create, default);
-        var replica = new InvitationService(f.Db, f.Settings, f.Config, _clock, _keys);
         var mail = await service.ClaimMailAsync(default);
         Assert.Equal(invite.Id, mail!.Id);
-        var prefix = new Uri(mail.Link).Fragment[1..].Split(".mail")[0] + ".";
-        for (var i = 0; i < 5; i++)
-        {
-            Assert.Null(await service.VerifyAsync(prefix + "XXXXXXXXXXX0", "source-" + i, default));
-        }
-        var blocked = await Assert.ThrowsAsync<CatalogError>(() => replica.VerifyAsync(prefix + "mail", "other", default));
-        Assert.Equal(429, blocked.Status);
-        for (var i = 0; i < 30; i++)
-        {
-            Assert.Null(await replica.VerifyAsync("malformed", "shared", default));
-        }
-        Assert.Equal(429, (await Assert.ThrowsAsync<CatalogError>(() => service.VerifyAsync("another", "shared", default))).Status);
-        _clock.Now = _clock.Now.AddMinutes(15);
-        Assert.NotNull(await replica.VerifyAsync(prefix + "mail", "shared", default));
-        await service.ExpireAsync(_clock.Now, default);
-        await f.Db.SaveChangesAsync();
-        Assert.Empty(await f.Db.Set<InvitationFailure>().ToArrayAsync());
-        Assert.Null(await new InvitationService(f.Db, new CatalogSettings { Environment = "green" }, f.Config, _clock)
-            .VerifyAsync(prefix + "mail", "other", default));
+        Assert.Equal("ravi@sankrav.test", mail.Email);
+        Assert.Null(await service.ClaimMailAsync(default));
+        var intent = new InvitationIntent(mail.Id, 1, Guid.NewGuid());
+        await service.CompleteMailAsync(mail, intent.ChallengeId, "Queued", "r***i@sankrav.test", default);
+        Assert.True(await service.CanStartAsync(intent, default));
+        Assert.False(await service.CanStartAsync(intent with { ChallengeId = Guid.NewGuid() }, default));
+        var foreign = new InvitationService(f.Db, new CatalogSettings { Environment = "green" }, f.Config, _clock);
+        Assert.False(await foreign.CanStartAsync(intent, default));
+        _clock.Now = _clock.Now.AddSeconds(3);
+        var poll = await service.ClaimMailAsync(default);
+        Assert.Null(poll!.Email);
+        Assert.Equal(intent.ChallengeId, poll.ChallengeId);
+        await service.CompleteMailAsync(poll, intent.ChallengeId, "Submitted", null, default);
+        Assert.Null(await service.ClaimMailAsync(default));
+        var row = await f.Db.Set<OperatorInvitation>().SingleAsync();
+        Assert.Null(row.ProtectedMail);
+        Assert.Equal("Submitted", row.Delivery);
+        Assert.Equal("r***i@sankrav.test", row.MaskedEmail);
     }
 
     [Fact]
@@ -65,24 +63,26 @@ public sealed class InvitationServiceTests
         await using var f = new IdentityScenario();
         var (service, admin) = await SetUpAsync(f);
         var invite = await service.ChangeAsync(admin, Create, default);
-        var credential = new Uri((await service.ClaimMailAsync(default))!.Link).Fragment[1..];
+        var work = await service.ClaimMailAsync(default);
+        var intent = new InvitationIntent(invite.Id, 1, Guid.NewGuid());
+        await service.CompleteMailAsync(work!, intent.ChallengeId, "Submitted", null, default);
         Assert.Equal(_clock.Now.AddHours(24), invite.Expires);
         var pending = await f.Establish(IdentityScenario.Login() with { Subject = "other" });
         await Assert.ThrowsAsync<InvalidOperationException>(() => f.Approve(pending.RequestId!.Value, "ravi"));
         f.Config["OperatorAccess:RedemptionEnabled"] = "false";
-        Assert.Equal(503, (await Assert.ThrowsAsync<CatalogError>(() => service.VerifyAsync(credential, "one", default))).Status);
+        Assert.Equal(503, (await Assert.ThrowsAsync<CatalogError>(() => service.CanStartAsync(intent, default))).Status);
         f.Config["OperatorAccess:RedemptionEnabled"] = "true";
         f.Config["OperatorAccess:IssuanceEnabled"] = "false";
         var paused = await Assert.ThrowsAsync<CatalogError>(() => service.ChangeAsync(admin, Create with { Alias = "sam" }, default));
         Assert.Equal(503, paused.Status);
-        Assert.NotNull(await service.VerifyAsync(credential, "one", default));
+        Assert.True(await service.CanStartAsync(intent, default));
         _clock.Now = invite.Expires!.Value;
-        Assert.Null(await service.VerifyAsync(credential, "one", default));
+        Assert.False(await service.CanStartAsync(intent, default));
         await service.ExpireAsync(_clock.Now, default);
         await f.Db.SaveChangesAsync();
         var closed = await f.Db.Set<OperatorInvitation>().SingleAsync();
         Assert.Equal("Expired", closed.State);
-        Assert.Null(closed.Verifier);
+        Assert.Null(closed.ProtectedMail);
     }
 
     [Fact]

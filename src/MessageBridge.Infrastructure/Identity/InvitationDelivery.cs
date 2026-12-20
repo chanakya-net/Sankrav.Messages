@@ -1,6 +1,5 @@
 using System.Net.Mail;
 using System.Security.Cryptography;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using MessageBridge.Infrastructure.Catalog;
 using Microsoft.AspNetCore.DataProtection;
@@ -9,14 +8,13 @@ using Microsoft.Extensions.Configuration;
 
 namespace MessageBridge.Infrastructure.Identity;
 
-public sealed record InvitationMail(Guid Id, int Attempt, string Email, string Link, DateTimeOffset Expires)
+public sealed record InvitationMail(Guid Id, int Attempt, string? Email, Guid? ChallengeId, DateTimeOffset Expires, bool Cancel)
 {
     public override string ToString() => nameof(InvitationMail);
 }
 
 public sealed partial class InvitationService
 {
-    private const int MaximumAttempts = 3;
 
     [GeneratedRegex(@"\A[A-Za-z0-9_+%.'-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\z", RegexOptions.CultureInvariant)]
     private static partial Regex Address();
@@ -31,7 +29,7 @@ public sealed partial class InvitationService
         {
             throw new CatalogError(400, "Enter a valid email address.");
         }
-        if (configuration["OperatorAccess:Mail:Security"] == "Mailpit"
+        if (configuration.GetValue<bool>("OperatorAccess:LocalInbox")
             && !address.Host.Equals("sankrav.test", StringComparison.OrdinalIgnoreCase))
         {
             throw new CatalogError(400, "Use an @sankrav.test address for local account registration and Mailpit.");
@@ -41,109 +39,131 @@ public sealed partial class InvitationService
 
     private IDataProtector MailProtector(Guid id) =>
         (keys ?? throw new InvalidOperationException("Invitation protection is unavailable."))
-        .CreateProtector("operator.invitation.mail.v1", Scope, Issuer, Product, Client, id.ToString("D"));
+        .CreateProtector("operator.invitation.registration.v2", Scope, Issuer, Product, Client, id.ToString("D"));
 
-    private string ProtectMail(Guid id, string email, string link) =>
-        MailProtector(id).Protect(JsonSerializer.Serialize(new[] { email, link }));
-
-    private static void CancelPendingMail(OperatorInvitation invitation)
+    private static void CancelPendingMail(OperatorInvitation row, DateTimeOffset now)
     {
-        if (invitation.Delivery == "Queued")
+        if (row.Delivery == "Queued")
         {
-            invitation.Delivery = "Cancelled";
-            invitation.MailDue = null;
-            invitation.ProtectedMail = null;
+            row.Delivery = "Cancelled";
+            row.MailDue = null;
+            row.ProtectedMail = null;
         }
+        row.SyncDue = row.ChallengeId != null ? now : null;
     }
 
-    // A short lease allows a replica to retry the same single-use link after an interrupted submission.
-    // No SMTP I/O occurs under the identity lock.
+    // Registration, status polling and cancellation share the invitation lock. Network calls run after the lease commits.
     public async Task<InvitationMail?> ClaimMailAsync(CancellationToken ct)
     {
-        if (!IssuanceEnabled)
+        var time = clock.GetUtcNow();
+        var enabled = IssuanceEnabled;
+        var candidates = Invitations.Where(i => i.Issuer == Issuer && i.Product == Product && i.ClientId == Client
+            && (i.SyncDue <= time || enabled && i.MailDue <= time));
+        if (!await candidates.AsNoTracking().AnyAsync(ct))
         {
             return null;
         }
         await using var tx = await IdentityLock.BeginAsync(db, Scope, ct);
         db.ChangeTracker.Clear();
-        var now = clock.GetUtcNow();
-        var row = await Invitations.Where(i => i.State == "Open" && i.Delivery == "Queued" && i.MailDue <= now &&
-                i.Issuer == Issuer && i.Product == Product && i.ClientId == Client)
-            .OrderBy(i => i.MailDue).ThenBy(i => i.Id).FirstOrDefaultAsync(ct);
+        var row = await candidates.OrderBy(i => i.SyncDue ?? i.MailDue).ThenBy(i => i.Id).FirstOrDefaultAsync(ct);
         if (row == null)
         {
             return null;
         }
-        InvitationMail? mail = null;
-        if (row.Expires <= now)
+        var now = clock.GetUtcNow();
+        if (row.State == "Open" && row.Expires <= now)
         {
             Close(db, row, "Expired", now);
         }
-        else if (await AuthorityAsync(row.CreatorId, row.CreatorVersion, ct) == null)
+        if (row.State == "Open" && await AuthorityAsync(row.CreatorId, row.CreatorVersion, ct) == null)
         {
             Close(db, row, "Revoked", now, reason: "Issuer access ended");
         }
-        else if (row.MailAttempts >= MaximumAttempts)
+        InvitationMail? work = null;
+        if (row.ChallengeId != null)
         {
-            FinishMail(row, "Failed", now);
+            row.SyncDue = now.AddMinutes(2);
+            work = new(row.Id, ++row.MailAttempts, null, row.ChallengeId, row.Expires, row.State != "Open");
         }
-        else
+        else if (row.State == "Open" && row.ProtectedMail != null)
         {
             try
             {
-                var data = JsonSerializer.Deserialize<string[]>(MailProtector(row.Id).Unprotect(row.ProtectedMail!))!;
+                var email = MailProtector(row.Id).Unprotect(row.ProtectedMail);
                 row.MailDue = now.AddMinutes(2);
-                mail = new(row.Id, ++row.MailAttempts, data[0], data[1], row.Expires);
+                work = new(row.Id, ++row.MailAttempts, email, null, row.Expires, false);
             }
             catch (CryptographicException)
             {
-                FinishMail(row, "Failed", now);
+                SetDelivery(row, "Failed", now);
             }
         }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return mail;
+        return work;
     }
 
-    public async Task CompleteMailAsync(InvitationMail mail, bool submitted, CancellationToken ct)
+    public async Task CompleteMailAsync(InvitationMail work, Guid? challenge, string? delivery, string? maskedEmail, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(mail);
+        ArgumentNullException.ThrowIfNull(work);
         await using var tx = await IdentityLock.BeginAsync(db, Scope, ct);
         db.ChangeTracker.Clear();
-        var row = await Invitations.SingleOrDefaultAsync(i => i.Id == mail.Id && i.State == "Open" && i.Delivery == "Queued"
-            && i.MailAttempts == mail.Attempt && i.Issuer == Issuer && i.Product == Product && i.ClientId == Client, ct);
+        var row = await Invitations.SingleOrDefaultAsync(i => i.Id == work.Id && i.MailAttempts == work.Attempt
+            && i.Issuer == Issuer && i.Product == Product && i.ClientId == Client, ct);
         if (row == null)
         {
             return;
         }
         var now = clock.GetUtcNow();
-        if (submitted || row.MailAttempts >= MaximumAttempts)
+        if (challenge.HasValue && row.ChallengeId == null)
         {
-            FinishMail(row, submitted ? "Submitted" : "Failed", now);
+            row.ChallengeId = challenge;
+            row.MaskedEmail = maskedEmail;
+        }
+        if (row.State != "Open")
+        {
+            row.SyncDue = work.Cancel && delivery == "Cancelled" || now >= row.Expires || row.ChallengeId == null
+                ? null : now.AddSeconds(10);
+        }
+        else if (row.ChallengeId == null && delivery == null && row.MailAttempts < 4)
+        {
+            row.MailDue = now.AddSeconds(10);
         }
         else
         {
-            row.MailDue = now.AddSeconds(15 * row.MailAttempts);
+            if (row.ChallengeId != null && delivery is null or "Queued")
+            {
+                row.SyncDue = now.AddSeconds(delivery == null ? 15 : 2);
+            }
+            else
+            {
+                row.SyncDue = null;
+            }
+            SetDelivery(row, delivery ?? (row.ChallengeId == null ? "Failed" : "Queued"), now);
         }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
     }
 
-    private void FinishMail(OperatorInvitation invitation, string state, DateTimeOffset now)
+    private void SetDelivery(OperatorInvitation row, string status, DateTimeOffset now)
     {
-        invitation.ProtectedMail = null;
-        invitation.MailDue = null;
-        invitation.Delivery = state;
+        row.MailDue = null;
+        row.ProtectedMail = null;
+        if (row.Delivery == status)
+        {
+            return;
+        }
         db.Add(new AccessEvent
         {
             Scope = Scope,
             Actor = "system",
-            InvitationId = invitation.Id,
-            Previous = "Queued",
-            State = state,
-            Role = invitation.Role,
-            Reason = "Invitation email",
+            InvitationId = row.Id,
+            Previous = row.Delivery,
+            State = status,
+            Role = row.Role,
+            Reason = "Identity invitation",
             At = now
         });
+        row.Delivery = status;
     }
 }

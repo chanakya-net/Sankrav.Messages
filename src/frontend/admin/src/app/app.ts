@@ -19,10 +19,9 @@ import {
   LucideWallet,
 } from '@lucide/angular';
 import { SankravThemeService } from './core/sankrav-theme.service';
-import { takeInvitation } from './core/invitation';
+import { takeHandoff } from './core/invitation';
 import { SectionHistory, workspaceNavigation } from './core/section-history';
 import { navigation, sectionFromLocation } from './core/access';
-import { Join } from './features/team/join';
 import { Team } from './features/team/team';
 import { Summaries } from './features/operations/summaries';
 import { clearAttempt, portalPage } from './core/identity-navigation';
@@ -53,7 +52,6 @@ interface DeliveryRef {
   selector: 'mb-root',
   imports: [
     SignIn,
-    Join,
     Team,
     Summaries,
     LucideUsers,
@@ -86,7 +84,6 @@ export class App {
   readonly session = inject(SessionFacade);
   readonly state = this.session.state;
   readonly dialog = inject(Dialog);
-  readonly join = viewChild(Join);
   readonly modal = viewChild<ElementRef<HTMLDialogElement>>('modal');
   readonly alert = viewChild<ElementRef<HTMLElement>>('alert');
   readonly topbar = viewChild<ElementRef<HTMLElement>>('topbar');
@@ -163,10 +160,7 @@ export class App {
     else change();
   }
 
-  forgetInvitation(): void {
-    takeInvitation();
-    this.join()?.forget();
-  }
+  readonly forgetInvitation = takeHandoff;
 
   syncFromUrl(): void {
     const next = sectionFromLocation();
@@ -176,7 +170,7 @@ export class App {
       if (next !== 'join') {
         this.forgetInvitation();
         clearAttempt();
-        if (this.state.resumeInvitation()) this.session.start();
+        if (this.section() === 'join') this.session.start();
       }
       this.section.set(next);
     }

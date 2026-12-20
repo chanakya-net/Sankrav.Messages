@@ -2,10 +2,10 @@ import { DestroyRef, inject, Injectable } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { fromEvent, interval, merge } from 'rxjs';
 import { requiresLogin, sameAccount } from './access';
-import { captureInvitation, invitationError, takeInvitation } from './invitation';
+import { captureHandoff, invitationError, takeHandoff } from './invitation';
 import { Api, Failure } from './api';
 import {
-  authorizationUrl, clearAttempt, type Completion, completionNotice, consumeAttempt, hasJoinTab, newAttempt, returnPage,
+  authorizationUrl, clearAttempt, type Completion, completionNotice, consumeAttempt, newAttempt, returnPage,
 } from './identity-navigation';
 import { SessionStore, type Session } from './session.store';
 import { Dialog } from '../shared/dialog';
@@ -20,7 +20,7 @@ export class SessionFacade {
 
   constructor() {
     this.channel.onmessage = e => {
-      takeInvitation();
+      takeHandoff();
       clearAttempt();
       if (e.data === 'signout-pending') {
         history.replaceState(history.state, '', '/sign-in?logout=1');
@@ -40,8 +40,8 @@ export class SessionFacade {
 
   receiveInvitation(): void {
     if (location.pathname !== '/join' || !location.hash) return;
-    captureInvitation();
-    if (this.state.account() || this.state.retryLogout()) takeInvitation();
+    captureHandoff();
+    if (this.state.account() || this.state.retryLogout()) takeHandoff();
     else this.start();
   }
 
@@ -70,20 +70,19 @@ export class SessionFacade {
       return;
     }
     if (location.pathname === '/sign-in' && query.has('error')) {
-      if (query.get('error') !== 'mfa_enrollment' || !hasJoinTab()) clearAttempt();
+      clearAttempt();
       history.replaceState(history.state, '', '/sign-in');
       const message = query.get('error') === 'mfa_enrollment'
         ? 'Enroll an authenticator in Sankrav Account before signing in to Sankrav Messages.'
         : 'Sign-in could not be completed. Continue again.';
-      await this.state.login(message + ' If you were joining, reopen your original invitation link.',
-        query.get('error') === 'mfa_enrollment' ? 'enrollment' : undefined);
+      await this.state.login(message + ' If you were joining, reopen your invitation email.');
       return;
     }
-    if (location.pathname !== '/join' || !hasJoinTab()) clearAttempt();
-    await this.restore();
+    clearAttempt();
+    await this.restore(takeHandoff());
   }
 
-  private async restore(): Promise<void> {
+  private async restore(handoff?: string): Promise<void> {
     const epoch = this.state.epoch();
     try {
       const session = await this.api.request<Session>('/v1/session', 'GET', undefined, true);
@@ -91,42 +90,39 @@ export class SessionFacade {
       this.lastActivity = -Infinity;
       this.state.authorize(session);
       clearAttempt();
-      takeInvitation();
+      takeHandoff();
     } catch (error) {
-      if (error instanceof Failure && requiresLogin(error)) await this.state.login();
-      else throw error;
+      if (epoch !== this.state.epoch()) return;
+      if (!(error instanceof Failure && requiresLogin(error))) throw error;
+      if (handoff) await this.beginSignIn(false, handoff);
+      else await this.state.login();
     }
   }
 
-  signIn(forceFresh = false, invitation?: string): void {
-    void this.state.run(async () => {
-      const epoch = this.state.epoch();
-      const attempt = await newAttempt(!invitation ? 'signin' : invitation === 'resume' ? 'resume' : 'join');
-      try {
-        if (this.state.epoch() !== epoch) {
-          attempt.cancel();
-          return;
-        }
-        const bootstrap = await this.api.request<{ csrf: string; accountPortal: string }>('/auth/start', 'GET', undefined, true);
-        if (this.state.epoch() !== epoch) {
-          attempt.cancel();
-          return;
-        }
-        const result = await this.api.startIdentity<{ navigationUrl: string }>(
-          { tabDigest: attempt.digest, returnPage: invitation ? '/join' : returnPage(), forceFresh }, bootstrap.csrf, invitation);
-        if (this.state.epoch() !== epoch) {
-          attempt.cancel();
-          return;
-        }
-        const target = authorizationUrl(result.navigationUrl, bootstrap.accountPortal);
-        // Keep the dirty flag until pagehide so a cancelled navigation leaves the editor intact.
-        location.assign(target);
-      } catch (error) {
-        attempt.cancel();
-        if (invitation) throw invitationError(error);
-        throw error;
-      }
-    });
+  signIn(forceFresh = false): void {
+    void this.state.run(() => this.beginSignIn(forceFresh));
+  }
+
+  private async beginSignIn(forceFresh: boolean, handoff?: string): Promise<void> {
+    const epoch = this.state.epoch();
+    const attempt = await newAttempt();
+    try {
+      if (this.state.epoch() !== epoch) return attempt.cancel();
+      const bootstrap = await this.api.request<{ csrf: string; accountPortal: string }>('/auth/start', 'GET', undefined, true);
+      if (this.state.epoch() !== epoch) return attempt.cancel();
+      const result = handoff
+        ? await this.api.startInvitation(attempt.digest, handoff, bootstrap.csrf)
+        : await this.api.startIdentity<{ navigationUrl: string }>(
+          { tabDigest: attempt.digest, returnPage: returnPage(), forceFresh }, bootstrap.csrf);
+      if (this.state.epoch() !== epoch) return attempt.cancel();
+      const target = authorizationUrl(result.navigationUrl, bootstrap.accountPortal);
+      // Keep the dirty flag until pagehide so a cancelled navigation leaves the editor intact.
+      location.assign(target);
+    } catch (error) {
+      attempt.cancel();
+      if (handoff) throw invitationError(error);
+      throw error;
+    }
   }
 
   async reauthenticate(): Promise<void> {
@@ -145,28 +141,15 @@ export class SessionFacade {
     }
     await this.state.login();
     if (epoch !== this.state.epoch()) return;
-    let result: Completion;
-    try {
-      result = await this.api.request<Completion>('/auth/identity/complete', 'POST', { tabSecret });
-    } catch (error) {
-      if (epoch !== this.state.epoch()) return;
-      if (!hasJoinTab() || !(error instanceof Failure) || error.status !== 503) {
-        clearAttempt();
-        throw error;
-      }
-      await this.state.login('Sign-in is temporarily unavailable. Reopen the invitation email to try again.', 'unavailable');
-      return;
-    }
+    const result = await this.api.request<Completion>('/auth/identity/complete', 'POST', { tabSecret });
     if (epoch !== this.state.epoch()) return;
-    const retry = result.returnPage === '/join' && result.outcome === 'retry';
-    if (!retry) clearAttempt();
     if (result.outcome === 'authenticated') {
       history.replaceState(history.state, '', returnPage(result.returnPage));
       await this.restore();
       if (epoch === this.state.epoch()) this.channel.postMessage('changed');
       return;
     }
-    await this.state.login(completionNotice(result), retry ? 'unavailable' : undefined);
+    await this.state.login(completionNotice(result));
   }
 
   async signOut(): Promise<void> {
@@ -175,7 +158,7 @@ export class SessionFacade {
     const description = 'End the shared Sankrav session on this device across connected products?'
       + (this.state.dirty() ? ' Unsaved edits will be lost.' : '');
     if (!retry && !await this.dialog.ask('Sign out on this device?', description, ['Stay', 'Sign out'])) return;
-    takeInvitation();
+    takeHandoff();
     clearAttempt();
     history.replaceState(history.state, '', '/sign-in?logout=1');
     this.state.signOutState(true);
@@ -198,11 +181,7 @@ export class SessionFacade {
     this.api.csrf = token.csrf;
   }
 
-  retryVerification(): void {
-    void this.verify();
-  }
-
-  private async verify(): Promise<void> {
+  async verify(): Promise<void> {
     const account = this.state.account();
     if (!account || document.hidden) return;
     const epoch = this.state.epoch();

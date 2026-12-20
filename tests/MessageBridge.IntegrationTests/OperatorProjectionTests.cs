@@ -64,7 +64,7 @@ public sealed class OperatorProjectionTests(IntegrationEnvironmentFixture fixtur
         CreatorVersion = admin.AccessVersion,
         Created = expired ? Now.AddDays(-1) : Now,
         Expires = expired ? Now : Now.AddDays(1),
-        Verifier = "private-invitation-verifier"u8.ToArray()
+        ChallengeId = Guid.NewGuid()
     };
 
     private async Task<JsonElement> PageAsync(HttpContext context, MessageBridgeDbContext db, string query = "")
@@ -92,7 +92,6 @@ public sealed class OperatorProjectionTests(IntegrationEnvironmentFixture fixtur
         var manager = Member("ravi");
         manager.Enabled = false;
         var accepted = Invite(admin, manager.Login);
-        accepted.Verifier = null;
         accepted.Closed = Now;
         accepted.State = "Accepted";
         accepted.AccountId = manager.Id;

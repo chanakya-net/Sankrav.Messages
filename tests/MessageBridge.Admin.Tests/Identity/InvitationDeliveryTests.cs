@@ -1,7 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Identity;
@@ -28,7 +26,7 @@ public sealed class InvitationDeliveryTests
         ["OperatorIdentity:Product"] = FederatedTestProtocol.Product,
         ["OperatorIdentity:ClientId"] = FederatedTestProtocol.Client,
         ["OperatorIdentity:PublicOrigin"] = FederatedTestProtocol.Origin,
-        ["OperatorAccess:Mail:Security"] = "Mailpit",
+        ["OperatorAccess:LocalInbox"] = "true",
         [Issue] = "true",
         [Redeem] = "true"
     }).Build();
@@ -68,39 +66,79 @@ public sealed class InvitationDeliveryTests
         Assert.Null(row.MailDue);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public Task SmtpOutageUsesBoundedBackoffAndClearsThePayloadAfterLastAttempt(bool recovered) =>
-        WithQueueAsync(async (db, service, _) =>
+    [Fact]
+    public Task RegistrationOnlyDisclosesEmailToIdentityAndSubsequentPollClearsSensitiveData() =>
+        WithQueueAsync(async (db, service, session) =>
         {
-            var mailbox = new TestMailbox { Fail = true };
+            var client = new TestInvitationClient(_clock);
             var queued = await InvitationAsync(db);
             Assert.NotNull(queued.ProtectedMail);
             Assert.DoesNotContain(Email, queued.ProtectedMail);
-            for (var seconds = 15; seconds <= 30; seconds += 15)
+            Assert.Null(queued.ChallengeId);
+            Assert.True(await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
+            var sent = await InvitationAsync(db);
+            Clean(sent, "Open", "Queued");
+            Assert.NotNull(client.Last);
+            Assert.Equal(Email, client.Last.Email);
+            Assert.Equal(queued.Id, client.Last.Offer.InvitationId);
+            Assert.Equal(_settings.Scope, client.Last.Offer.Workspace);
+            Assert.Equal("join", client.Last.ReturnKey);
+            Assert.Equal(queued.Expires, client.Last.Expires);
+            Assert.Equal(TestInvitationClient.Mask, sent.MaskedEmail);
+            Assert.NotNull(sent.ChallengeId);
+            Assert.NotNull(sent.SyncDue);
+            _clock.Now = sent.SyncDue.Value;
+            Assert.True(await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
+            var delivered = await InvitationAsync(db);
+            Clean(delivered, "Open", "Submitted");
+            Assert.Null(delivered.SyncDue);
+            Assert.Null(await service.ClaimMailAsync(default));
+            var command = new TeamCommand(Guid.NewGuid(), "revoke", queued.Id, queued.Version, null, "Recipient changed");
+            await service.ChangeAsync(session, command, default);
+            var cancel = await service.ClaimMailAsync(default);
+            Assert.NotNull(cancel);
+            Assert.True(cancel.Cancel);
+            Assert.Null(cancel.Email);
+            Assert.Equal(sent.ChallengeId, cancel.ChallengeId);
+            _clock.Now = _clock.Now.AddMinutes(2);
+            Assert.True(await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
+            var final = await InvitationAsync(db);
+            Assert.Null(final.SyncDue);
+            Assert.Equal("Revoked", final.State);
+            Assert.DoesNotContain(Email, JsonSerializer.Serialize(await db.Set<AccessEvent>().ToListAsync()));
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task RegistrationOutageRetriesSameEncryptedOfferAndEventuallyErasesAddress(bool recovered) =>
+        WithQueueAsync(async (db, service, _) =>
+        {
+            var client = new TestInvitationClient(_clock) { Offline = true };
+            var queued = await InvitationAsync(db);
+            Assert.NotNull(queued.ProtectedMail);
+            for (var i = 1; i <= 3; i++)
             {
-                Assert.False(await InvitationMailWorker.ProcessAsync(service, mailbox, default));
+                Assert.False(await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
                 var retry = await InvitationAsync(db);
+                Assert.Equal(i, retry.MailAttempts);
                 Assert.Equal(queued.ProtectedMail, retry.ProtectedMail);
-                Assert.Equal(_clock.Now.AddSeconds(seconds), retry.MailDue);
+                Assert.Equal(_clock.Now.AddSeconds(10), retry.MailDue);
                 _clock.Now = retry.MailDue!.Value.AddTicks(-1);
                 Assert.Null(await service.ClaimMailAsync(default));
                 _clock.Now = _clock.Now.AddTicks(1);
             }
-            mailbox.Fail = !recovered;
-            Assert.Equal(recovered, await InvitationMailWorker.ProcessAsync(service, mailbox, default));
+            client.Offline = !recovered;
+            Assert.Equal(recovered, await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
             var final = await InvitationAsync(db);
-            Assert.Equal(3, final.MailAttempts);
-            Clean(final, "Open", recovered ? "Submitted" : "Failed");
-            Assert.Null(await service.ClaimMailAsync(default));
-            var audit = await db.Set<AccessEvent>().SingleAsync(e => e.Actor == "system");
-            Assert.Equal(final.Delivery, audit.State);
-            Assert.DoesNotContain(Email, JsonSerializer.Serialize(audit));
+            Assert.Equal(4, final.MailAttempts);
+            Clean(final, "Open", recovered ? "Queued" : "Failed");
+            Assert.Equal(recovered, final.ChallengeId.HasValue);
+            Assert.DoesNotContain(Email, JsonSerializer.Serialize(await db.Set<AccessEvent>().ToListAsync()));
         });
 
     [Fact]
-    public Task LeaseExpiryRetriesTheSameLinkAndLateResultsCannotOverwriteTheCurrentClaim() =>
+    public Task LeaseExpiryRetriesTheSameOfferAndLateResultsCannotOverwriteTheCurrentClaim() =>
         WithQueueAsync(async (db, service, _) =>
         {
             var original = await service.ClaimMailAsync(default);
@@ -111,27 +149,18 @@ public sealed class InvitationDeliveryTests
             _clock.Now = _clock.Now.AddMinutes(2);
             var second = await service.ClaimMailAsync(default);
             Assert.NotNull(second);
-            Assert.Equal(original.Link, second.Link);
+            Assert.Equal(original.Id, second.Id);
+            Assert.Equal(original.Email, second.Email);
             Assert.Equal(2, second.Attempt);
-            await service.CompleteMailAsync(original, true, default);
-            Assert.Equal("Queued", (await InvitationAsync(db)).Delivery);
-            await service.CompleteMailAsync(second, true, default);
-            await service.CompleteMailAsync(second, false, default);
-            Clean(await InvitationAsync(db), "Open", "Submitted");
+            await service.CompleteMailAsync(original, Guid.NewGuid(), "Submitted", TestInvitationClient.Mask, default);
+            Assert.Null((await InvitationAsync(db)).ChallengeId);
+            var challenge = Guid.NewGuid();
+            await service.CompleteMailAsync(second, challenge, "Submitted", TestInvitationClient.Mask, default);
+            await service.CompleteMailAsync(original, null, "Failed", null, default);
+            var row = await InvitationAsync(db);
+            Assert.Equal(challenge, row.ChallengeId);
+            Clean(row, "Open", "Submitted");
             Assert.Single(await db.Set<AccessEvent>().Where(x => x.Actor == "system").ToListAsync());
-        });
-
-    [Fact]
-    public Task InterruptedWorkersCannotHoldAnUndeliveredLinkForever() =>
-        WithQueueAsync(async (db, service, _) =>
-        {
-            for (var i = 1; i <= 3; i++)
-            {
-                Assert.Equal(i, (await service.ClaimMailAsync(default))?.Attempt);
-                _clock.Now = _clock.Now.AddMinutes(2);
-            }
-            Assert.Null(await service.ClaimMailAsync(default));
-            Clean(await InvitationAsync(db), "Open", "Failed");
         });
 
     [Fact]
@@ -151,7 +180,7 @@ public sealed class InvitationDeliveryTests
     [InlineData("disconnected")]
     [InlineData("suspended")]
     [InlineData("expired")]
-    public Task DispatchRechecksIssuerAndExpiryBeforeDisclosingTheLink(string reason) =>
+    public Task DispatchRechecksIssuerAndExpiryBeforeDisclosingTheAddress(string reason) =>
         WithQueueAsync(async (db, service, session) =>
         {
             var admin = await db.Set<OperatorAccount>().SingleAsync(a => a.Id == session.Account.Id);
@@ -178,76 +207,29 @@ public sealed class InvitationDeliveryTests
             Assert.Null(await service.ClaimMailAsync(default));
             var final = await InvitationAsync(db);
             Clean(final, reason == "expired" ? "Expired" : "Revoked", "Cancelled");
-            Assert.Null(final.Verifier);
+            Assert.Null(final.ChallengeId);
             Assert.Equal(0, final.MailAttempts);
         });
 
     [Fact]
-    public Task ExpiryCleanupAlsoRemovesStaleAttemptCountersAndCancelsLeasedMail() =>
-        WithQueueAsync(async (db, service, _) =>
-        {
-            var mail = await service.ClaimMailAsync(default);
-            Assert.NotNull(mail);
-            Assert.Null(await service.VerifyAsync("invalid", "source", default));
-            Assert.Single(await db.Set<InvitationFailure>().ToListAsync());
-            _clock.Now = mail.Expires;
-            await service.ExpireAsync(_clock.Now, default);
-            await db.SaveChangesAsync();
-            await service.CompleteMailAsync(mail, true, default);
-            var row = await InvitationAsync(db);
-            Clean(row, "Expired", "Cancelled");
-            Assert.Null(row.Verifier);
-            Assert.Empty(await db.Set<InvitationFailure>().ToListAsync());
-        });
-
-    [Fact]
-    public Task PausingIssuancePreservesQueuedMailAndRedemptionPauseIndependentlyStopsVerificationAndResume() =>
+    public Task PausingIssuanceAndRedemptionAreIndependentControls() =>
         WithQueueAsync(async (db, service, _) =>
         {
             _config[Issue] = "false";
             Assert.Null(await service.ClaimMailAsync(default));
             Assert.Equal(0, (await InvitationAsync(db)).MailAttempts);
             _config[Issue] = "true";
-            var mail = await service.ClaimMailAsync(default);
-            Assert.NotNull(mail);
-            var credential = mail.Link.Split('#')[1];
-            await service.CompleteMailAsync(mail, true, default);
+            var client = new TestInvitationClient(_clock);
+            Assert.True(await InvitationMailWorker.ProcessAsync(service, client, _settings, default));
+            var row = await InvitationAsync(db);
+            var intent = new InvitationIntent(row.Id, row.Version, row.ChallengeId!.Value);
             _config[Issue] = "false";
-            var intent = await service.VerifyAsync(credential, "source", default);
-            Assert.NotNull(intent);
+            Assert.True(await service.CanStartAsync(intent, default));
             _config[Redeem] = "false";
-            Assert.Equal(503, (await Assert.ThrowsAsync<CatalogError>(() => service.VerifyAsync(credential, "source", default))).Status);
-            Assert.Equal(503, (await Assert.ThrowsAsync<CatalogError>(() => service.ResumeAsync(intent, default))).Status);
+            Assert.Equal(503, (await Assert.ThrowsAsync<CatalogError>(() => service.CanStartAsync(intent, default))).Status);
             _config[Redeem] = "true";
-            Assert.Equal(intent, await service.ResumeAsync(intent, default));
-        });
-
-    [Fact]
-    public Task LegacyTwelveCharacterCodeAndMailAreNotInterchangeable() =>
-        WithQueueAsync(async (db, service, _) =>
-        {
-            var mail = await service.ClaimMailAsync(default);
-            Assert.NotNull(mail);
-            var credential = mail.Link.Split('#')[1];
-            const string code = "ABCD2345EFGH";
-            var old = credential[..^4] + code;
-            Assert.Null(await service.VerifyAsync(old, "source", default));
-            var row = await db.Set<OperatorInvitation>().SingleAsync();
-            using var buffer = new MemoryStream();
-            using var writer = new BinaryWriter(buffer, Encoding.UTF8);
-            writer.Write("Messaging.Invitation.v1");
-            writer.Write(row.Scope);
-            writer.Write(row.Id.ToByteArray());
-            writer.Write(credential.Split('.')[1]);
-            writer.Write(code);
-            row.Verifier = SHA256.HashData(buffer.ToArray());
-            row.Delivery = null;
-            row.ProtectedMail = null;
-            row.MailDue = null;
-            await db.SaveChangesAsync();
-            Assert.Null(await service.VerifyAsync(credential, "source", default));
-            Assert.Equal(new InvitationIntent(row.Id, row.Version), await service.VerifyAsync(old, "source", default));
-            Assert.Null(await service.ClaimMailAsync(default));
+            _clock.Now = row.Expires;
+            Assert.False(await service.CanStartAsync(intent, default));
         });
 
     [Theory]
@@ -274,64 +256,40 @@ public sealed class InvitationDeliveryTests
     [Theory]
     [InlineData("revoke")]
     [InlineData("replace")]
-    public Task LateSmtpSuccessCannotRestoreRevokedOrReplacedLinks(string action) =>
+    [InlineData("expire")]
+    public Task LateRegistrationQueuesRemoteCancellationAndNeverReopensTheOffer(string action) =>
         WithQueueAsync(async (db, service, session) =>
         {
             var claimed = await service.ClaimMailAsync(default);
             Assert.NotNull(claimed);
-            var command = new TeamCommand(Guid.NewGuid(), action, claimed.Id, 1, null, "Security review")
+            if (action == "expire")
             {
-                Email = action == "replace" ? "dev@sankrav.test" : null
-            };
-            await service.ChangeAsync(session, command, default);
-            await service.CompleteMailAsync(claimed, true, default);
-            var previous = await db.Set<OperatorInvitation>().AsNoTracking().SingleAsync(i => i.Id == claimed.Id);
-            Clean(previous, action == "revoke" ? "Revoked" : "Replaced", "Cancelled");
-            Assert.Null(await service.VerifyAsync(claimed.Link.Split('#')[1], "source", default));
-            var replacement = await service.ClaimMailAsync(default);
-            if (action == "replace")
-            {
-                Assert.NotNull(replacement);
-                Assert.NotEqual(claimed.Link, replacement.Link);
-                Assert.Equal(command.Email, replacement.Email);
+                _clock.Now = claimed.Expires;
+                await service.ExpireAsync(_clock.Now, default);
+                await db.SaveChangesAsync();
             }
             else
             {
-                Assert.Null(replacement);
+                var command = new TeamCommand(Guid.NewGuid(), action, claimed.Id, 1, null, "Security review")
+                {
+                    Email = action == "replace" ? "dev@sankrav.test" : null
+                };
+                await service.ChangeAsync(session, command, default);
+            }
+            var challenge = Guid.NewGuid();
+            await service.CompleteMailAsync(claimed, challenge, "Submitted", TestInvitationClient.Mask, default);
+            var previous = await db.Set<OperatorInvitation>().AsNoTracking().SingleAsync(i => i.Id == claimed.Id);
+            var state = action switch { "revoke" => "Revoked", "replace" => "Replaced", _ => "Expired" };
+            Clean(previous, state, "Cancelled");
+            Assert.Equal(challenge, previous.ChallengeId);
+            Assert.Equal(action != "expire", previous.SyncDue != null);
+            Assert.False(await service.CanStartAsync(new InvitationIntent(claimed.Id, 1, challenge), default));
+            if (action == "replace")
+            {
+                var replacement = await service.ClaimMailAsync(default);
+                Assert.NotNull(replacement);
+                Assert.NotEqual(claimed.Id, replacement.Id);
+                Assert.Equal("dev@sankrav.test", replacement.Email);
             }
         });
-
-    [Fact]
-    public async Task DuplicateInvitationHeadersFailBeforeAnyAttemptAndNeverEchoInput()
-    {
-        await using var host = new AdminHost();
-        await host.SeedOperatorsAsync();
-        using var browser = host.Browser(false);
-        await AdminHost.TokenAsync(browser, "/auth/start");
-        using var start = new HttpRequestMessage(HttpMethod.Post, "/auth/identity/start");
-        start.Headers.Add("Origin", FederatedTestProtocol.Origin);
-        start.Headers.Add("X-Messaging-Invitation", ["private-marker-first", "private-marker-second"]);
-        start.Content = JsonContent.Create(new { tabDigest = new string('a', 43), forceFresh = true, returnPage = "/join" });
-        using var result = await browser.SendAsync(start);
-        Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
-        Assert.DoesNotContain("private-marker", await result.Content.ReadAsStringAsync());
-        await host.UpdateAsync(async db =>
-        {
-            Assert.Empty(await db.Set<IdentityAttempt>().ToListAsync());
-            Assert.Empty(await db.Set<InvitationFailure>().ToListAsync());
-        });
-    }
-
-    [Fact]
-    public async Task MissingMailConfigurationRejectsIssuanceBeforeAnyPersistence()
-    {
-        await using var host = new AdminHost();
-        await host.SeedOperatorsAsync();
-        using var admin = host.Browser();
-        await AdminHost.SignInAsync(admin, "alpha");
-        Assert.IsType<TestMailbox>(host.Services.GetRequiredService<IInvitationMailer>()).Configured = false;
-        using var result = await admin.PostAsJsonAsync(Endpoint, new { alias = "ravi", reason = "Shared work", email = Email });
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, result.StatusCode);
-        await host.UpdateAsync(async db => Assert.Empty(await db.Set<OperatorInvitation>().ToListAsync()));
-    }
 }

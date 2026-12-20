@@ -4,7 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MessageBridge.Infrastructure.Identity;
 
-public sealed record InvitationIntent(Guid Id, long Version);
+public sealed record InvitationIntent(Guid Id, long Version, Guid ChallengeId);
+public sealed record VerifiedOffer(InvitationIntent Intent, string Scope, DateTimeOffset Expires, long ContactVersion);
 
 public sealed class OperatorInvitation
 {
@@ -19,7 +20,9 @@ public sealed class OperatorInvitation
     public long CreatorVersion { get; init; }
     public DateTimeOffset Created { get; init; }
     public DateTimeOffset Expires { get; init; }
-    [JsonIgnore] public byte[]? Verifier { get; set; }
+    public Guid? ChallengeId { get; set; }
+    public string? MaskedEmail { get; set; }
+    public DateTimeOffset? SyncDue { get; set; }
     public string State { get; set; } = "Open";
     public long Version { get; set; } = 1;
     public DateTimeOffset? Closed { get; set; }
@@ -29,15 +32,6 @@ public sealed class OperatorInvitation
     public int MailAttempts { get; set; }
     public DateTimeOffset? MailDue { get; set; }
     public Guid? ReplacementId { get; set; }
-}
-
-public sealed class InvitationFailure
-{
-    public Guid Id { get; init; } = Guid.NewGuid();
-    public required string Scope { get; init; }
-    public Guid? InvitationId { get; init; }
-    public required string SourceHash { get; init; }
-    public DateTimeOffset At { get; init; }
 }
 
 public sealed class AccessEvent
@@ -73,9 +67,11 @@ internal static class TeamModel
         invite.ToTable(t => t.HasCheckConstraint("CK_InvitationMail", """
             ("Delivery" IS NULL OR "Delivery" IN ('Queued', 'Submitted', 'Failed', 'Cancelled'))
             AND (("Delivery" IS NOT DISTINCT FROM 'Queued' AND "State" = 'Open'
-                  AND "ProtectedMail" IS NOT NULL AND "MailDue" IS NOT NULL)
+                  AND (("ProtectedMail" IS NOT NULL AND "MailDue" IS NOT NULL AND "ChallengeId" IS NULL)
+                   OR ("ProtectedMail" IS NULL AND "MailDue" IS NULL AND "ChallengeId" IS NOT NULL)))
               OR ("Delivery" IS DISTINCT FROM 'Queued' AND "ProtectedMail" IS NULL AND "MailDue" IS NULL))
             """));
+        invite.HasIndex(i => new { i.Scope, i.SyncDue }).HasFilter("\"SyncDue\" IS NOT NULL");
         invite.Property(i => i.Version).IsConcurrencyToken();
         invite.HasOne<OperatorAccount>().WithMany().HasForeignKey(i => new { i.Scope, i.CreatorId })
             .HasPrincipalKey(a => new { a.Scope, a.Id }).OnDelete(DeleteBehavior.Restrict);
@@ -83,8 +79,8 @@ internal static class TeamModel
             .HasPrincipalKey(a => new { a.Scope, a.Id }).OnDelete(DeleteBehavior.Restrict);
         invite.ToTable(t => t.HasCheckConstraint("CK_InvitationState", """
             "Role" = 'TemplateManager' AND "Version" > 0 AND "Expires" > "Created" AND
-            (("State" = 'Open' AND "Verifier" IS NOT NULL AND "Closed" IS NULL)
-            OR ("State" IN ('Accepted','Replaced','Revoked','Expired') AND "Verifier" IS NULL AND "Closed" IS NOT NULL))
+            (("State" = 'Open' AND "Closed" IS NULL)
+            OR ("State" IN ('Accepted','Replaced','Revoked','Expired') AND "Closed" IS NOT NULL))
             AND ("State" = 'Accepted') = ("AccountId" IS NOT NULL)
             AND ("State" = 'Replaced') = ("ReplacementId" IS NOT NULL)
             """));
@@ -94,9 +90,6 @@ internal static class TeamModel
         attempt.ToTable(t => t.HasCheckConstraint("CK_InvitationIntent", """
             ("InvitationId" IS NULL) = ("InvitationVersion" IS NULL)
             """));
-        var failures = model.Entity<InvitationFailure>();
-        failures.HasIndex(f => new { f.Scope, f.SourceHash, f.At });
-        failures.HasIndex(f => new { f.Scope, f.InvitationId, f.At });
         var history = model.Entity<AccessEvent>();
         history.HasIndex(h => new { h.Scope, h.OperationId }).IsUnique();
         history.HasIndex(h => new { h.Scope, h.At });

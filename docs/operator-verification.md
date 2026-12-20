@@ -1,5 +1,21 @@
 # Operator access verification
 
+## Shared invitation release
+
+The current release uses Identity SDK `1.1.0-preview.5` and the central invitation service. In a fresh
+Docker simulation with a real Identity host and worker, API, PostgreSQL and Mailpit, a new recipient
+received a single invitation with a fixed destination and eight-digit code. The browser rejected
+a deliberately incorrect code and created the account with the original code. It displayed inline
+TOTP enrollment, recovery codes and first-use account confirmation. Identity requested neither
+a second password nor another TOTP. The recipient reached Templates with no registration verification
+email and no Admin approval. Restricted API denials, disable and restore passed. The separate
+ordinary numeric signup and password login test passed. Use [the browser test instructions](testing.md).
+
+All previous development invitations are retired during this upgrade. Use fresh invitations.
+The evidence below describes preceding releases and does not prescribe the current onboarding flow.
+
+## Historical baseline
+
 20 December 2026. Messaging base `8d09a1b`, .NET 11.0.101, Sankrav Identity `29ddce6`, pinned SDK
 1.1.0-preview.4 (all three feed hashes verified). Local simulation only. Production promotion remains
 subject to [federation gates](federation-evidence.md) and [role cutover](operator-roles.md).
@@ -12,7 +28,7 @@ the test Mailpit inbox. One recipient enrolled an authenticator before signing i
 attempted sign-in without an authenticator, returned to the invitation, enrolled, and retried from
 the same tab. Both reached Templates. PostgreSQL showed two accepted invitations, no retained mail
 payloads and only the Admin enrollment. Restricted routes, disable and restore passed in both runs.
-The original manual link and code remain supported only for pre-migration invitations.
+That release retained the original manual link format. The current release removes it.
 
 Transport tests used a local test relay for STARTTLS, authentication, refusal and redaction. No
 external mail was sent. The original acceptance matrix below records the preceding operator

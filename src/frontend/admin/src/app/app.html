@@ -101,7 +101,7 @@
           @if (state.proofRequired()) {
             <button type="button" (click)="session.reauthenticate()">Verify with Sankrav Account</button>
           } @else if (state.retry()) {
-            <button type="button" (click)="state.unavailable() ? session.retryVerification() : reload()">Reload saved state</button>
+            <button type="button" (click)="state.unavailable() ? session.verify() : reload()">Reload saved state</button>
           }
         </div>
       }
@@ -113,8 +113,11 @@
           @if (section() === 'join') {
             <section class="panel stack">
               <h1>Already signed in as {{ account.login }}</h1>
-              <p>To join as someone else, sign out and reopen your private link, or open it in a different browser.</p>
-              <button type="button" (click)="navigate('templates')">Return to Templates</button>
+              <p>To switch accounts, sign out on this device and reopen the invitation email.</p>
+              <div class="actions">
+                <button type="button" class="primary" (click)="session.signOut()">Sign out to switch accounts</button>
+                <button type="button" (click)="navigate('templates')">Cancel and return to Templates</button>
+              </div>
             </section>
           } @else if (!permitted()) {
             <section class="panel stack">
@@ -249,9 +252,18 @@
             <p class="muted">Complete sign-out to clear this operator session.</p>
             <div><button type="button" class="primary" [disabled]="state.pending()" (click)="session.signOut()">Retry sign-out</button></div>
           </div>
-        } @else if (state.environment() && (section() === 'join' || state.resumeCallback())) {
-          @for (generation of [state.epoch()]; track generation) { <mb-join /> }
-        } @else if (state.environment()) {
+        } @else if (section() === 'join') {
+          <section class="panel stack login">
+            @if (!state.error() && !state.environment()) {
+              <h1>Joining Sankrav Messaging</h1>
+              <p role="status">Verifying your Sankrav Account…</p>
+            } @else {
+              <h1>Continue from your invitation</h1>
+              <p>Reopen the latest invitation email to continue. If you already joined, sign in with your Sankrav Account.</p>
+              <a href="/sign-in">Sign in to Sankrav Messaging</a>
+            }
+          </section>
+        } @else if (state.environment() && !state.pending()) {
           @defer (on immediate) {
             <mb-sign-in />
           } @placeholder {

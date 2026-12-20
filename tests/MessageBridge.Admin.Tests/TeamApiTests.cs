@@ -30,19 +30,19 @@ public sealed class TeamApiTests
         result.TryGetProperty("link", out _).ShouldBeFalse();
         result.TryGetProperty("code", out _).ShouldBeFalse();
         result.GetRawText().ShouldNotContain(Email);
-        var (email, link) = await TestMailbox.DeliverAsync(host);
-        email.ShouldBe(Email);
-        link.ShouldStartWith(FederatedTestProtocol.Origin + "/join#");
-        link.ShouldEndWith(".mail");
+        var handoff = await TestInvitationClient.RegisterAsync(host);
+        handoff.Invitation.Offer.InvitationId.ShouldBe(result.GetProperty("id").GetGuid());
         var retry = await client.PostAsJsonAsync(Create, input);
         retry.StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await retry.Content.ReadAsStringAsync()).ShouldNotContain(link);
+        (await retry.Content.ReadAsStringAsync()).ShouldNotContain(Email);
         (await client.PostAsJsonAsync(Create, input with { alias = "otra" })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         client.DefaultRequestHeaders.Remove("Idempotency-Key");
         (await client.PostAsJsonAsync(Create, input)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         var page = await client.GetFromJsonAsync<JsonElement>("/v1/team?state=Open&alias=rav");
-        page.GetRawText().ShouldNotContain(link);
+        page.GetRawText().ShouldNotContain(Email);
+        page.GetRawText().ShouldNotContain(handoff.Token);
         var item = page.GetProperty("items").EnumerateArray().Single();
+        item.GetProperty("maskedEmail").GetString().ShouldBe(TestInvitationClient.Mask);
         item.GetProperty("creator").GetString().ShouldBe("alpha");
         var change = new { version = 1, reason = Reason };
         var path = Create + "/" + item.GetProperty("id").GetGuid();
@@ -50,13 +50,14 @@ public sealed class TeamApiTests
         second.StatusCode.ShouldBe(HttpStatusCode.Created);
         var replacement = await second.Content.ReadFromJsonAsync<JsonElement>();
         replacement.TryGetProperty("link", out _).ShouldBeFalse();
-        (await TestMailbox.DeliverAsync(host)).Link.ShouldNotBe(link);
+        var secondHandoff = await TestInvitationClient.RegisterAsync(host);
+        secondHandoff.Invitation.ChallengeId.ShouldNotBe(handoff.Invitation.ChallengeId);
         (await client.PostAsJsonAsync(path + "/revoke", change)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         var revoke = Create + "/" + replacement.GetProperty("id").GetGuid() + "/revoke";
         (await client.PostAsJsonAsync(revoke, change)).EnsureSuccessStatusCode();
         await host.UpdateAsync(async db =>
         {
-            (await db.Set<OperatorInvitation>().CountAsync(i => i.Verifier != null)).ShouldBe(0);
+            (await db.Set<OperatorInvitation>().CountAsync(i => i.ProtectedMail != null)).ShouldBe(0);
             (await db.Set<AccessEvent>().CountAsync(e => e.Actor == "alpha")).ShouldBe(4);
         });
     }

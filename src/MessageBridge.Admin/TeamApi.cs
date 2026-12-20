@@ -30,6 +30,7 @@ internal static class TeamApi
         public DateTimeOffset? Created { get; init; }
         public DateTimeOffset? Changed { get; init; }
         public DateTimeOffset? Expires { get; init; }
+        public string? MaskedEmail { get; init; }
         public string? Delivery { get; init; }
         public long Version { get; init; }
     }
@@ -37,7 +38,7 @@ internal static class TeamApi
     private const int PageSize = 25;
 
     internal static string? LocalInbox(IConfiguration config, CatalogSettings settings) =>
-        settings.Simulation && settings.Environment == "local" && config["OperatorAccess:Mail:Security"] == "Mailpit"
+        settings.Simulation && settings.Environment == "local" && config.GetValue<bool>("OperatorAccess:LocalInbox")
             ? "http://127.0.0.1:8125" : null;
 
     internal static void Map(RouteGroupBuilder api)
@@ -59,9 +60,11 @@ internal static class TeamApi
 
     private static async Task<IResult> ExecuteAsync(HttpContext c, InvitationService service, TeamCommand command)
     {
-        if (command.Action is "create" or "replace" && !c.RequestServices.GetRequiredService<IInvitationMailer>().Configured)
+        var config = c.RequestServices.GetRequiredService<IConfiguration>();
+        if (command.Action is "create" or "replace"
+            && string.IsNullOrWhiteSpace(config["OperatorIdentity:CredentialReferences:Invitations"]))
         {
-            throw new CatalogError(503, "Invitation email is not configured. Check the mail settings.");
+            throw new CatalogError(503, "Identity invitations are not configured.");
         }
         var actor = (OperatorSession)c.Items[typeof(OperatorSession)]!;
         var result = await service.ChangeAsync(actor, command, c.RequestAborted);
@@ -128,6 +131,7 @@ internal static class TeamApi
                           Created = i.Created,
                           Changed = i.Closed ?? i.Created,
                           Expires = i.Expires,
+                          MaskedEmail = i.MaskedEmail,
                           Delivery = i.Delivery,
                           Version = i.Version
                       };
@@ -151,6 +155,7 @@ internal static class TeamApi
                 x.Changed,
                 x.Expires,
                 x.Version,
+                x.MaskedEmail,
                 x.Delivery,
                 Actions = Actions(x, enabled)
             }),
@@ -180,6 +185,7 @@ internal static class TeamApi
                 Created = a.Created,
                 Changed = a.Changed,
                 Expires = null,
+                MaskedEmail = null,
                 Delivery = null,
                 Version = a.AccessVersion
             });

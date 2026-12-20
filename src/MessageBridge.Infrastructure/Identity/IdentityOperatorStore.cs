@@ -9,6 +9,7 @@ public sealed record IdentityLogin(
     string Issuer, string Product, string ClientId, string Subject, string Sid, long Revision,
     DateTimeOffset AuthTime, string[] Methods, Guid? AttemptId = null)
 {
+    public VerifiedOffer? Invitation { get; init; }
     public override string ToString() => nameof(IdentityLogin);
 }
 
@@ -31,7 +32,7 @@ public sealed partial class IdentityOperatorStore(
     {
         ArgumentNullException.ThrowIfNull(login);
         ArgumentNullException.ThrowIfNull(status);
-        if (!MatchesDeployment(login) || !ValidLogin(login, status, now) || lifetime <= TimeSpan.Zero)
+        if (login.Invitation != null || !MatchesDeployment(login) || !ValidLogin(login, status, now) || lifetime <= TimeSpan.Zero)
         {
             return new("denied");
         }
