@@ -196,6 +196,49 @@ public sealed class InvitationAdmissionRaceTests(IntegrationEnvironmentFixture f
         await service.ChangeAsync(admin, command, default);
     }
 
+    [Fact]
+    public async Task CompetingIssuesAndMutuallyExclusiveTransitionsHaveOneWinner() =>
+        await WithInvitationAsync(async (issuer, first, second, intent) =>
+        {
+            var admin = await issuer.Set<OperatorSession>().AsNoTracking().Include(s => s.Account).SingleAsync();
+            var a = new InvitationService(first, _settings, _config, _clock);
+            var b = new InvitationService(second, _settings, _config, _clock);
+            var create = new TeamCommand(Guid.NewGuid(), "create", null, 0, "shared", "Prepare templates");
+            var results = await Task.WhenAll(Record.ExceptionAsync(() => a.ChangeAsync(admin, create, default)),
+                Record.ExceptionAsync(() => b.ChangeAsync(admin, create with { OperationId = Guid.NewGuid() }, default)));
+            Assert.Single(results, e => e == null);
+            Assert.Single(results, e => e is CatalogError { Status: 409 });
+            var replace = new TeamCommand(Guid.NewGuid(), "replace", intent.Id, intent.Version, null, "Credentials misplaced");
+            var revoke = replace with { OperationId = Guid.NewGuid(), Action = "revoke" };
+            results = await Task.WhenAll(Record.ExceptionAsync(() => a.ChangeAsync(admin, replace, default)),
+                Record.ExceptionAsync(() => b.ChangeAsync(admin, revoke, default)));
+            Assert.Single(results, e => e == null);
+            Assert.Single(results, e => e is CatalogError { Status: 409 });
+            var closed = await issuer.Set<OperatorInvitation>().AsNoTracking().SingleAsync(i => i.Id == intent.Id);
+            Assert.Null(closed.Verifier);
+            Assert.True(closed.State is "Replaced" or "Revoked");
+            Assert.Equal(1, await issuer.Set<OperatorInvitation>().CountAsync(i => i.Alias == "shared" && i.State == "Open"));
+        });
+
+    [Fact]
+    public async Task AuditFailureRollsBackReplacementAndPreservesTheOriginalVerifier() =>
+        await WithInvitationAsync(async (issuer, first, second, intent) =>
+        {
+            var admin = await issuer.Set<OperatorSession>().AsNoTracking().Include(s => s.Account).SingleAsync();
+            var service = new InvitationService(first, _settings, _config, _clock);
+            var replace = new TeamCommand(Guid.NewGuid(), "replace", intent.Id, intent.Version, null, "Credentials misplaced");
+            await issuer.Database.ExecuteSqlRawAsync("""
+                ALTER TABLE "AccessEvent" ADD CONSTRAINT fail_test_write CHECK ("State" <> 'Open') NOT VALID
+                """);
+            await Assert.ThrowsAsync<DbUpdateException>(() => service.ChangeAsync(admin, replace, default));
+            var original = await second.Set<OperatorInvitation>().AsNoTracking().SingleAsync();
+            Assert.Equal(intent.Id, original.Id);
+            Assert.Equal(intent.Version, original.Version);
+            Assert.Equal("Open", original.State);
+            Assert.NotNull(original.Verifier);
+            Assert.Single(await second.Set<AccessEvent>().AsNoTracking().ToListAsync());
+        });
+
     private async Task WithInvitationAsync(
         Func<MessageBridgeDbContext, MessageBridgeDbContext, MessageBridgeDbContext, InvitationIntent, Task> exercise)
     {

@@ -34,6 +34,46 @@ public sealed class IdentityFederationMigrationTests(IntegrationEnvironmentFixtu
         }
     }
 
+    [Fact]
+    public async Task RoleCutoverHoldsUnknownMembershipAndInvalidatesBrowserEvidence()
+    {
+        var (db, name) = await fixture.CreateMigratedDatabaseAsync("20261220021422_IdentityLogoutRetentionIndex");
+        try
+        {
+            await using var context = db;
+            var account = Guid.NewGuid();
+            var session = Guid.NewGuid();
+            var scope = new CatalogSettings().Scope;
+            await SeedLegacyAsync(db, scope, account, session);
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO "IdentityAttempt"("Id","Scope","Purpose","HandleHash","ProtectedPayload","Created","Expires")
+                VALUES (gen_random_uuid(),{scope},'login','synthetic','protected',now(),now()+interval '1 hour');
+                INSERT INTO "IdentityProof"("Id","Scope","SessionId","LinkGeneration","SecurityRevision","HandleHash",
+                    "Operation","InputDigest","ResourceVersion","RequestId","Expires")
+                VALUES (gen_random_uuid(),{scope},{session},1,1,'proof','POST','digest','version','operation',now()+interval '1 hour');
+                """);
+            await db.Database.MigrateAsync();
+            await db.Database.MigrateAsync();
+            var held = await db.Set<OperatorAccount>().SingleAsync();
+            Assert.Equal(account, held.Id);
+            Assert.Null(held.Role);
+            var invalid = await db.Set<OperatorSession>().SingleAsync();
+            Assert.True(invalid.Revoked);
+            Assert.Equal("role_cutover", invalid.RevocationReason);
+            Assert.Equal(0, invalid.AccessVersion);
+            Assert.NotNull((await db.Set<IdentityProof>().SingleAsync()).Consumed);
+            var attempt = await db.Set<IdentityAttempt>().SingleAsync();
+            Assert.Null(attempt.ProtectedPayload);
+            Assert.True(attempt.Expires <= invalid.RevokedAt);
+            await Assert.ThrowsAsync<NotSupportedException>(() =>
+                db.Database.MigrateAsync("20261220021422_IdentityLogoutRetentionIndex"));
+        }
+        finally
+        {
+            await fixture.DropDatabaseAsync(name);
+        }
+    }
+
     private static async Task VerifyUpgradeAsync(string connectionString)
     {
         await using var db = Context(connectionString);
