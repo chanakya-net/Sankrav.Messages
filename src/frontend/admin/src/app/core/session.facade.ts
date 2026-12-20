@@ -24,11 +24,11 @@ export class SessionFacade {
     this.channel.onmessage = e => {
       clearAttempt();
       if (e.data === 'signout-pending') {
-        history.replaceState(null, '', '/sign-in?logout=1');
+        history.replaceState(history.state, '', '/sign-in?logout=1');
         this.state.logoutFailed();
       } else {
         const signedOut = e.data === 'signed-out' || e.data === 'signed-out-pending';
-        if (signedOut) history.replaceState(null, '', '/sign-in');
+        if (signedOut) history.replaceState(history.state, '', '/sign-in');
         this.start(signedOut, e.data === 'signed-out-pending');
       }
     };
@@ -59,13 +59,13 @@ export class SessionFacade {
       return;
     }
     if (location.pathname === '/sign-in' && query.get('complete') === '1') {
-      history.replaceState(null, '', '/sign-in');
+      history.replaceState(history.state, '', '/sign-in');
       await this.complete();
       return;
     }
     if (location.pathname === '/sign-in' && query.has('error')) {
       clearAttempt();
-      history.replaceState(null, '', '/sign-in');
+      history.replaceState(history.state, '', '/sign-in');
       await this.state.login(query.get('error') === 'mfa_enrollment'
         ? 'Enroll an authenticator in Sankrav Account before signing in to Sankrav Messages.'
         : 'Sign-in could not be completed. Continue again.');
@@ -137,7 +137,7 @@ export class SessionFacade {
     const result = await this.api.request<Completion>('/auth/identity/complete', 'POST', { tabSecret });
     if (epoch !== this.state.epoch()) return;
     if (result.outcome === 'authenticated') {
-      history.replaceState(null, '', returnPage(result.returnPage));
+      history.replaceState(history.state, '', returnPage(result.returnPage));
       await this.restore();
       if (epoch === this.state.epoch()) this.channel.postMessage('changed');
       return;
@@ -160,7 +160,7 @@ export class SessionFacade {
       + (this.state.dirty() ? ' Unsaved edits will be lost.' : '');
     if (!retry && !await this.dialog.ask('Sign out on this device?', description, ['Stay', 'Sign out'])) return;
     clearAttempt();
-    history.replaceState(null, '', '/sign-in?logout=1');
+    history.replaceState(history.state, '', '/sign-in?logout=1');
     this.state.beginLogout();
     this.channel.postMessage('signout-pending');
     const epoch = this.state.epoch();
@@ -169,7 +169,7 @@ export class SessionFacade {
       const result = await this.api.request<{ pending: boolean }>('/auth/sign-out', 'POST', {});
       if (this.state.epoch() !== epoch) return;
       this.channel.postMessage(result.pending ? 'signed-out-pending' : 'signed-out');
-      history.replaceState(null, '', '/sign-in');
+      history.replaceState(history.state, '', '/sign-in');
       this.start(true, result.pending);
     } catch {
       if (this.state.epoch() === epoch) this.state.logoutFailed();

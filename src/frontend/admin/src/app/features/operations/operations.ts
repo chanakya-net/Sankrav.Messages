@@ -13,27 +13,30 @@ import {
 import { LucideDownload, LucideRefreshCw, LucideSlidersHorizontal } from '@lucide/angular';
 import { SessionStore } from '../../core/session.store';
 import { time } from '../../shared/time';
+import { Applications } from './applications';
 import { DailyActivityChart } from './charts/daily-activity-chart';
 import { OverviewCharts } from './charts/overview-charts';
 import { Finance } from './finance';
 import { commitment, counts, money, type Detail, type Row } from './models';
+import { deliveryRate, hasMultiAttempt, summarizeUsage } from './metrics';
 import { OperationsApi } from './operations-api';
 import {
   advancedFilterCount,
+  budgetSegments,
   daily,
-  deliveryRate,
   fetchReports,
+  istDate,
   products,
+  reloadPage,
   retainSensitiveReport,
   Reports,
   summarizeOverview,
-  usedPercent,
 } from './reports.store';
 
 @Component({
   selector: 'mb-operations',
   providers: [OperationsApi, Reports],
-  imports: [Finance, OverviewCharts, DailyActivityChart, LucideRefreshCw, LucideDownload, LucideSlidersHorizontal],
+  imports: [Applications, Finance, OverviewCharts, DailyActivityChart, LucideRefreshCw, LucideDownload, LucideSlidersHorizontal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './operations.html',
 })
@@ -48,8 +51,10 @@ export class Operations {
   readonly money = money;
   readonly time = time;
   readonly commitment = commitment;
-  readonly usedPercent = usedPercent;
+  readonly budgetSegments = budgetSegments;
   readonly deliveryRate = deliveryRate;
+  readonly hasMultiAttempt = hasMultiAttempt;
+  readonly reloadPage = reloadPage;
   readonly failed = signal(false);
   readonly loading = signal(false);
   readonly manualLoading = signal(false);
@@ -64,9 +69,24 @@ export class Operations {
   readonly cursors = signal(['']);
   readonly page = signal(0);
   readonly usage = computed(() => this.data().usage?.rows ?? []);
-  readonly days = computed(() => daily(this.usage()));
-  readonly products = computed(() => products(this.data().registry, this.filters()['application'], this.usage()));
-  readonly summary = computed(() => summarizeOverview(this.usage(), this.products() ?? []));
+  readonly usageHorizon = computed(() => {
+    const meta = this.data().usage?.metadata;
+    return meta ? `${meta.filters.from}|${meta.filters.to}|${istDate(meta.asOf)}` : '';
+  });
+  readonly usageAgg = computed(() => summarizeUsage(this.usage()));
+  readonly days = computed(() => {
+    const [from = '', to = '', cap = ''] = this.usageHorizon().split('|');
+    return daily(this.usage(), from && to ? { from, to } : undefined, cap || undefined);
+  });
+  readonly products = computed(() => products(this.data().registry, this.filters()['application'], this.usageAgg()));
+  readonly summary = computed(() =>
+    summarizeOverview(
+      this.usageAgg().totals,
+      this.products() ?? [],
+      this.data().usage?.metadata.generation ?? 0,
+      this.filters()['events'] === 'true',
+    ),
+  );
   readonly advancedCount = computed(() => advancedFilterCount(this.filters()));
 
   private serial = 0;
@@ -75,7 +95,7 @@ export class Operations {
   constructor() {
     effect(() => {
       this.screen();
-      untracked(() => void this.load());
+      void untracked(this.load.bind(this));
     });
     const timer = setInterval(() => {
       if (document.hidden || this.loading() || this.session.pending() || this.session.unavailable()) return;
@@ -140,9 +160,9 @@ export class Operations {
 
   apply(form: HTMLFormElement): void {
     const values: Record<string, string> = {};
-    new FormData(form).forEach((value, key) => {
+    for (const [key, value] of new FormData(form).entries()) {
       if (value) values[key] = String(value);
-    });
+    }
     this.filters.set(values);
     void this.load();
   }

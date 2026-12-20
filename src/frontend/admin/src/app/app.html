@@ -1,5 +1,45 @@
 @if (state.account(); as account) {
+  <a class="mb-skip-link" href="#main-content" (click)="skipToMain($event)">Skip to main content</a>
   <div class="mb-app-shell">
+    <header class="mb-topbar" #topbar>
+      <div class="mb-topbar__inner">
+        <div class="mb-topbar__context">
+          <span class="mb-topbar__section">{{ sectionTitle() }}</span>
+          @if (state.label()) {
+            <span class="pill accent mb-scope-pill" [attr.title]="state.label()">{{ state.label() }}</span>
+          }
+        </div>
+        <div class="mb-topbar__brand-mobile">
+          <img
+            class="mb-brand-logo mb-brand-logo--mobile"
+            [src]="theme.isDark() ? '/brand/logo-on-dark.svg' : '/brand/logo.svg'"
+            alt="Sankrav Messages"
+          />
+        </div>
+        <div class="mb-topbar__actions">
+          <span class="mb-account-chip">
+            <svg lucideUser [size]="14" aria-hidden="true" />
+            <span>{{ account.login }}</span>
+          </span>
+          @if (portalPage(account.accountPortal, '/Account/Devices'); as portal) {
+            <a class="mb-topbar__link" [href]="portal" target="_blank" rel="noopener noreferrer">Sign out everywhere</a>
+          }
+          <mb-theme-toggle />
+          <button type="button" [disabled]="state.pending()" (click)="session.signOut()">
+            <svg lucideLogOut [size]="15" aria-hidden="true" />
+            <span>Sign out on this device</span>
+          </button>
+        </div>
+      </div>
+      <div class="mb-topbar__mobile-meta">
+        <span
+          class="pill accent mb-scope-pill"
+          [attr.title]="state.label() || (account.simulation ? 'Simulation' : 'Live WABA')"
+        >{{ state.label() || (account.simulation ? 'Simulation' : 'Live WABA') }}</span>
+        <span class="mb-topbar__mobile-login">{{ account.login }}</span>
+      </div>
+    </header>
+
     <aside class="mb-sidebar" aria-label="Workspace navigation">
       <div class="mb-sidebar__brand">
         <img
@@ -7,6 +47,18 @@
           [src]="theme.isDark() ? '/brand/logo-on-dark.svg' : '/brand/logo.svg'"
           alt="Sankrav Messages"
         />
+      </div>
+      <div class="mb-sidebar__workspace">
+        <div class="mb-sidebar__workspace-name" [attr.title]="state.label() || 'Sankrav Messages'">
+          {{ state.label() || 'Sankrav Messages' }}
+        </div>
+        <div class="mb-sidebar__workspace-sub" [attr.title]="account.scope || 'WhatsApp Business'">
+          {{ account.scope || 'WhatsApp Business' }}
+        </div>
+        <div class="mb-sidebar__workspace-meta sk-num">
+          <span>{{ account.simulation ? 'Simulation' : 'Live WABA' }}</span>
+          <span>{{ account.locales.length }} {{ account.locales.length === 1 ? 'locale' : 'locales' }}</span>
+        </div>
       </div>
       <nav class="mb-sidebar__nav" aria-label="Administration">
         @for (item of choices; track item[0]) {
@@ -29,73 +81,103 @@
           </button>
         }
       </nav>
+      <div class="mb-sidebar__footer">
+        <span class="mb-sidebar__operator-label">Signed in</span>
+        <span class="mb-sidebar__operator-login">{{ account.login }}</span>
+      </div>
     </aside>
 
-    <div class="mb-shell-body">
-      <header class="mb-topbar">
-        <div class="mb-topbar__inner">
-          <div class="mb-topbar__brand-mobile">
-            <img
-              class="mb-brand-logo mb-brand-logo--mobile"
-              [src]="theme.isDark() ? '/brand/logo-on-dark.svg' : '/brand/logo.svg'"
-              alt="Sankrav Messages"
-            />
-          </div>
-          <div class="mb-topbar__actions">
-            @if (state.label()) { <span class="pill accent">{{ state.label() }}</span> }
-            <span class="mb-account-chip">
-              <svg lucideUser [size]="14" aria-hidden="true" />
-              <span>{{ account.login }}</span>
-            </span>
-            @if (portalPage(account.accountPortal, '/Account/Devices'); as portal) {
-              <a [href]="portal" target="_blank" rel="noopener noreferrer">Sign out everywhere</a>
-            }
-            <mb-theme-toggle />
-            <button type="button" [disabled]="state.pending()" (click)="session.signOut()">
-              <svg lucideLogOut [size]="15" aria-hidden="true" />
-              <span>Sign out on this device</span>
-            </button>
-          </div>
+    <main #mainRegion id="main-content" class="mb-main" tabindex="-1">
+      @if (state.error()) {
+        <div #alert class="alert" role="alert" tabindex="-1">
+          <span>{{ state.error() }}</span>
+          @for (issue of state.issues(); track $index) {
+            <button type="button" (click)="focus(issue.field)">{{ issue.field }} · {{ issue.message }}</button>
+          }
+          @if (state.proofRequired()) {
+            <button type="button" (click)="session.reauthenticate()">Verify with Sankrav Account</button>
+          } @else if (state.retry()) {
+            <button type="button" (click)="state.unavailable() ? session.retryVerification() : reload()">Reload saved state</button>
+          }
         </div>
-      </header>
+      }
+      <div class="notice" role="status">{{ state.notice() }}</div>
+      <div class="activity-notice" id="activity-notice" role="status">{{ state.activity() }}</div>
 
-      <main class="mb-main">
-        @if (state.error()) {
-          <div #alert class="alert" role="alert" tabindex="-1">
-            <span>{{ state.error() }}</span>
-            @for (issue of state.issues(); track $index) {
-              <button type="button" (click)="focus(issue.field)">{{ issue.field }} · {{ issue.message }}</button>
+      <div [hidden]="state.unavailable()" [attr.inert]="state.unavailable() ? '' : null">
+      @for (user of [account]; track user.sessionId ?? user.expires) {
+        @switch (section()) {
+          @case ('history') {
+            @defer (on immediate) {
+              <mb-delivery #deliveryView [initial]="initial()" />
+            } @placeholder {
+              <p class="muted" role="status">Loading delivery history…</p>
+            } @error {
+              <div class="alert" role="alert">
+                <span>Could not load delivery history.</span>
+                <button type="button" (click)="reloadPage()">Reload page</button>
+              </div>
             }
-            @if (state.proofRequired()) {
-              <button type="button" (click)="session.reauthenticate()">Verify with Sankrav Account</button>
-            } @else if (state.retry()) {
-              <button type="button" (click)="state.unavailable() ? session.retryVerification() : reload()">Reload saved state</button>
+          }
+          @case ('templates') {
+            @defer (on immediate) {
+              <div (timeline)="timeline($event)"><mb-templates #templatesView /></div>
+            } @placeholder {
+              <p class="muted" role="status">Loading templates…</p>
+            } @error {
+              <div class="alert" role="alert">
+                <span>Could not load templates.</span>
+                <button type="button" (click)="reloadPage()">Reload page</button>
+              </div>
             }
-          </div>
-        }
-        <div class="notice" role="status">{{ state.notice() }}</div>
-        <div class="activity-notice" id="activity-notice" role="status">{{ state.activity() }}</div>
-
-        <div [hidden]="state.unavailable()" [attr.inert]="state.unavailable() ? '' : null">
-        @for (user of [account]; track user.sessionId ?? user.expires) {
-          @switch (section()) {
-            @case ('history') { <mb-delivery [initial]="initial()" /> }
-            @case ('templates') { <div (timeline)="timeline($event)"><mb-templates /></div> }
-            @default {
-              <mb-operations [screen]="section()" (open)="navigate($event)" />
-              @if (section() === 'exceptions') { <mb-delivery [exceptions]="true" /> }
-              @if (section() === 'usage') {
-                <details class="stack">
-                  <summary>Delivery review and repair</summary>
-                  <mb-delivery />
-                </details>
+          }
+          @default {
+            @defer (on immediate) {
+              <mb-operations #operationsView [screen]="section()" (open)="openFromOperations($event)" />
+            } @placeholder {
+              <p class="muted" role="status">Loading workspace…</p>
+            } @error {
+              <div class="alert" role="alert">
+                <span>Could not load operations workspace.</span>
+                <button type="button" (click)="reloadPage()">Reload page</button>
+              </div>
+            }
+            @if (section() === 'exceptions') {
+              @for (appKey of [exceptionApp()]; track appKey) {
+                @defer (on immediate) {
+                  <mb-delivery #deliveryView [exceptions]="true" [application]="appKey" />
+                } @placeholder {
+                  <p class="muted" role="status">Loading exceptions…</p>
+                } @error {
+                  <div class="alert" role="alert">
+                    <span>Could not load exceptions.</span>
+                    <button type="button" (click)="reloadPage()">Reload page</button>
+                  </div>
+                }
               }
+            }
+            @if (section() === 'usage') {
+              <details class="stack" [open]="deliveryOpen()" (toggle)="onDeliveryToggle($event)">
+                <summary>Delivery review and repair</summary>
+                @if (deliveryOpen()) {
+                  @defer (on immediate) {
+                    <mb-delivery />
+                  } @placeholder {
+                    <p class="muted" role="status">Loading delivery review…</p>
+                  } @error {
+                    <div class="alert" role="alert">
+                      <span>Could not load delivery review.</span>
+                      <button type="button" (click)="reloadPage()">Reload page</button>
+                    </div>
+                  }
+                }
+              </details>
             }
           }
         }
-        </div>
-      </main>
-    </div>
+      }
+      </div>
+    </main>
   </div>
 } @else {
   <div class="mb-auth-shell">
@@ -129,7 +211,16 @@
             <div><button type="button" class="primary" [disabled]="state.pending()" (click)="session.signOut()">Retry sign-out</button></div>
           </div>
         } @else if (state.environment()) {
-          <mb-sign-in />
+          @defer (on immediate) {
+            <mb-sign-in />
+          } @placeholder {
+            <p class="muted" role="status">Loading sign-in…</p>
+          } @error {
+            <div class="alert" role="alert">
+              <span>Could not load sign-in.</span>
+              <button type="button" (click)="reloadPage()">Reload page</button>
+            </div>
+          }
         } @else if (!state.error()) {
           <p class="muted" role="status">Checking access…</p>
         }

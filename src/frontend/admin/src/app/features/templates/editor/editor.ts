@@ -2,7 +2,7 @@ import { CreationSteps } from './creation-steps';
 import { bodyWarning, nextVariable } from '../parameters';
 import { TestMessage } from '../test-message';
 import { JsonPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, linkedSignal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, linkedSignal, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Dialog } from '../../../shared/dialog';
 import { fields, preview, title } from '../draft';
@@ -36,27 +36,33 @@ export class Editor {
   };
   readonly language = languageName;
   readonly title = title;
-  readonly preview = preview;
-  readonly bodyWarning = bodyWarning;
   readonly writer = inject(DraftWriter);
+  readonly editTick = signal(0);
   readonly issues = linkedSignal(() => this.data().saved?.issues.map(issue => issue.message).join(' ') ?? '');
+  readonly view = computed(() => {
+    this.editTick();
+    const d = this.draft();
+    return {
+      media: ['Image', 'Attachment'].includes(d.variant),
+      header: preview(d.header, d.headerFields),
+      body: preview(d.body, d.bodyFields),
+      warning: bodyWarning(d.body, d.named),
+    };
+  });
   file?: File;
-
-  media(): boolean {
-    return ['Image', 'Attachment'].includes(this.draft().variant);
-  }
 
   changed(): void {
     const draft = this.draft();
     draft.headerFields = fields(draft.header, draft.headerFields);
     draft.bodyFields = fields(draft.body, draft.bodyFields);
+    this.editTick.set(this.editTick() + 1);
     this.session.dirtyState(true);
     this.issues.set('Unsaved changes. Save before submission.');
   }
 
   variantChanged(): void {
     this.file = undefined;
-    if (this.media()) this.draft().header = '';
+    if (['Image', 'Attachment'].includes(this.draft().variant)) this.draft().header = '';
     this.changed();
   }
 
@@ -77,18 +83,24 @@ export class Editor {
     body.focus();
   }
 
-  async leave(next: () => void): Promise<void> {
+  async leave(next: () => void, onStay?: () => void): Promise<void> {
     const epoch = this.session.epoch();
     if (this.session.dirty()) {
       const choice = await this.dialog.ask('Unsaved changes', 'Keep editing or save this version before leaving.',
         ['Stay', 'Discard', 'Save draft'], this.destroy);
-      if (!choice || !this.session.active(epoch, !this.destroy.destroyed)) return;
+      if (!choice || !this.session.active(epoch, !this.destroy.destroyed)) {
+        if (!choice && this.session.active(epoch, !this.destroy.destroyed)) onStay?.();
+        return;
+      }
       if (choice === 2) {
         await this.session.run(async () => {
           const id = await this.writer.persist(this.data(), this.draft(), this.file);
           if (this.session.active(epoch, !this.destroy.destroyed)) this.catalog.committed(id);
         });
-        if (this.session.dirty() || !this.session.account()) return;
+        if (this.session.dirty() || !this.session.account()) {
+          onStay?.();
+          return;
+        }
       }
     }
     if (this.session.active(epoch)) next();

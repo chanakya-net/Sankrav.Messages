@@ -26,7 +26,7 @@ export class CatalogFacade {
       if (value) query.set(key, value);
       else query.delete(key);
     }
-    history.replaceState(null, '', '/templates' + (query.size ? '?' + query : ''));
+    history.replaceState(history.state, '', '/templates' + (query.size ? '?' + query : ''));
     return query;
   }
 

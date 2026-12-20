@@ -1,6 +1,6 @@
 (function () {
   const canvases = {
-    'sankrav-default': { light: '#f4f7f6', dark: '#0c1213' },
+    'sankrav-default': { light: '#f4f6f5', dark: '#0c1213' },
     terracotta: { light: '#f7f7f5', dark: '#0f1115' },
     'indigo-ink': { light: '#f1f2f7', dark: '#1a1b29' },
     cobalt: { light: '#edf2fc', dark: '#10192b' },
@@ -33,7 +33,6 @@
   root.dataset.theme = mode;
   root.dataset.palette = palette;
   root.classList.toggle('dark', mode === 'dark');
-  root.style.colorScheme = mode;
   root.style.setProperty('--sk-startup-canvas', canvas);
   const meta = document.querySelector('meta[name="theme-color"]:not([media])');
   if (meta) {

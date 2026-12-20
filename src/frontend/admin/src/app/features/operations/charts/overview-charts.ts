@@ -23,7 +23,15 @@ import {
 } from 'chart.js';
 import { SankravThemeService } from '../../../core/sankrav-theme.service';
 import { resolveChartPalette } from '../../../shared/chart-palette';
-import { budgetConfig, outcomeConfig, type OverviewProductSummary } from './overview-charts.config';
+import { hasAnyCount, money } from '../models';
+import {
+  budgetConfig,
+  budgetsSignature,
+  computePipelineStages,
+  outcomeConfig,
+  outcomesSignature,
+  type OverviewProductSummary,
+} from './overview-charts.config';
 
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Legend, Tooltip);
 
@@ -38,38 +46,82 @@ export class OverviewCharts {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly products = input.required<readonly OverviewProductSummary[]>();
+  readonly eventBasis = input(false);
   readonly outcomeMode = signal<'products' | 'funnel'>('products');
+  readonly outcomesTableOpen = signal(false);
+  readonly budgetsTableOpen = signal(false);
   readonly outcomesCanvas = viewChild<ElementRef<HTMLCanvasElement>>('outcomesCanvas');
   readonly budgetsCanvas = viewChild<ElementRef<HTMLCanvasElement>>('budgetsCanvas');
+  readonly money = money;
 
-  readonly hasProducts = computed(() => this.products().length > 0);
-  readonly hasBudgets = computed(() => this.products().some(p => !!p.balance));
+  readonly effectiveMode = computed<'products' | 'funnel'>(() => (this.eventBasis() ? 'products' : this.outcomeMode()));
+  readonly hasActivity = computed(() => this.products().some(p => hasAnyCount(p.stats)));
+  readonly fundedProducts = computed(() => this.products().filter(p => !!p.balance));
+  readonly hasBudgets = computed(() => this.fundedProducts().length > 0);
+  readonly pipelineStages = computed(() => computePipelineStages(this.products()));
+  private readonly paletteKey = computed(() => `${this.theme.palette()}:${this.theme.isDark()}`);
   private readonly palette = computed(() => resolveChartPalette(this.doc, this.theme.palette(), this.theme.isDark()));
+
+  readonly outcomesSummary = computed(() => {
+    const rows = this.products();
+    if (this.effectiveMode() === 'funnel') {
+      const stages = this.pipelineStages().map(s => `${s.label} ${s.count}`).join(', ');
+      return `Delivery pipeline stages: ${stages}.`;
+    }
+    let requested = 0;
+    let delivered = 0;
+    let failed = 0;
+    for (const r of rows) {
+      requested += r.stats.requested;
+      delivered += r.stats.delivered;
+      failed += r.stats.failed + r.stats.blocked;
+    }
+    return `Delivery outcomes by product across ${rows.length} applications: `
+      + `${delivered} delivered, ${requested} requested, ${failed} failed or blocked.`;
+  });
+
+  readonly budgetsSummary = computed(() =>
+    `INR budget allocation across ${this.fundedProducts().length} funded applications.`,
+  );
 
   private outcomesChart: Chart<'bar'> | null = null;
   private budgetsChart: Chart<'bar'> | null = null;
+  private lastOutcomesKey = '';
+  private lastBudgetsKey = '';
 
   constructor() {
     effect(() => {
       const canvas = this.outcomesCanvas()?.nativeElement;
       const rows = this.products();
-      const palette = this.palette();
-      const mode = this.outcomeMode();
-      this.outcomesChart = this.sync(this.outcomesChart, canvas, rows.length ? outcomeConfig(rows, mode, palette) : null);
+      const active = this.hasActivity();
+      const mode = this.effectiveMode();
+      const key = active ? `${this.paletteKey()}|${outcomesSignature(rows, mode)}` : '';
+      if (key === this.lastOutcomesKey && this.outcomesChart) return;
+      this.lastOutcomesKey = key;
+      this.outcomesChart = this.sync(this.outcomesChart, canvas, active ? outcomeConfig(rows, mode, this.palette()) : null);
     });
 
     effect(() => {
       const canvas = this.budgetsCanvas()?.nativeElement;
-      const rows = this.products();
-      const palette = this.palette();
-      const active = rows.some(row => !!row.balance);
-      this.budgetsChart = this.sync(this.budgetsChart, canvas, active ? budgetConfig(rows, palette) : null);
+      const funded = this.fundedProducts();
+      const key = funded.length ? `${this.paletteKey()}|${budgetsSignature(funded)}` : '';
+      if (key === this.lastBudgetsKey && this.budgetsChart) return;
+      this.lastBudgetsKey = key;
+      this.budgetsChart = this.sync(this.budgetsChart, canvas, funded.length ? budgetConfig(funded, this.palette()) : null);
     });
 
     this.destroyRef.onDestroy(() => {
       this.outcomesChart?.destroy();
       this.budgetsChart?.destroy();
     });
+  }
+
+  onOutcomesToggle(event: Event): void {
+    this.outcomesTableOpen.set(event.target instanceof HTMLDetailsElement && event.target.open);
+  }
+
+  onBudgetsToggle(event: Event): void {
+    this.budgetsTableOpen.set(event.target instanceof HTMLDetailsElement && event.target.open);
   }
 
   private sync(

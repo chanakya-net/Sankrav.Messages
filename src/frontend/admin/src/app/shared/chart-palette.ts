@@ -25,8 +25,16 @@ const SECONDARY_SUCCESS: Record<SankravPaletteId, { light: string; dark: string 
   'sankrav-default': { light: '#15803d', dark: '#4ade80' },
   terracotta: { light: '#047857', dark: '#34d399' },
   'indigo-ink': { light: '#0d9488', dark: '#5eead4' },
-  cobalt: { light: '#0f766e', dark: '#5eead4' },
+  cobalt: { light: '#047857', dark: '#34d399' },
   graphite: { light: '#0d9488', dark: '#5eead4' },
+};
+
+const SECONDARY_INFO: Record<SankravPaletteId, { light: string; dark: string }> = {
+  'sankrav-default': { light: '#1d4ed8', dark: '#60a5fa' },
+  terracotta: { light: '#1d4ed8', dark: '#60a5fa' },
+  'indigo-ink': { light: '#0369a1', dark: '#38bdf8' },
+  cobalt: { light: '#0e7490', dark: '#22d3ee' },
+  graphite: { light: '#1d4ed8', dark: '#60a5fa' },
 };
 
 const BASE_FALLBACKS = {
@@ -67,7 +75,7 @@ export function resolveChartPalette(doc: Document, paletteId: SankravPaletteId, 
 
   const primary = read('--sk-primary', base.primary);
   const success = SECONDARY_SUCCESS[paletteId][mode];
-  const info = read('--sk-info', base.info);
+  const info = SECONDARY_INFO[paletteId][mode];
   const warn = read('--sk-warn', base.warn);
   const danger = read('--sk-danger', base.danger);
   const ink = read('--sk-ink', base.ink);
@@ -111,6 +119,11 @@ const inrCompact = new Intl.NumberFormat('en-IN', {
 export function formatInrTick(value: string | number): string {
   const num = typeof value === 'number' ? value : Number(value);
   return inrCompact.format(Number.isFinite(num) ? num : 0);
+}
+
+export function prefersReducedMotion(doc: Document): boolean {
+  const win = doc.defaultView;
+  return !!win && typeof win.matchMedia === 'function' && win.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 export function formatShortDate(day: string): string {

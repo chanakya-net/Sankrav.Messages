@@ -81,7 +81,14 @@ internal static class Hosting
     internal static void Pipeline(WebApplication app)
     {
         BrowserSecurity.Install(app);
-        app.UseStaticFiles();
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            OnPrepareResponse = context =>
+            {
+                context.Context.Response.Headers.CacheControl =
+                    BrowserSecurity.StaticCacheControl(context.Context.Request.Path);
+            },
+        });
         app.MapSankravIdentityWeb();
         app.MapSankravIdentityReceivers();
         app.MapGet("/auth/logout-callback", () => Results.LocalRedirect("/sign-in"));

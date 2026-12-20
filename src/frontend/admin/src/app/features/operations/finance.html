@@ -1,11 +1,8 @@
 <div class="stack" [attr.inert]="session.pending() ? '' : null">
   <div class="mb-page-header">
     <div class="mb-page-header__copy">
-      <h1>{{ applications() ? 'Applications' : 'Budgets and reconciliation' }}</h1>
-      <p class="mb-page-header__meta">
-        {{ applications() ? 'Registered products, merchant bindings, and active template grants'
-          : 'Period fund limits, rate capacity, ledger entries, and provider statements' }}
-      </p>
+      <h1>Budgets and reconciliation</h1>
+      <p class="mb-page-header__meta">Period fund limits, rate capacity, ledger entries, and provider statements</p>
     </div>
     <button type="button" (click)="refresh.emit('manual')">
       <svg lucideRefreshCw [size]="15" aria-hidden="true" />
@@ -13,14 +10,16 @@
     </button>
   </div>
 
-  @if (stale()) {
+  @if (stale() && budget()) {
     <p class="mb-warn-box" role="status">Protected financial details may be out of date. Use Refresh balances to verify them.</p>
   }
   <section class="panel stack">
     <div class="grid">
-      <label>Application<select #productList [value]="app()" (change)="load(productList.value)">
+      <label>Application<select #productList (change)="load(productList.value)">
         @for (p of registry().products; track p.applicationId) {
-          <option [value]="p.applicationId">{{ p.applicationId }} ({{ p.enabled ? 'Enabled' : 'Disabled' }})</option>
+          <option [value]="p.applicationId" [selected]="p.applicationId === app()">
+            {{ p.applicationId }} ({{ p.enabled ? 'Enabled' : 'Disabled' }})
+          </option>
         }
       </select></label>
       <label>Allocation period<select #periodList [value]="periodId()" (change)="load(app(), periodList.value)">
@@ -34,65 +33,18 @@
     @if (registry().freezes.includes('') || registry().freezes.includes(app())) {
       <div class="alert" role="alert">Statement discrepancy: submissions frozen</div>
     }
-
-    @if (applications()) {
-      @if (product(); as p) {
-        <div class="row">
-          <div>
-            <h2>{{ p.applicationId }}</h2>
-            <p class="muted">Merchants · {{ p.tenants.join(', ') }}</p>
-          </div>
-          <span class="pill" [class.good]="p.enabled" [class.warn]="!p.enabled">
-            {{ p.enabled ? 'Enabled' : 'Disabled' }}
-          </span>
-        </div>
-
-        <div class="stack">
-          @for (grant of grants(); track $index) {
-            <div class="mb-list-row">
-              <div>
-                <strong>{{ grant.key }}</strong>
-                <small> ({{ grant.locale }}, {{ grant.variant }})</small>
-              </div>
-              <span class="pill" [class.good]="!!grant.current" [class.warn]="!grant.current">
-                {{ grant.current || 'Withdrawn' }}
-              </span>
-            </div>
-          } @empty { <p class="muted">No template grants.</p> }
-        </div>
-
-        <div class="actions">
-          <label>Access reason<input #accessReason maxlength="160"></label>
-          <button type="button" [class.danger]="p.enabled" [class.primary]="!p.enabled" (click)="access(app(), accessReason.value, !p.enabled)">
-            {{ p.enabled ? 'Disable' : 'Enable' }} product
-          </button>
-        </div>
-      }
-
-      <details>
-        <summary>Register from a provisioned binding</summary>
-        <div class="stack">
-          <div class="grid">
-            <label>Binding<select #binding>@for (id of registry().configured; track id) { <option>{{ id }}</option> }</select></label>
-            <label>Registration reason<input #reason maxlength="160"></label>
-          </div>
-          <div>
-            <button type="button" class="primary" [disabled]="!registry().configured.length" (click)="access(binding.value, reason.value)">
-              Register product
-            </button>
-          </div>
-        </div>
-      </details>
-    }
   </section>
 
   @if (budget(); as info) {
     @let b = period();
     <section class="panel stack">
-      <div class="panel__head">
+      <div class="panel__head panel__head--divided">
         <div>
-          <h2>Full-period funds (INR)</h2>
-          <p class="panel__sub">As of {{ time(registry().asOf) }}</p>
+          <h2>{{ periodId() ? 'Selected period funds (INR)' : 'Full-period funds (INR)' }}</h2>
+          <p class="panel__sub">
+            @if (periodId() && b) { {{ time(b.start) }} to {{ time(b.end) }}, }
+            As of {{ time(registry().asOf) }}
+          </p>
         </div>
         @if (b) {
           <span class="pill" [class.good]="funding(b) === 'Funded'" [class.warn]="funding(b) === 'Low funds' || funding(b) === 'Paused'"
@@ -103,32 +55,37 @@
       </div>
 
       @if (b) {
-        <div class="mb-kpi-grid">
-          <div class="mb-kpi">
-            <span class="mb-kpi__label">Limit</span>
-            <span class="mb-kpi__value">{{ money(b.limit) }}</span>
-            <span class="mb-kpi__meta">Renewal {{ money(b.renewal) }}</span>
+        <div class="mb-metric-strip">
+          <div class="mb-metric">
+            <span class="mb-metric__label">Limit</span>
+            <span class="mb-metric__value">{{ money(b.limit) }}</span>
+            <span class="mb-metric__sub">Renewal {{ money(b.renewal) }}</span>
           </div>
-          <div class="mb-kpi mb-kpi--warn">
-            <span class="mb-kpi__label">Held</span>
-            <span class="mb-kpi__value">{{ money(b.held) }}</span>
-            <span class="mb-kpi__meta">Open reservations</span>
+          <div class="mb-metric mb-metric--warn">
+            <span class="mb-metric__label">Held</span>
+            <span class="mb-metric__value">{{ money(b.held) }}</span>
+            <span class="mb-metric__sub">Open reservations</span>
           </div>
-          <div class="mb-kpi">
-            <span class="mb-kpi__label">Settled</span>
-            <span class="mb-kpi__value">{{ money(b.settled) }}</span>
-            <span class="mb-kpi__meta">{{ commitment(b) }}</span>
+          <div class="mb-metric">
+            <span class="mb-metric__label">Settled</span>
+            <span class="mb-metric__value">{{ money(b.settled) }}</span>
+            <span class="mb-metric__sub">{{ commitment(b) }}</span>
           </div>
-          <div class="mb-kpi mb-kpi--success">
-            <span class="mb-kpi__label">Available</span>
-            <span class="mb-kpi__value">{{ money(b.available) }}</span>
-            <span class="mb-kpi__meta">Ends {{ time(b.end) }}</span>
+          <div class="mb-metric mb-metric--good">
+            <span class="mb-metric__label">Available</span>
+            <span class="mb-metric__value">{{ money(b.available) }}</span>
+            <span class="mb-metric__sub">Ends {{ time(b.end) }}</span>
           </div>
         </div>
 
         <div class="split">
           <div class="stack">
-            <h3>Current capacity</h3>
+            <div>
+              <h3>Current application capacity</h3>
+              @if (periodId()) {
+                <small class="muted">Live rate capacity applies to the current period.</small>
+              }
+            </div>
             @for (r of info.rates; track $index) {
               <div class="mb-list-row">
                 <div>
@@ -144,11 +101,16 @@
           </div>
 
           <div class="stack">
-            <h3>Allocation breakdown</h3>
+            <h3>{{ periodId() ? 'Selected period breakdown' : 'Allocation breakdown' }}</h3>
             @defer (on immediate) {
               <mb-budget-chart [allocation]="b" />
             } @placeholder {
-              <div class="mb-chart-empty">Loading chart…</div>
+              <div class="mb-chart-box mb-chart-box--compact mb-chart-empty">Loading chart…</div>
+            } @error {
+              <div class="alert" role="alert">
+                <span>Could not load budget chart.</span>
+                <button type="button" (click)="recoverChart()">Reload page</button>
+              </div>
             }
           </div>
         </div>
@@ -157,10 +119,15 @@
       }
 
       <details>
-        <summary>Open reservations (oldest 100)</summary>
+        <summary>Open reservations across application (oldest 100)</summary>
         @for (h of info.oldestReservations; track $index) {
           <div class="mb-list-row">
-            <span><strong>{{ h.dispatchId }}</strong> (Attempt {{ h.attempt }})</span>
+            <span>
+              <strong>{{ h.dispatchId }}</strong> (Attempt {{ h.attempt }})
+              @if (h.period) {
+                <small class="muted"> Period {{ h.period }}@if (periodId() && h.period !== periodId()) { (other period) }</small>
+              }
+            </span>
             <span class="sk-num">{{ money(h.amount) }}</span>
             <small>{{ time(h.created) }}</small>
           </div>
@@ -169,7 +136,13 @@
 
       <hr>
 
-      <form class="stack" #editForm (submit)="$event.preventDefault(); edit(editForm)">
+      <form
+        class="stack"
+        #editForm
+        (input)="allocationDirty.set(true)"
+        (change)="allocationDirty.set(true)"
+        (submit)="$event.preventDefault(); edit(editForm)"
+      >
         <h3>Adjust allocation</h3>
         <div class="grid">
           <label>Change<select name="kind" #changeType [value]="kind()" (change)="kind.set(changeType.value)">
@@ -197,41 +170,71 @@
         <div><button type="submit" class="primary">Preview change</button></div>
       </form>
     </section>
-
-    <section class="panel stack">
-      <h2>Ledger and threshold alerts</h2>
-      @for (e of ledger()?.entries; track e.id) {
-        <div class="mb-ledger-item">
-          <div class="row">
-            <div><strong>#{{ e.id }} {{ e.kind }}</strong>&nbsp;<small>by {{ e.actor }}</small></div>
-            <small>{{ time(e.recorded) }}</small>
-          </div>
-          <p>{{ e.reason }}</p>
-          <div class="row">
-            <small class="sk-num">
-              Available {{ money(e.before) }} to {{ money(e.after) }}
-              @if (e.operation) { ({{ e.operation }} {{ e.evidence }}) }
-              @if (e.originalEntry) { Original #{{ e.originalEntry }} }
-            </small>
-            <div class="actions">
-              @for (alert of e.alerts; track alert) { <span class="pill warn">{{ alert }}% crossed</span> }
-            </div>
-          </div>
-        </div>
-      } @empty { <p class="muted">No entries in this period.</p> }
-      @if (ledger()?.next; as next) {
-        <div><button type="button" (click)="load(app(), periodId(), next)">More entries</button></div>
-      }
-    </section>
   }
 
-  @if (!applications()) {
+  <div [class.mb-finance-grid]="!!budget()" class="stack">
+    @if (budget()) {
+      <section class="panel stack">
+        <div class="panel__head panel__head--divided">
+          <div>
+            <h2>Ledger and threshold alerts</h2>
+            <p class="panel__sub">{{ periodId() ? 'Entries for selected period' : 'Current period ledger' }}</p>
+          </div>
+        </div>
+        @if (ledger()?.entries?.length) {
+          <div class="mb-table-wrap">
+            <table>
+              <thead>
+                <tr><th>Entry</th><th>Reason</th><th>Balance</th><th>Recorded</th></tr>
+              </thead>
+              <tbody>
+                @for (e of ledger()?.entries; track e.id) {
+                  <tr>
+                    <td data-label="Entry">
+                      <strong>#{{ e.id }} {{ e.kind }}</strong>
+                      <br><small>by {{ e.actor }}</small>
+                    </td>
+                    <td data-label="Reason">
+                      {{ e.reason }}
+                      @if (e.operation) { <br><small>{{ e.operation }} {{ e.evidence }}</small> }
+                      @if (e.originalEntry) { <br><small>Original #{{ e.originalEntry }}</small> }
+                      @for (alert of e.alerts; track alert) { <span class="pill warn">{{ alert }}% crossed</span> }
+                    </td>
+                    <td data-label="Balance" class="sk-num">
+                      <small>Available {{ money(e.before) }} to {{ money(e.after) }}</small>
+                    </td>
+                    <td data-label="Recorded" class="sk-num"><small>{{ time(e.recorded) }}</small></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <p class="muted">No entries in this period.</p>
+        }
+        @if (ledger()?.next; as next) {
+          <div><button type="button" (click)="load(app(), periodId(), next)">More entries</button></div>
+        }
+      </section>
+    }
+
     <section class="panel stack">
-      <div>
-        <h2>Provider statements</h2>
-        <p class="panel__sub">Use an empty application for account totals. Merchant allocations are internal estimates.</p>
+      <div class="panel__head panel__head--divided">
+        <div>
+          <h2>Provider statements</h2>
+          <p class="panel__sub">Use an empty application for account totals. Merchant allocations are internal estimates.</p>
+        </div>
       </div>
-      <label>Monthly JSON statement<textarea #source rows="5" [placeholder]="example"></textarea></label>
+      <label>
+        Monthly JSON statement
+        <textarea
+          #source
+          rows="5"
+          [placeholder]="example"
+          [value]="statementDraft()"
+          (input)="statementDraft.set(source.value)"
+        ></textarea>
+      </label>
       <div><button type="button" class="primary" (click)="importStatement(source.value)">Preview statement</button></div>
       @for (s of statements(); track s.id) {
         <details>
@@ -246,7 +249,17 @@
             <pre>{{ s.source }}</pre>
             @if (releasable().has(s.id)) {
               <form class="stack" (submit)="$event.preventDefault(); release(s, review.value.trim())">
-                <label>Release reason<input #review required pattern=".*\S.*" maxlength="160"></label>
+                <label>
+                  Release reason
+                  <input
+                    #review
+                    required
+                    pattern=".*\S.*"
+                    maxlength="160"
+                    [value]="releaseDrafts()[s.id] ?? ''"
+                    (input)="setReleaseDraft(s.id, review.value)"
+                  >
+                </label>
                 <div><button type="submit" class="primary">Recheck and release</button></div>
               </form>
             }
@@ -254,5 +267,5 @@
         </details>
       } @empty { <p class="muted">No statements imported.</p> }
     </section>
-  }
+  </div>
 </div>

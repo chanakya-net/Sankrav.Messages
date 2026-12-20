@@ -1,48 +1,28 @@
-import { ChangeDetectionStrategy, Component, computed, ElementRef, inject, signal, viewChild } from '@angular/core';
+import {
+  afterRenderEffect,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { LucideMonitor, LucideMoon, LucideSun } from '@lucide/angular';
 import { BrnToggleGroup, BrnToggleGroupItem, type ToggleValue } from '@spartan-ng/brain/toggle-group';
 import {
   SANKRAV_PALETTES,
-  SankravThemeService,
+  SANKRAV_SWATCHES,
   type SankravPaletteId,
-  type SankravResolvedTheme,
+  type SankravSwatchTokens,
   type SankravThemePreference,
-} from '../core/sankrav-theme.service';
+} from '../core/sankrav-theme-palettes';
+import { SankravThemeService } from '../core/sankrav-theme.service';
 
-interface SwatchTokens {
-  readonly primary: string;
-  readonly canvas: string;
-  readonly border: string;
-  readonly check: string;
-}
-
-interface SwatchOption extends SwatchTokens {
+interface SwatchOption extends SankravSwatchTokens {
   readonly id: SankravPaletteId;
   readonly name: string;
 }
-
-const SWATCHES: Record<SankravPaletteId, Record<SankravResolvedTheme, SwatchTokens>> = {
-  'sankrav-default': {
-    light: { primary: '#00766b', canvas: '#f4f7f6', border: '#9bdad1', check: '#ffffff' },
-    dark: { primary: '#53dcc6', canvas: '#0c1213', border: '#34464b', check: '#08201e' },
-  },
-  terracotta: {
-    light: { primary: '#c2410c', canvas: '#f7f7f5', border: '#cdc9bf', check: '#ffffff' },
-    dark: { primary: '#e57a54', canvas: '#0f1115', border: '#37404f', check: '#180e0a' },
-  },
-  'indigo-ink': {
-    light: { primary: '#504c8c', canvas: '#f1f2f7', border: '#b8bad0', check: '#ffffff' },
-    dark: { primary: '#b7b1ed', canvas: '#1a1b29', border: '#4b4f70', check: '#1a1b29' },
-  },
-  cobalt: {
-    light: { primary: '#2452b5', canvas: '#edf2fc', border: '#a7bce0', check: '#ffffff' },
-    dark: { primary: '#93b4ff', canvas: '#10192b', border: '#3c507c', check: '#10192b' },
-  },
-  graphite: {
-    light: { primary: '#353a43', canvas: '#eaecef', border: '#aeb3bc', check: '#ffffff' },
-    dark: { primary: '#e2e3e5', canvas: '#121315', border: '#4d5159', check: '#121315' },
-  },
-};
 
 @Component({
   selector: 'mb-theme-toggle',
@@ -53,6 +33,7 @@ const SWATCHES: Record<SankravPaletteId, Record<SankravResolvedTheme, SwatchToke
     class: 'sk-theme-anchor',
     '(document:click)': 'onDocumentClick($event)',
     '(document:keydown.escape)': 'close(true)',
+    '(focusout)': 'onFocusOut($event)',
   },
 })
 export class SankravThemeToggle {
@@ -60,6 +41,7 @@ export class SankravThemeToggle {
   readonly theme = inject(SankravThemeService);
   readonly open = signal(false);
   readonly trigger = viewChild<ElementRef<HTMLButtonElement>>('trigger');
+  readonly popover = viewChild<ElementRef<HTMLElement>>('popover');
 
   readonly modes: readonly { readonly value: SankravThemePreference; readonly label: string }[] = [
     { value: 'light', label: 'Light' },
@@ -72,13 +54,21 @@ export class SankravThemeToggle {
     return SANKRAV_PALETTES.map(entry => ({
       id: entry.id,
       name: entry.name,
-      ...SWATCHES[entry.id][mode],
+      ...SANKRAV_SWATCHES[entry.id][mode],
     }));
   });
 
   readonly activePaletteName = computed(
     () => SANKRAV_PALETTES.find(entry => entry.id === this.theme.palette())?.name ?? SANKRAV_PALETTES[0].name,
   );
+
+  constructor() {
+    afterRenderEffect(() => {
+      if (!this.open()) return;
+      const first = this.popover()?.nativeElement.querySelector<HTMLButtonElement>('button[aria-pressed="true"], button');
+      first?.focus();
+    });
+  }
 
   toggle(): void {
     this.open.update(value => !value);
@@ -93,6 +83,13 @@ export class SankravThemeToggle {
   onDocumentClick(event: Event): void {
     const target = event.target;
     if (this.open() && target instanceof Node && !this.host.nativeElement.contains(target)) {
+      this.open.set(false);
+    }
+  }
+
+  onFocusOut(event: FocusEvent): void {
+    const next = event.relatedTarget;
+    if (this.open() && next instanceof Node && !this.host.nativeElement.contains(next)) {
       this.open.set(false);
     }
   }

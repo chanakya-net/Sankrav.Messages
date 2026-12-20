@@ -41,34 +41,46 @@
 
     <div class="split">
       <section class="panel stack">
-        <h2>Delivery timeline</h2>
-        @for (attempt of d.attempts; track attempt.number) {
-          <article class="stack attempt">
-            <div class="row">
-              <strong>Attempt {{ attempt.number }}</strong>
-              <span class="pill" [class.good]="attempt.result === 'Accepted'" [class.bad]="attempt.result === 'Failed'">
-                {{ attempt.result }}
-              </span>
-            </div>
-            <p>Submitted {{ time(attempt.startedAt) }}</p>
-            @if (attempt.acceptedAt) { <p>Accepted {{ time(attempt.acceptedAt) }}</p> }
-            @if (attempt.errorCode) { <p class="danger">{{ attempt.errorCode }} {{ attempt.providerCode }}</p> }
-            @for (fact of d.facts; track $index) {
-              @if (fact.attempt === attempt.number) {
-                <div class="mb-ledger-item">
-                  <strong class="capitalize">{{ fact.kind }} {{ fact.code }}</strong>
-                  <p>Provider {{ time(fact.providerTime) }}</p>
-                  <small>Received {{ time(fact.received) }}</small>
-                </div>
+        <div class="panel__head panel__head--divided">
+          <div>
+            <h2>Delivery timeline</h2>
+            <p class="panel__sub">Submission attempts and Meta callback receipts</p>
+          </div>
+        </div>
+        <div class="mb-timeline">
+          @for (attempt of d.attempts; track attempt.number) {
+            <article class="stack attempt mb-timeline__item" [class.mb-timeline__item--bad]="attempt.result === 'Failed'">
+              <div class="row">
+                <strong>Attempt {{ attempt.number }}</strong>
+                <span class="pill" [class.good]="attempt.result === 'Accepted'" [class.bad]="attempt.result === 'Failed'">
+                  {{ attempt.result }}
+                </span>
+              </div>
+              <p>Submitted {{ time(attempt.startedAt) }}</p>
+              @if (attempt.acceptedAt) { <p>Accepted {{ time(attempt.acceptedAt) }}</p> }
+              @if (attempt.errorCode) { <p class="danger">{{ attempt.errorCode }} {{ attempt.providerCode }}</p> }
+              @for (fact of d.facts; track $index) {
+                @if (fact.attempt === attempt.number) {
+                  <div class="mb-ledger-item">
+                    <strong class="capitalize">{{ fact.kind }} {{ fact.code }}</strong>
+                    <p>Provider {{ time(fact.providerTime) }}</p>
+                    <small>Received {{ time(fact.received) }}</small>
+                  </div>
+                }
               }
-            }
-            <small>{{ attempt.nextEligibleAt ? 'Next eligible ' + time(attempt.nextEligibleAt) : 'No retry scheduled' }}</small>
-          </article>
-        } @empty { <p class="muted">No submission recorded.</p> }
+              <small>{{ attempt.nextEligibleAt ? 'Next eligible ' + time(attempt.nextEligibleAt) : 'No retry scheduled' }}</small>
+            </article>
+          } @empty { <p class="muted">No submission recorded.</p> }
+        </div>
       </section>
 
       <section class="panel stack">
-        <h2>Investigation</h2>
+        <div class="panel__head panel__head--divided">
+          <div>
+            <h2>Investigation</h2>
+            <p class="panel__sub">Verify callback evidence before acting</p>
+          </div>
+        </div>
         @if (store.preview(); as preview) {
           @if (preview.decision; as decision) {
             <div class="mb-ledger-item">
@@ -144,7 +156,7 @@
     <form #filters class="panel stack" (submit)="$event.preventDefault(); apply(filters)">
       <div class="filters">
         <label>Request ID<input name="request"></label>
-        <label>Application<input name="application"></label>
+        <label>Application<input name="application" [value]="application()"></label>
         <label>Merchant<input name="merchant"></label>
         <label>Template revision<input name="template"></label>
         <label>UTC date<input name="date" type="date"></label>
@@ -189,29 +201,52 @@
           {{ issue.match === 'Waiting' ? 'Check sender and receipt matching.' : 'Check callback scope and format.' }}
         </div>
       }
-      @for (row of result.rows; track row.id) {
-        <article class="panel delivery-row">
-          <div>
-            <strong>{{ row.applicationId }} ({{ row.tenantId }})</strong>
-            <p class="muted">{{ row.templateRevision }}</p>
+      @if (result.rows.length) {
+        <div class="panel panel--flush">
+          <div class="mb-table-wrap mb-table-wrap--borderless">
+            <table>
+              <thead>
+                <tr>
+                  <th>Product and template</th>
+                  <th>Request ID</th>
+                  <th>Outcome</th>
+                  <th class="mb-col-actions">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of result.rows; track row.id) {
+                  <tr>
+                    <td data-label="Product">
+                      <strong>{{ row.applicationId }} ({{ row.tenantId }})</strong>
+                      <br><small class="muted">{{ row.templateRevision }}</small>
+                    </td>
+                    <td data-label="Request" class="sk-num">
+                      {{ row.messageId }}
+                      <br><small class="muted">{{ time(row.createdAt) }}</small>
+                    </td>
+                    <td data-label="Outcome">
+                      <span
+                        class="pill"
+                        [class.good]="statusTone(row.state) === 'good'"
+                        [class.bad]="statusTone(row.state) === 'bad'"
+                        [class.warn]="statusTone(row.state) === 'warn'"
+                      >{{ row.state }}</span>
+                      <small> {{ row.attempts }} {{ row.attempts === 1 ? 'attempt' : 'attempts' }}, {{ row.processing }}</small>
+                      @if (exceptions()) {
+                        <br><small>{{ age(row.createdAt, result.asOf) }}, {{ row.reason || row.state }}, {{ nextAction(row) }}</small>
+                      }
+                      @if (row.conflict) { <br><strong class="danger">Conflicting evidence</strong> }
+                    </td>
+                    <td data-label="Actions" class="mb-col-actions">
+                      <button type="button" class="mb-btn-sm" [id]="'delivery-' + row.id" (click)="load(row.id)">View timeline</button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
           </div>
-          <div class="sk-num">{{ row.messageId }}<br><small>{{ time(row.createdAt) }}</small></div>
-          <div>
-            <span
-              class="pill"
-              [class.good]="statusTone(row.state) === 'good'"
-              [class.bad]="statusTone(row.state) === 'bad'"
-              [class.warn]="statusTone(row.state) === 'warn'"
-            >{{ row.state }}</span>
-            <small> {{ row.attempts }} {{ row.attempts === 1 ? 'attempt' : 'attempts' }}, {{ row.processing }}</small>
-            @if (exceptions()) {
-              <p>{{ age(row.createdAt, result.asOf) }}, {{ row.reason || row.state }}, {{ nextAction(row) }}</p>
-            }
-            @if (row.conflict) { <p class="danger"><strong>Conflicting evidence</strong></p> }
-          </div>
-          <button type="button" [id]="'delivery-' + row.id" (click)="load(row.id)">View timeline</button>
-        </article>
-      } @empty { <div class="panel mb-empty-state">No matching requests. Try another filter.</div> }
+        </div>
+      } @else { <div class="panel mb-empty-state">No matching requests. Try another filter.</div> }
 
       <div class="mb-pagination">
         <span>Page {{ page + 1 }}</span>

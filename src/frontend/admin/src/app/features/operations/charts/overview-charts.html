@@ -1,36 +1,77 @@
 <div class="mb-charts-grid">
   <section class="panel stack">
-    <div class="panel__head">
+    <div class="panel__head panel__head--divided">
       <div>
         <h2>Delivery outcomes</h2>
-        <p class="panel__sub">Messages by application or pipeline stage</p>
+        <p class="panel__sub">{{ eventBasis() ? 'Event-date counts by application' : 'Messages by application or pipeline stage' }}</p>
       </div>
-      <div class="sk-segmented" role="group" aria-label="Outcome chart view">
-        <button
-          type="button"
-          class="sk-segmented__item"
-          [attr.aria-pressed]="outcomeMode() === 'products'"
-          (click)="outcomeMode.set('products')"
-        >By product</button>
-        <button
-          type="button"
-          class="sk-segmented__item"
-          [attr.aria-pressed]="outcomeMode() === 'funnel'"
-          (click)="outcomeMode.set('funnel')"
-        >Pipeline</button>
-      </div>
+      @if (!eventBasis()) {
+        <div class="sk-segmented" role="group" aria-label="Outcome chart view">
+          <button
+            type="button"
+            class="sk-segmented__item"
+            [attr.aria-pressed]="effectiveMode() === 'products'"
+            (click)="outcomeMode.set('products')"
+          >By product</button>
+          <button
+            type="button"
+            class="sk-segmented__item"
+            [attr.aria-pressed]="effectiveMode() === 'funnel'"
+            (click)="outcomeMode.set('funnel')"
+          >Pipeline</button>
+        </div>
+      }
     </div>
-    @if (hasProducts()) {
+    @if (hasActivity()) {
       <div class="mb-chart-box">
-        <canvas #outcomesCanvas role="img" aria-label="Message delivery outcomes chart"></canvas>
+        <canvas #outcomesCanvas role="img" [attr.aria-label]="outcomesSummary()"></canvas>
       </div>
+      <details class="mb-chart-data" (toggle)="onOutcomesToggle($event)">
+        <summary>{{ effectiveMode() === 'funnel' ? 'View pipeline stages table' : 'View delivery outcomes table' }}</summary>
+        @if (outcomesTableOpen()) {
+          <div class="mb-table-wrap">
+            @if (effectiveMode() === 'funnel') {
+              <table>
+                <thead>
+                  <tr><th>Stage</th><th>Messages</th></tr>
+                </thead>
+                <tbody>
+                  @for (stage of pipelineStages(); track stage.label) {
+                    <tr>
+                      <td data-label="Stage">{{ stage.label }}</td>
+                      <td data-label="Messages" class="sk-num">{{ stage.count }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            } @else {
+              <table>
+                <thead>
+                  <tr><th>Application</th><th>Requested</th><th>Delivered</th><th>Read</th><th>Failed / blocked</th></tr>
+                </thead>
+                <tbody>
+                  @for (row of products(); track row.applicationId) {
+                    <tr>
+                      <td data-label="Application">{{ row.applicationId }}</td>
+                      <td data-label="Requested" class="sk-num">{{ row.stats.requested }}</td>
+                      <td data-label="Delivered" class="sk-num">{{ row.stats.delivered }}</td>
+                      <td data-label="Read" class="sk-num">{{ row.stats.read }}</td>
+                      <td data-label="Failed / blocked" class="sk-num">{{ row.stats.failed + row.stats.blocked }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            }
+          </div>
+        }
+      </details>
     } @else {
-      <div class="mb-chart-empty">No application usage data available for this period.</div>
+      <div class="mb-chart-empty">No message activity recorded for this period.</div>
     }
   </section>
 
   <section class="panel stack">
-    <div class="panel__head">
+    <div class="panel__head panel__head--divided">
       <div>
         <h2>Budget allocation by product</h2>
         <p class="panel__sub">Settled, held, and available INR funds</p>
@@ -38,8 +79,30 @@
     </div>
     @if (hasBudgets()) {
       <div class="mb-chart-box">
-        <canvas #budgetsCanvas role="img" aria-label="Budget allocation by product chart"></canvas>
+        <canvas #budgetsCanvas role="img" [attr.aria-label]="budgetsSummary()"></canvas>
       </div>
+      <details class="mb-chart-data" (toggle)="onBudgetsToggle($event)">
+        <summary>View budget allocation table</summary>
+        @if (budgetsTableOpen()) {
+          <div class="mb-table-wrap">
+            <table>
+              <thead>
+                <tr><th>Application</th><th>Settled</th><th>Held</th><th>Available</th></tr>
+              </thead>
+              <tbody>
+                @for (row of fundedProducts(); track row.applicationId) {
+                  <tr>
+                    <td data-label="Application">{{ row.applicationId }}</td>
+                    <td data-label="Settled" class="sk-num">{{ money(row.balance?.settled) }}</td>
+                    <td data-label="Held" class="sk-num">{{ money(row.balance?.held) }}</td>
+                    <td data-label="Available" class="sk-num">{{ money(row.balance?.available) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </details>
     } @else {
       <div class="mb-chart-empty">No active INR allocations configured for the selected applications.</div>
     }

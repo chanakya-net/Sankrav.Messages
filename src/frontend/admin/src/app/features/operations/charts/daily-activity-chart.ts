@@ -26,8 +26,11 @@ import {
   type ChartConfiguration,
 } from 'chart.js';
 import { SankravThemeService } from '../../../core/sankrav-theme.service';
-import { formatShortDate, resolveChartPalette, withAlpha, type ChartPalette } from '../../../shared/chart-palette';
-import type { Totals } from '../models';
+import { resolveChartPalette, type ChartPalette } from '../../../shared/chart-palette';
+import { dailyDeliveryRate, rateChartConfig, ratePercent, volumeChartConfig, type DailyPoint } from './daily-activity-chart.config';
+import { hasMultiAttempt } from '../metrics';
+
+export type { DailyPoint };
 
 Chart.register(
   BarController,
@@ -42,100 +45,6 @@ Chart.register(
   Tooltip,
 );
 
-export interface DailyPoint extends Totals {
-  readonly day: string;
-}
-
-function volumeChartConfig(days: readonly DailyPoint[], palette: ChartPalette): ChartConfiguration<'bar'> {
-  return {
-    type: 'bar',
-    data: {
-      labels: days.map(d => formatShortDate(d.day)),
-      datasets: [
-        { label: 'Requested', data: days.map(d => d.requested), backgroundColor: palette.primaryFill, borderRadius: 5,
-          maxBarThickness: 24 },
-        { label: 'Delivered', data: days.map(d => d.delivered), backgroundColor: palette.successFill, borderRadius: 5,
-          maxBarThickness: 24 },
-        { label: 'Read', data: days.map(d => d.read), backgroundColor: palette.infoFill, borderRadius: 5, maxBarThickness: 24 },
-        {
-          label: 'Failed / blocked',
-          data: days.map(d => d.failed + d.blocked),
-          backgroundColor: palette.dangerFill,
-          borderRadius: 5,
-          maxBarThickness: 24,
-        },
-      ],
-    },
-    options: baseOptions(palette, false),
-  };
-}
-
-function rateChartConfig(days: readonly DailyPoint[], palette: ChartPalette): ChartConfiguration<'line'> {
-  const pct = (num: number, denom: number) => (denom > 0 ? Math.round((num / denom) * 1000) / 10 : 0);
-  return {
-    type: 'line',
-    data: {
-      labels: days.map(d => formatShortDate(d.day)),
-      datasets: [
-        {
-          label: 'Delivery rate %',
-          data: days.map(d => pct(d.delivered, d.requested)),
-          borderColor: palette.success,
-          backgroundColor: withAlpha(palette.success, 0.14, palette.successFill),
-          fill: true,
-          tension: 0.3,
-          pointRadius: 3.5,
-        },
-        {
-          label: 'Read rate %',
-          data: days.map(d => pct(d.read, d.delivered)),
-          borderColor: palette.primary,
-          backgroundColor: withAlpha(palette.primary, 0.12, palette.primaryFill),
-          fill: true,
-          tension: 0.3,
-          pointRadius: 3.5,
-        },
-      ],
-    },
-    options: baseOptions(palette, true),
-  };
-}
-
-function baseOptions(palette: ChartPalette, isPercent: boolean) {
-  return {
-    responsive: true,
-    maintainAspectRatio: false,
-    interaction: { mode: 'index' as const, intersect: false },
-    plugins: {
-      legend: {
-        position: 'bottom' as const,
-        labels: { usePointStyle: true, boxWidth: 8, color: palette.legendColor },
-      },
-      tooltip: {
-        backgroundColor: palette.tooltipBg,
-        titleColor: palette.tooltipText,
-        bodyColor: palette.tooltipText,
-        borderColor: palette.tooltipBorder,
-        borderWidth: 1,
-        padding: 10,
-      },
-    },
-    scales: {
-      x: { grid: { display: false }, ticks: { color: palette.tickColor, maxRotation: 0, autoSkip: true, maxTicksLimit: 10 } },
-      y: {
-        beginAtZero: true,
-        suggestedMax: isPercent ? 100 : undefined,
-        grid: { color: palette.gridColor },
-        ticks: {
-          color: palette.tickColor,
-          precision: isPercent ? undefined : 0,
-          callback: isPercent ? (value: string | number) => `${value}%` : undefined,
-        },
-      },
-    },
-  };
-}
-
 @Component({
   selector: 'mb-daily-activity-chart',
   templateUrl: './daily-activity-chart.html',
@@ -147,26 +56,80 @@ export class DailyActivityChart {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly days = input.required<readonly DailyPoint[]>();
+  readonly eventBasis = input(false);
   readonly mode = signal<'volume' | 'rate'>('volume');
+  readonly effectiveMode = computed<'volume' | 'rate'>(() => (this.eventBasis() ? 'volume' : this.mode()));
+  readonly tableOpen = signal(false);
   readonly canvasRef = viewChild<ElementRef<HTMLCanvasElement>>('activityCanvas');
+  private readonly paletteKey = computed(() => `${this.theme.palette()}:${this.theme.isDark()}`);
   private readonly palette = computed(() => resolveChartPalette(this.doc, this.theme.palette(), this.theme.isDark()));
+
+  readonly rateRows = computed(() =>
+    this.days().map(d => ({
+      day: d.day,
+      delivery: dailyDeliveryRate(d),
+      read: ratePercent(d.read, d.delivered),
+    })),
+  );
+
+  readonly chartSummary = computed(() => {
+    const list = this.days();
+    let totalReq = 0;
+    let totalDel = 0;
+    let totalRead = 0;
+    let multiAttempt = false;
+    for (const d of list) {
+      totalReq += d.requested;
+      totalDel += d.delivered;
+      totalRead += d.read;
+      if (hasMultiAttempt(d)) multiAttempt = true;
+    }
+    if (this.eventBasis()) {
+      return `Event-date activity across ${list.length} business days: `
+        + `${totalDel} delivered, ${totalRead} read, ${totalReq} requested.`;
+    }
+    if (this.effectiveMode() === 'rate') {
+      const dRate = multiAttempt ? null : ratePercent(totalDel, totalReq);
+      const rRate = ratePercent(totalRead, totalDel);
+      const dLabel = dRate == null ? (multiAttempt ? 'unavailable (multiple attempts)' : 'unavailable') : dRate + '%';
+      return `Daily delivery and read rates across ${list.length} business days: `
+        + `delivery ${dLabel}, read ${rRate == null ? 'unavailable' : rRate + '%'}.`;
+    }
+    if (multiAttempt) {
+      return `Daily volume across ${list.length} business days: ${totalDel} attempt deliveries across ${totalReq} requests.`;
+    }
+    return `Daily volume across ${list.length} business days: ${totalDel} of ${totalReq} messages delivered.`;
+  });
 
   private chart: Chart | null = null;
   private activeType: 'bar' | 'line' | null = null;
+  private lastKey = '';
 
   constructor() {
     effect(() => {
       const canvas = this.canvasRef()?.nativeElement;
       const rows = this.days();
-      const palette = this.palette();
-      const viewMode = this.mode();
-      this.render(canvas, rows, palette, viewMode);
+      const viewMode = this.effectiveMode();
+      const key = rows.length ? `${this.paletteKey()}|${viewMode}|${this.rowsSignature(rows)}` : '';
+      if (key === this.lastKey && this.chart) return;
+      this.lastKey = key;
+      this.render(canvas, rows, this.palette(), viewMode);
     });
 
     this.destroyRef.onDestroy(() => {
       this.chart?.destroy();
       this.chart = null;
     });
+  }
+
+  onTableToggle(event: Event): void {
+    this.tableOpen.set(event.target instanceof HTMLDetailsElement && event.target.open);
+  }
+
+  private rowsSignature(rows: readonly DailyPoint[]): string {
+    return rows.map(
+      d => `${d.day}:${d.requested}:${d.accepted}:${d.sent}:${d.delivered}:${d.read}:${d.failed}:${d.blocked}:${d.retries}`,
+    ).join(',');
   }
 
   private render(

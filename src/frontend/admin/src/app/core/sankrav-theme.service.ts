@@ -1,29 +1,24 @@
 import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
+import {
+  SANKRAV_DEFAULT_PALETTE,
+  SANKRAV_PALETTES,
+  SANKRAV_PALETTE_STORAGE_KEY,
+  SANKRAV_SWATCHES,
+  SANKRAV_THEME_STORAGE_KEY,
+  type SankravPaletteId,
+  type SankravResolvedTheme,
+  type SankravThemePreference,
+} from './sankrav-theme-palettes';
 
-export type SankravThemePreference = 'system' | 'light' | 'dark';
-export type SankravResolvedTheme = 'light' | 'dark';
-
-export const SANKRAV_PALETTES = Object.freeze([
-  Object.freeze({ id: 'sankrav-default', name: 'Sankrav Messages' } as const),
-  Object.freeze({ id: 'terracotta', name: 'Terracotta' } as const),
-  Object.freeze({ id: 'indigo-ink', name: 'Indigo Ink' } as const),
-  Object.freeze({ id: 'cobalt', name: 'Cobalt' } as const),
-  Object.freeze({ id: 'graphite', name: 'Graphite' } as const),
-] as const);
-
-export type SankravPaletteId = (typeof SANKRAV_PALETTES)[number]['id'];
-
-export const SANKRAV_DEFAULT_PALETTE: SankravPaletteId = 'sankrav-default';
-export const SANKRAV_THEME_STORAGE_KEY = 'sankrav.theme.v1';
-export const SANKRAV_PALETTE_STORAGE_KEY = 'sankrav.messages.palette.v1';
-
-const PALETTE_CANVASES: Record<SankravPaletteId, Record<SankravResolvedTheme, string>> = {
-  'sankrav-default': { light: '#f4f7f6', dark: '#0c1213' },
-  terracotta: { light: '#f7f7f5', dark: '#0f1115' },
-  'indigo-ink': { light: '#f1f2f7', dark: '#1a1b29' },
-  cobalt: { light: '#edf2fc', dark: '#10192b' },
-  graphite: { light: '#eaecef', dark: '#121315' },
+export {
+  SANKRAV_DEFAULT_PALETTE,
+  SANKRAV_PALETTES,
+  SANKRAV_PALETTE_STORAGE_KEY,
+  SANKRAV_THEME_STORAGE_KEY,
+  type SankravPaletteId,
+  type SankravResolvedTheme,
+  type SankravThemePreference,
 };
 
 const PALETTE_IDS: ReadonlySet<string> = new Set(SANKRAV_PALETTES.map(entry => entry.id));
@@ -139,8 +134,8 @@ export class SankravThemeService {
     root.dataset['theme'] = resolved;
     root.dataset['palette'] = palette;
     root.classList.toggle('dark', resolved === 'dark');
-    root.style.colorScheme = resolved;
-    const canvas = PALETTE_CANVASES[palette][resolved];
+    root.style.removeProperty('color-scheme');
+    const canvas = SANKRAV_SWATCHES[palette][resolved].canvas;
     root.style.setProperty('--sk-startup-canvas', canvas);
     const meta = this.document.querySelector('meta[name="theme-color"]:not([media])');
     if (meta) meta.setAttribute('content', canvas);

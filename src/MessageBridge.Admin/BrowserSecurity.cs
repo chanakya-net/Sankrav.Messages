@@ -1,9 +1,13 @@
+using System.Text.RegularExpressions;
 using System.Threading.RateLimiting;
 
 namespace MessageBridge.Admin;
 
-internal static class BrowserSecurity
+internal static partial class BrowserSecurity
 {
+    [GeneratedRegex(@"^/(?:main|chunk|styles)-[A-Za-z0-9_-]{8}\.(?:js|css)$", RegexOptions.CultureInvariant)]
+    private static partial Regex HashedBundlePattern();
+
     internal static void AddAttemptLimits(IServiceCollection services) => services.AddRateLimiter(options =>
     {
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -16,7 +20,6 @@ internal static class BrowserSecurity
 
     internal static void Install(WebApplication app)
     {
-        app.UseRateLimiter();
         app.Use(async (context, next) =>
         {
             var response = context.Response;
@@ -24,6 +27,12 @@ internal static class BrowserSecurity
             response.Headers.ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
             response.Headers["Referrer-Policy"] = "no-referrer";
             response.Headers.XContentTypeOptions = "nosniff";
+            await next();
+        });
+        app.UseRateLimiter();
+        app.Use(async (context, next) =>
+        {
+            var response = context.Response;
             var receiver = app.Configuration.GetValue<int>("OperatorIdentity:ReceiverPort");
             var privatePath = context.Request.Path.StartsWithSegments("/internal/identity");
             if (privatePath != (receiver > 0 && context.Connection.LocalPort == receiver))
@@ -42,5 +51,26 @@ internal static class BrowserSecurity
             }
             await Failures.RunAsync(context, next);
         });
+    }
+
+    internal static bool IsHashedBundle(PathString path) =>
+        path.HasValue && HashedBundlePattern().IsMatch(path.Value);
+
+    internal static bool IsCacheableStaticResource(PathString path) =>
+        path.StartsWithSegments("/fonts")
+        || path.StartsWithSegments("/brand")
+        || path.StartsWithSegments("/icons");
+
+    internal static string StaticCacheControl(PathString path)
+    {
+        if (IsHashedBundle(path))
+        {
+            return "public, max-age=31536000, immutable";
+        }
+        if (IsCacheableStaticResource(path))
+        {
+            return "public, max-age=604800";
+        }
+        return "no-cache, no-store";
     }
 }
