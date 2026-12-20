@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, signal, type OnInit } from '@angular/core';
 import { LucideRefreshCw } from '@lucide/angular';
 import { age, DeliveryStore, focusNext, nextAction, type Detail, type Preview, type Results } from './delivery.store';
 import { Api, Failure } from '../../core/api';
@@ -13,9 +13,10 @@ import { time } from '../../shared/time';
   templateUrl: './delivery.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class Delivery {
+export class Delivery implements OnInit {
   readonly exceptions = input(false);
   readonly initial = input('');
+  readonly application = input('');
   readonly store = inject(DeliveryStore);
   readonly session = inject(SessionStore);
   readonly api = inject(Api);
@@ -41,14 +42,17 @@ export class Delivery {
   private cursors = [''];
 
   constructor() {
-    queueMicrotask(() => {
-      if (!this.destroy.destroyed) this.load(this.initial());
-    });
     const timer = setInterval(this.refresh.bind(this), 45000);
     this.destroy.onDestroy(() => {
       this.serial++;
       clearInterval(timer);
     });
+  }
+
+  ngOnInit(): void {
+    const app = this.application().trim();
+    if (app) this.filters.set('application', app);
+    if (!this.destroy.destroyed) this.load(this.initial());
   }
 
   refresh(): void {

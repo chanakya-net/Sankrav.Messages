@@ -8,7 +8,14 @@ import type { Draft, EditorData, Grant, Product } from '../models';
 import { base, CatalogFacade } from '../store/catalog.facade';
 
 type Action = 'Publish' | 'Withdraw' | 'Disable' | 'Retire';
-type Selection = Product & { selected: boolean; result: string };
+type Selection = Product & { selected: boolean; result: string; readonly diff: readonly (keyof Draft)[] };
+
+const DIFF_KEYS: readonly (keyof Draft)[] = ['header', 'body', 'headerFields', 'bodyFields', 'buttons', 'footer', 'named'];
+
+function computeDiff(previous: Draft | null, current: Draft): readonly (keyof Draft)[] {
+  if (!previous) return [];
+  return DIFF_KEYS.filter(key => JSON.stringify(previous[key]) !== JSON.stringify(current[key]));
+}
 
 @Component({
   selector: 'mb-publication',
@@ -24,9 +31,15 @@ export class Publication {
   private readonly destroy = inject(DestroyRef);
   readonly time = time;
   readonly title = title;
-  readonly rows = linkedSignal(() => this.saved().impact.rows.map(row => ({
-    ...row, selected: this.saved().revision.draft.proposed.includes(row.applicationId), result: '',
-  })));
+  readonly rows = linkedSignal<Selection[]>(() => {
+    const draft = this.saved().revision.draft;
+    return this.saved().impact.rows.map(row => ({
+      ...row,
+      selected: draft.proposed.includes(row.applicationId),
+      result: '',
+      diff: computeDiff(row.previous, draft),
+    }));
+  });
   readonly active = computed(() => {
     const id = this.saved().revision.id;
     return this.rows().filter(row => row.grant?.current === id || row.grant?.scheduled === id || row.waiting);
@@ -36,11 +49,6 @@ export class Publication {
     const r = this.saved().revision;
     return !r.stop && r.status === 'Approved' && r.category === 'UTILITY'
       && Date.now() - Date.parse(r.observed ?? '') < (this.session.account()?.freshMinutes ?? 0) * 60000;
-  }
-
-  changes(previous: Draft): (keyof Draft)[] {
-    const keys: (keyof Draft)[] = ['header', 'body', 'headerFields', 'bodyFields', 'buttons', 'footer', 'named'];
-    return keys.filter(key => JSON.stringify(previous[key]) !== JSON.stringify(this.saved().revision.draft[key]));
   }
 
   async change(action: Action, input: HTMLInputElement, when = ''): Promise<void> {

@@ -1,5 +1,8 @@
 export interface Product { applicationId: string; enabled: boolean; tenants: string[] }
-export interface Grant { applicationId: string; key: string; current: string | null; locale: string; variant: string }
+export interface Grant {
+  applicationId: string; key: string; current: string | null; locale: string; variant: string;
+  scheduled?: string | null; effective?: string | null; scheduleStatus?: string | null;
+}
 export interface Allocation {
   app: string; id: string; start: string; end: string; version: number; paused: boolean; freeze: string | null;
   limit: string; available: string; held: string; settled: string; threshold: number; renewal: string | null;
@@ -11,7 +14,7 @@ export interface Registry {
 export interface Budget {
   period: Allocation | null; nextReset: string | null; pricingUnavailable: number;
   rates: {prefix: string; price: string; version: string; remaining: number | null; insufficient: boolean}[];
-  oldestReservations: {dispatchId: string; attempt: number; amount: string; created: string}[];
+  oldestReservations: {dispatchId: string; attempt: number; amount: string; created: string; period?: string}[];
 }
 export interface Entry {
   id: number; actor: string; kind: string; reason: string; recorded: string; alerts: number[];
@@ -50,15 +53,52 @@ export interface Detail {
   evidence: {attempt: number; kind: string; providerTime: string; received: string; billable: boolean | null; code: number}[];
 }
 
-export function aggregate(rows: Usage[]): Totals {
-  const result = {} as Totals;
-  for (const key of counts) result[key] = rows.reduce((sum, row) => sum + row[key], 0);
+export function emptyTotals(): Totals {
+  return {
+    requested: 0, accepted: 0, sent: 0, delivered: 0, read: 0, failed: 0,
+    blocked: 0, suppressed: 0, unknown: 0, pending: 0, retries: 0, unpriced: 0,
+  };
+}
+
+export function addTotals(target: Totals, source: Totals): void {
+  for (const key of counts) target[key] += source[key];
+}
+
+export function hasAnyCount(totals: Totals): boolean {
+  for (const key of counts) {
+    if (totals[key] > 0) return true;
+  }
+  return false;
+}
+
+export function aggregate(rows: readonly Usage[]): Totals {
+  const result = emptyTotals();
+  for (const row of rows) addTotals(result, row);
   return result;
 }
 
-function units(value: string): bigint {
-  const [whole, fraction = ''] = value.replace('-', '').split('.');
-  return BigInt(whole + fraction.padEnd(8, '0')) * (value.startsWith('-') ? -1n : 1n);
+export function units(value: string): bigint {
+  const trimmed = value.trim();
+  if (!trimmed) return 0n;
+  const negative = trimmed.startsWith('-');
+  const [whole, fraction = ''] = trimmed.replace(/^[+-]/, '').split('.');
+  const scaled = BigInt((whole || '0') + fraction.slice(0, 8).padEnd(8, '0'));
+  return negative ? -scaled : scaled;
+}
+
+export function formatUnits(total: bigint): string {
+  const sign = total < 0n ? '-' : '';
+  const abs = total < 0n ? -total : total;
+  const padded = abs.toString().padStart(9, '0');
+  const whole = padded.slice(0, -8);
+  const fraction = padded.slice(-8).replace(/0+$/, '');
+  return sign + (fraction ? `${whole}.${fraction}` : whole);
+}
+
+export function sumMoney(values: readonly string[]): string {
+  let total = 0n;
+  for (const value of values) total += units(value);
+  return formatUnits(total);
 }
 
 export function commitment(period: Allocation): string {

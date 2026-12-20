@@ -8,10 +8,50 @@ export interface OverviewProductSummary {
   readonly balance?: Allocation;
 }
 
+const STAGE_KEYS: readonly (readonly [keyof Totals, string])[] = [
+  ['requested', 'Requested'],
+  ['accepted', 'Accepted'],
+  ['sent', 'Sent'],
+  ['delivered', 'Delivered'],
+  ['read', 'Read'],
+  ['failed', 'Failed'],
+  ['blocked', 'Blocked'],
+];
+
+export function computePipelineStages(
+  rows: readonly OverviewProductSummary[],
+): readonly { readonly label: string; readonly count: number }[] {
+  const result: { readonly label: string; readonly count: number }[] = [];
+  for (const [key, label] of STAGE_KEYS) {
+    let count = 0;
+    for (const row of rows) count += row.stats[key];
+    result.push({ label, count });
+  }
+  return result;
+}
+
+export function outcomesSignature(rows: readonly OverviewProductSummary[], mode: 'products' | 'funnel'): string {
+  const parts: string[] = [mode];
+  for (const r of rows) {
+    parts.push(`${r.applicationId}:${r.stats.requested}:${r.stats.accepted}:${r.stats.sent}`
+      + `:${r.stats.delivered}:${r.stats.read}:${r.stats.failed}:${r.stats.blocked}`);
+  }
+  return parts.join('|');
+}
+
+export function budgetsSignature(rows: readonly OverviewProductSummary[]): string {
+  const parts: string[] = [];
+  for (const r of rows) {
+    parts.push(`${r.applicationId}:${r.balance?.settled}:${r.balance?.held}:${r.balance?.available}`);
+  }
+  return parts.join('|');
+}
+
 function barOptions(palette: ChartPalette, showLegend: boolean, currency: boolean): ChartConfiguration<'bar'>['options'] {
   return {
     responsive: true,
     maintainAspectRatio: false,
+    animation: false,
     interaction: { mode: 'index', intersect: false },
     plugins: {
       legend: {
@@ -49,14 +89,14 @@ export function outcomeConfig(
   palette: ChartPalette,
 ): ChartConfiguration<'bar'> {
   if (mode === 'funnel') {
-    const sum = (key: keyof Totals) => rows.reduce((acc, row) => acc + row.stats[key], 0);
+    const stages = computePipelineStages(rows);
     return {
       type: 'bar',
       data: {
-        labels: ['Requested', 'Accepted', 'Sent', 'Delivered', 'Read', 'Failed', 'Blocked'],
+        labels: stages.map(s => s.label),
         datasets: [{
           label: 'Messages',
-          data: [sum('requested'), sum('accepted'), sum('sent'), sum('delivered'), sum('read'), sum('failed'), sum('blocked')],
+          data: stages.map(s => s.count),
           backgroundColor: [
             palette.primaryFill, palette.infoFill, palette.infoFill,
             palette.successFill, palette.successFill, palette.dangerFill, palette.warnFill,
@@ -68,19 +108,27 @@ export function outcomeConfig(
       options: barOptions(palette, false, false),
     };
   }
+  const labels: string[] = [];
+  const requested: number[] = [];
+  const delivered: number[] = [];
+  const read: number[] = [];
+  const issues: number[] = [];
+  for (const r of rows) {
+    labels.push(r.applicationId);
+    requested.push(r.stats.requested);
+    delivered.push(r.stats.delivered);
+    read.push(r.stats.read);
+    issues.push(r.stats.failed + r.stats.blocked);
+  }
   return {
     type: 'bar',
     data: {
-      labels: rows.map(row => row.applicationId),
+      labels,
       datasets: [
-        { label: 'Requested', data: rows.map(r => r.stats.requested), backgroundColor: palette.primaryFill,
-          borderRadius: 5, maxBarThickness: 24 },
-        { label: 'Delivered', data: rows.map(r => r.stats.delivered), backgroundColor: palette.successFill,
-          borderRadius: 5, maxBarThickness: 24 },
-        { label: 'Read', data: rows.map(r => r.stats.read), backgroundColor: palette.infoFill,
-          borderRadius: 5, maxBarThickness: 24 },
-        { label: 'Failed / blocked', data: rows.map(r => r.stats.failed + r.stats.blocked),
-          backgroundColor: palette.dangerFill, borderRadius: 5, maxBarThickness: 24 },
+        { label: 'Requested', data: requested, backgroundColor: palette.primaryFill, borderRadius: 5, maxBarThickness: 24 },
+        { label: 'Delivered', data: delivered, backgroundColor: palette.successFill, borderRadius: 5, maxBarThickness: 24 },
+        { label: 'Read', data: read, backgroundColor: palette.infoFill, borderRadius: 5, maxBarThickness: 24 },
+        { label: 'Failed / blocked', data: issues, backgroundColor: palette.dangerFill, borderRadius: 5, maxBarThickness: 24 },
       ],
     },
     options: barOptions(palette, true, false),
@@ -88,18 +136,25 @@ export function outcomeConfig(
 }
 
 export function budgetConfig(rows: readonly OverviewProductSummary[], palette: ChartPalette): ChartConfiguration<'bar'> {
-  const funded = rows.filter(row => !!row.balance);
+  const labels: string[] = [];
+  const settled: number[] = [];
+  const held: number[] = [];
+  const available: number[] = [];
+  for (const row of rows) {
+    if (!row.balance) continue;
+    labels.push(row.applicationId);
+    settled.push(parseInr(row.balance.settled));
+    held.push(parseInr(row.balance.held));
+    available.push(parseInr(row.balance.available));
+  }
   return {
     type: 'bar',
     data: {
-      labels: funded.map(row => row.applicationId),
+      labels,
       datasets: [
-        { label: 'Settled', data: funded.map(r => parseInr(r.balance?.settled)), backgroundColor: palette.primaryFill,
-          borderRadius: 4, maxBarThickness: 28 },
-        { label: 'Held', data: funded.map(r => parseInr(r.balance?.held)), backgroundColor: palette.warnFill,
-          borderRadius: 4, maxBarThickness: 28 },
-        { label: 'Available', data: funded.map(r => parseInr(r.balance?.available)), backgroundColor: palette.successFill,
-          borderRadius: 4, maxBarThickness: 28 },
+        { label: 'Settled', data: settled, backgroundColor: palette.primaryFill, borderRadius: 4, maxBarThickness: 28 },
+        { label: 'Held', data: held, backgroundColor: palette.warnFill, borderRadius: 4, maxBarThickness: 28 },
+        { label: 'Available', data: available, backgroundColor: palette.successFill, borderRadius: 4, maxBarThickness: 28 },
       ],
     },
     options: {

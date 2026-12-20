@@ -95,39 +95,267 @@
       @if (screen() === 'overview') {
         @let kpi = summary();
         <div class="mb-metric-strip">
-          <div class="mb-metric mb-metric--good">
-            <span class="mb-metric__label">Delivery rate</span>
-            <span class="mb-metric__value">{{ kpi.rate }}%</span>
-            <span class="mb-metric__sub">{{ kpi.delivered }} of {{ kpi.requested }} requested</span>
+          <div
+            class="mb-metric"
+            [class.mb-metric--good]="kpi.published && kpi.hasActivity && kpi.rate !== null"
+          >
+            <span class="mb-metric__label">
+              @if (kpi.eventBasis) { Delivered in window }
+              @else if (kpi.multiAttempt) { Delivered attempts }
+              @else { Delivery rate }
+            </span>
+            <span class="mb-metric__value">
+              @if (!kpi.published || !kpi.hasActivity) { — }
+              @else if (kpi.eventBasis || kpi.multiAttempt) { {{ kpi.delivered }} }
+              @else if (kpi.rate === null) { — }
+              @else { {{ kpi.rate }}% }
+            </span>
+            <span class="mb-metric__sub">
+              @if (!kpi.published) { No published snapshot }
+              @else if (!kpi.hasActivity) { No messages in period }
+              @else if (kpi.eventBasis) { Event dates ({{ kpi.requested }} new requests) }
+              @else if (kpi.multiAttempt) {
+                {{ kpi.requested }} requested ·
+                @if (kpi.retries) { {{ kpi.retries }} {{ kpi.retries === 1 ? 'retry' : 'retries' }} }
+                @else { multiple attempts }
+              }
+              @else if (kpi.rate === null) { No requests in period }
+              @else { {{ kpi.delivered }} of {{ kpi.requested }} requested }
+            </span>
           </div>
           <div class="mb-metric">
-            <span class="mb-metric__label">Read by recipients</span>
-            <span class="mb-metric__value">{{ kpi.read }}</span>
-            <span class="mb-metric__sub">{{ kpi.readRate }}% of delivered</span>
+            <span class="mb-metric__label">{{ kpi.eventBasis ? 'Read in window' : 'Read by recipients' }}</span>
+            <span class="mb-metric__value">{{ kpi.published && kpi.hasActivity ? kpi.read : '—' }}</span>
+            <span class="mb-metric__sub">
+              @if (!kpi.published) { Telemetry unavailable }
+              @else if (!kpi.hasActivity) { No messages in period }
+              @else if (kpi.eventBasis) { Event dates across cohorts }
+              @else if (kpi.readRate !== null) { {{ kpi.readRate }}% of delivered }
+              @else if (kpi.hasDelivered) { Exceeds delivered attempts }
+              @else { No delivered messages yet }
+            </span>
           </div>
           <div class="mb-metric" [class.mb-metric--danger]="kpi.issues > 0">
             <span class="mb-metric__label">Failed and blocked</span>
-            <span class="mb-metric__value">{{ kpi.issues }}</span>
-            <span class="mb-metric__sub">{{ kpi.issues ? 'Review in exceptions' : 'No delivery failures' }}</span>
+            <span class="mb-metric__value">{{ kpi.published ? kpi.issues : '—' }}</span>
+            @if (kpi.issues > 0) {
+              <button type="button" class="link mb-metric__action" (click)="open.emit('exceptions')">Review in exceptions</button>
+              @if (kpi.duplicateDeliveries) {
+                <span class="mb-metric__sub">Duplicate attempt deliveries detected</span>
+              }
+            } @else if (!kpi.published) {
+              <span class="mb-metric__sub">Telemetry unavailable</span>
+            } @else if (kpi.duplicateDeliveries) {
+              <button type="button" class="link mb-metric__action" (click)="open.emit('exceptions')">
+                Duplicate attempt deliveries
+              </button>
+            } @else if (kpi.hasActivity) {
+              <span class="mb-metric__sub">No delivery failures</span>
+            } @else {
+              <span class="mb-metric__sub">No messages in period</span>
+            }
           </div>
           <div class="mb-metric mb-metric--accent">
             <span class="mb-metric__label">Available INR budget</span>
-            <span class="mb-metric__value">{{ money(kpi.available) }}</span>
-            <span class="mb-metric__sub">of {{ money(kpi.limit) }} across {{ kpi.fundedCount }} products</span>
+            <span class="mb-metric__value">{{ kpi.fundedCount ? money(kpi.available) : '—' }}</span>
+            <span class="mb-metric__sub">
+              @if (kpi.fundedCount) {
+                of {{ money(kpi.limit) }} across {{ kpi.fundedCount }} products
+              } @else {
+                No funded products
+              }
+            </span>
           </div>
         </div>
 
-        @defer (on immediate) {
-          <mb-overview-charts [products]="products() ?? []" />
-        } @placeholder {
-          <div class="panel mb-chart-empty">Loading charts…</div>
+        <div class="mb-triage-grid">
+          @if (days().length) {
+            @defer (on immediate) {
+              <mb-daily-activity-chart [days]="days()" [eventBasis]="kpi.eventBasis" />
+            } @placeholder {
+              <section class="panel stack">
+                <div class="panel__head panel__head--divided">
+                  <div>
+                    <h2>Daily activity</h2>
+                    <p class="panel__sub">
+                      {{ kpi.eventBasis ? 'Event-date message counts by business day' : 'Business-day throughput and delivery outcomes' }}
+                    </p>
+                  </div>
+                  @if (!kpi.eventBasis) {
+                    <div class="sk-segmented sk-segmented--stub" aria-hidden="true">
+                      <span class="sk-segmented__item" data-state="on">Volume</span>
+                      <span class="sk-segmented__item">Rates %</span>
+                    </div>
+                  }
+                </div>
+                <div class="mb-chart-box mb-chart-empty">Loading daily delivery trend…</div>
+                <div class="mb-chart-data-stub" aria-hidden="true"></div>
+              </section>
+            } @error {
+              <div class="panel alert" role="alert">
+                <span>Could not load daily trend chart.</span>
+                <button type="button" (click)="reloadPage()">Reload page</button>
+              </div>
+            }
+          } @else {
+            <section class="panel stack">
+              <div class="panel__head panel__head--divided">
+                <div>
+                  <h2>Daily activity</h2>
+                  <p class="panel__sub">Business-day throughput and delivery outcomes</p>
+                </div>
+              </div>
+              <div class="mb-chart-empty">No activity for this selection.</div>
+            </section>
+          }
+
+          <section class="panel stack">
+            <div class="panel__head panel__head--divided">
+              <div>
+                <h2>Attention queue</h2>
+                <p class="panel__sub">Delivery issues, holds, and low-budget alerts</p>
+              </div>
+              <button type="button" class="link" (click)="open.emit('exceptions')">All exceptions</button>
+            </div>
+            @for (item of kpi.attention; track item.applicationId) {
+              @let itemIssues = item.stats.failed + item.stats.blocked;
+              @let itemDup = !kpi.eventBasis && item.duplicateDeliveries;
+              <div class="mb-triage-item">
+                <div class="row">
+                  <strong>{{ item.applicationId }}</strong>
+                  <div class="actions">
+                    @if (itemIssues > 0) {
+                      <span class="pill bad">{{ itemIssues }} {{ itemIssues === 1 ? 'issue' : 'issues' }}</span>
+                    }
+                    @if (itemDup) {
+                      <span class="pill warn">Duplicate attempts</span>
+                    }
+                    @if (itemIssues === 0 && !itemDup) {
+                      @if (item.frozen || !item.enabled) {
+                        <span class="pill warn">{{ item.frozen ? 'Finance hold' : 'Disabled' }}</span>
+                      } @else if (item.balance; as bal) {
+                        <span class="pill warn">
+                          @if (bal.freeze) { {{ bal.freeze }} }
+                          @else if (bal.paused) { Paused }
+                          @else { {{ bal.threshold }}% used }
+                        </span>
+                      }
+                    }
+                  </div>
+                </div>
+                <div class="row">
+                  <small class="muted">
+                    @if (itemIssues > 0 && itemDup) {
+                      {{ item.stats.failed }} failed, {{ item.stats.blocked }} blocked · Duplicate attempt deliveries
+                      (app totals: {{ item.stats.delivered }} delivered, {{ item.stats.requested }} requested)
+                    } @else if (itemIssues > 0) {
+                      {{ item.stats.failed }} failed, {{ item.stats.blocked }} blocked
+                    } @else if (itemDup) {
+                      Duplicate attempt deliveries (app totals: {{ item.stats.delivered }} delivered, {{ item.stats.requested }} requested)
+                    } @else if (!item.enabled && !item.frozen) {
+                      Sending disabled for this application
+                    } @else {
+                      Requires financial review
+                    }
+                  </small>
+                  <div class="actions">
+                    @if (itemIssues > 0 || itemDup) {
+                      <button type="button" class="mb-btn-sm" (click)="open.emit('exceptions:' + item.applicationId)">Inspect</button>
+                    } @else if (!item.enabled && !item.frozen) {
+                      <button type="button" class="mb-btn-sm" (click)="drill(item.applicationId, 'applications')">Applications</button>
+                    } @else {
+                      <button type="button" class="mb-btn-sm" (click)="drill(item.applicationId, 'budgets')">Budget</button>
+                    }
+                  </div>
+                </div>
+              </div>
+            } @empty {
+              <div class="mb-empty-state">
+                {{ !kpi.published ? 'No published report snapshot yet.' : 'No applications currently flagged for attention.' }}
+              </div>
+            }
+          </section>
+        </div>
+
+        @if (kpi.hasActivity || kpi.fundedCount) {
+          @defer (on viewport) {
+            <mb-overview-charts [products]="products() ?? []" [eventBasis]="kpi.eventBasis" />
+          } @placeholder {
+            <div class="mb-charts-grid">
+              <section class="panel stack">
+                <div class="panel__head panel__head--divided">
+                  <div>
+                    <h2>Delivery outcomes</h2>
+                    <p class="panel__sub">
+                      {{ kpi.eventBasis ? 'Event-date counts by application' : 'Messages by application or pipeline stage' }}
+                    </p>
+                  </div>
+                  @if (!kpi.eventBasis) {
+                    <div class="sk-segmented sk-segmented--stub" aria-hidden="true">
+                      <span class="sk-segmented__item" data-state="on">By product</span>
+                      <span class="sk-segmented__item">Pipeline</span>
+                    </div>
+                  }
+                </div>
+                @if (kpi.hasActivity) {
+                  <div class="mb-chart-box mb-chart-empty">Loading delivery outcomes…</div>
+                  <div class="mb-chart-data-stub" aria-hidden="true"></div>
+                } @else {
+                  <div class="mb-chart-empty">No message activity recorded for this period.</div>
+                }
+              </section>
+              <section class="panel stack">
+                <div class="panel__head panel__head--divided">
+                  <div>
+                    <h2>Budget allocation by product</h2>
+                    <p class="panel__sub">Settled, held, and available INR funds</p>
+                  </div>
+                </div>
+                @if (kpi.fundedCount) {
+                  <div class="mb-chart-box mb-chart-empty">Loading budget allocations…</div>
+                  <div class="mb-chart-data-stub" aria-hidden="true"></div>
+                } @else {
+                  <div class="mb-chart-empty">No active INR allocations configured for the selected applications.</div>
+                }
+              </section>
+            </div>
+          } @error {
+            <div class="panel alert" role="alert">
+              <span>Could not load overview charts.</span>
+              <button type="button" (click)="reloadPage()">Reload page</button>
+            </div>
+          }
+        } @else {
+          <div class="mb-charts-grid">
+            <section class="panel stack">
+              <div class="panel__head panel__head--divided">
+                <div>
+                  <h2>Delivery outcomes</h2>
+                  <p class="panel__sub">Messages by application or pipeline stage</p>
+                </div>
+              </div>
+              <div class="mb-chart-empty">No message activity recorded for this period.</div>
+            </section>
+            <section class="panel stack">
+              <div class="panel__head panel__head--divided">
+                <div>
+                  <h2>Budget allocation by product</h2>
+                  <p class="panel__sub">Settled, held, and available INR funds</p>
+                </div>
+              </div>
+              <div class="mb-chart-empty">No active INR allocations configured for the selected applications.</div>
+            </section>
+          </div>
         }
 
         <section class="panel stack">
-          <div class="panel__head">
+          <div class="panel__head panel__head--divided">
             <div>
               <h2>Applications</h2>
               <p class="panel__sub">Full-period INR balances as of {{ time(registry?.asOf) }}</p>
+            </div>
+            <div class="actions">
+              <button type="button" class="link" (click)="open.emit('applications')">Manage applications</button>
             </div>
           </div>
 
@@ -147,6 +375,7 @@
                 <tbody>
                   @for (product of products(); track product.applicationId) {
                     @let issues = product.stats.failed + product.stats.blocked;
+                    @let dup = !kpi.eventBasis && product.duplicateDeliveries;
                     <tr>
                       <td data-label="Application">
                         <div class="mb-app-cell">
@@ -160,17 +389,45 @@
                         </div>
                       </td>
                       <td data-label="Delivered" class="sk-num">
-                        <strong>{{ product.stats.delivered }} / {{ product.stats.requested }}</strong>
-                        <br><small>{{ deliveryRate(product.stats.delivered, product.stats.requested) }}% rate</small>
+                        @if (kpi.eventBasis) {
+                          <strong>{{ product.stats.delivered }}</strong>
+                          <br><small>{{ product.stats.requested }} requested in window</small>
+                        } @else if (dup || hasMultiAttempt(product.stats)) {
+                          <strong>{{ product.stats.delivered }}</strong>
+                          <br><small>
+                            {{ product.stats.requested }} requested
+                            @if (product.stats.retries) {
+                              ({{ product.stats.retries }} {{ product.stats.retries === 1 ? 'retry' : 'retries' }})
+                            } @else { (multiple attempts) }
+                          </small>
+                        } @else {
+                          @let dRate = deliveryRate(product.stats.delivered, product.stats.requested);
+                          <strong>{{ product.stats.delivered }} / {{ product.stats.requested }}</strong>
+                          <br><small>{{ dRate === null ? 'No requests' : dRate + '% rate' }}</small>
+                        }
                       </td>
                       <td data-label="Read" class="sk-num">
-                        <strong>{{ product.stats.read }}</strong>
-                        <br><small>{{ deliveryRate(product.stats.read, product.stats.delivered) }}% of delivered</small>
+                        @if (kpi.eventBasis) {
+                          <strong>{{ product.stats.read }}</strong>
+                          <br><small>Event-date reads</small>
+                        } @else {
+                          @let rRate = deliveryRate(product.stats.read, product.stats.delivered);
+                          <strong>{{ product.stats.read }}</strong>
+                          <br><small>
+                            @if (rRate !== null) { {{ rRate }}% of delivered }
+                            @else if (product.stats.delivered > 0) { Exceeds deliveries }
+                            @else { No deliveries }
+                          </small>
+                        }
                       </td>
                       <td data-label="Attention" class="sk-num">
                         @if (issues > 0) {
                           <strong class="danger">{{ product.stats.failed }} failed, {{ product.stats.blocked }} blocked</strong>
-                        } @else {
+                        }
+                        @if (dup) {
+                          @if (issues > 0) { <br> }<strong class="danger">Duplicate attempt deliveries</strong>
+                        }
+                        @if (issues === 0 && !dup) {
                           <span class="muted">None</span>
                         }
                         @if (product.stats.pending > 0) {
@@ -179,15 +436,15 @@
                       </td>
                       <td data-label="INR budget" class="sk-num">
                         @if (product.balance; as b) {
-                          @let pct = usedPercent(b);
+                          @let seg = budgetSegments(b);
                           <div class="mb-budget-cell">
                             <div>
                               <strong>{{ money(b.available) }}</strong>&nbsp;<small>of {{ money(b.limit) }}</small>
                             </div>
                             <div
-                              class="mb-meter"
+                              class="mb-meter mb-meter--stacked"
                               role="progressbar"
-                              [attr.aria-valuenow]="pct"
+                              [attr.aria-valuenow]="seg.used"
                               aria-valuemin="0"
                               aria-valuemax="100"
                               aria-label="Budget commitment"
@@ -195,9 +452,11 @@
                               <div
                                 class="mb-meter__fill"
                                 [class.mb-meter__fill--danger]="b.threshold === 100 || !!b.freeze"
-                                [class.mb-meter__fill--warn]="b.threshold > 0 && b.threshold < 100"
-                                [style.width.%]="pct"
+                                [style.width.%]="seg.settled"
                               ></div>
+                              @if (seg.held > 0) {
+                                <div class="mb-meter__fill mb-meter__fill--warn" [style.width.%]="seg.held"></div>
+                              }
                             </div>
                             <div class="actions">
                               <small>{{ commitment(b) }}</small>
@@ -216,8 +475,13 @@
                       </td>
                       <td data-label="Actions" class="mb-col-actions">
                         <div class="mb-row-actions">
-                          <button type="button" class="mb-btn-sm" (click)="drill(product.applicationId, 'usage')">
-                            View {{ product.applicationId }} usage
+                          <button
+                            type="button"
+                            class="mb-btn-sm"
+                            [attr.aria-label]="'View ' + product.applicationId + ' usage'"
+                            (click)="drill(product.applicationId, 'usage')"
+                          >
+                            Usage
                           </button>
                           <button type="button" class="mb-btn-sm" (click)="drill(product.applicationId, 'budgets')">
                             Manage budget
@@ -261,14 +525,50 @@
           }
         </section>
       } @else if (data().messages; as messages) {
-        @defer (on immediate) {
-          <mb-daily-activity-chart [days]="days()" />
-        } @placeholder {
-          <div class="panel mb-chart-empty">Loading daily activity chart…</div>
+        @if (days().length) {
+          @defer (on immediate) {
+            <mb-daily-activity-chart [days]="days()" [eventBasis]="filters()['events'] === 'true'" />
+          } @placeholder {
+            <section class="panel stack">
+              <div class="panel__head panel__head--divided">
+                <div>
+                  <h2>Daily activity</h2>
+                  <p class="panel__sub">
+                    {{ filters()['events'] === 'true'
+                      ? 'Event-date message counts by business day'
+                      : 'Business-day throughput and delivery outcomes' }}
+                  </p>
+                </div>
+                @if (filters()['events'] !== 'true') {
+                  <div class="sk-segmented sk-segmented--stub" aria-hidden="true">
+                    <span class="sk-segmented__item" data-state="on">Volume</span>
+                    <span class="sk-segmented__item">Rates %</span>
+                  </div>
+                }
+              </div>
+              <div class="mb-chart-box mb-chart-empty">Loading daily activity chart…</div>
+              <div class="mb-chart-data-stub" aria-hidden="true"></div>
+            </section>
+          } @error {
+            <div class="panel alert" role="alert">
+              <span>Could not load daily activity chart.</span>
+              <button type="button" (click)="reloadPage()">Reload page</button>
+            </div>
+          }
+        } @else {
+          <section class="panel stack">
+            <div class="panel__head panel__head--divided">
+              <div>
+                <h2>Daily activity</h2>
+                <p class="panel__sub">Business-day throughput and delivery outcomes</p>
+              </div>
+            </div>
+            <div class="mb-chart-empty">No activity for this selection.</div>
+          </section>
         }
 
         <section class="panel stack">
-          <div class="panel__head">
+          <div class="panel__head panel__head--divided">
             <div>
               <h2>Message history</h2>
               <p class="panel__sub">Select a correlation ID to inspect attempts, rate cards, and provider evidence</p>
@@ -368,10 +668,16 @@
         </section>
       }
     }
-  } @else if (registry && (screen() === 'applications' || screen() === 'budgets')) {
+  } @else if (registry && screen() === 'applications') {
+    <mb-applications
+      [registry]="registry"
+      [initial]="filters()['application'] ?? ''"
+      (balances)="drill($event, 'budgets')"
+      (refresh)="load(true)"
+    />
+  } @else if (registry && screen() === 'budgets') {
     <mb-finance
       [registry]="registry"
-      [applications]="screen() === 'applications'"
       [initial]="filters()['application'] ?? ''"
       [refreshVersion]="financeRefresh()"
       (refresh)="load($event === 'afterWrite', undefined, true)"

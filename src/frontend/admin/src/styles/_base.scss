@@ -9,10 +9,41 @@ body {
   font-family: var(--sk-font-body);
   font-size: 15px;
   line-height: 1.5;
-  background-color: var(--sk-bg);
+  background-color: var(--sk-bg, var(--sk-startup-canvas, #f4f6f5));
   color: var(--sk-ink);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.mb-skip-link {
+  position: absolute;
+  inset-inline-start: 0.75rem;
+  top: -3rem;
+  z-index: 100;
+  padding: 0.5rem 0.85rem;
+  border-radius: var(--sk-radius-md);
+  background: var(--sk-primary);
+  color: var(--sk-primary-fg);
+  font-family: var(--sk-font-display);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.mb-skip-link:focus {
+  top: 0.65rem;
 }
 
 ::selection {

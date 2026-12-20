@@ -81,12 +81,12 @@
           <mb-editor-field field="style" label="How to mark changing details">
             Variables let your app fill in details like a payment amount for each customer.
             Use a name or number for each detail. Numbered variables start at 1 and follow the order in the message.
-            <select id="style" aria-describedby="style-help" [(ngModel)]="d.named">
+            <select id="style" aria-describedby="style-help" [(ngModel)]="d.named" (ngModelChange)="changed()">
               <option [ngValue]="true">{{ 'Named, e.g. {{amount}}' }}</option>
               <option [ngValue]="false">{{ 'Numbered, e.g. {{1}}' }}</option>
             </select>
           </mb-editor-field>
-          @if (media()) {
+          @if (view().media) {
             @if (!data().provider) {
               @for (variant of [d.variant]; track variant) {
                 <mb-editor-field field="sample" label="Sample file">
@@ -106,7 +106,7 @@
             </mb-editor-field>
             <mb-variables id="headerFields" class="stack" [fields]="d.headerFields" (changed)="changed()" />
           }
-          @let warning = locked || data().provider ? '' : bodyWarning(d.body, d.named);
+          @let warning = locked || data().provider ? '' : view().warning;
           <mb-editor-field field="body" label="Message text">
             Write the update customers will receive in up to 1,024 characters. Keep it specific to their transaction.
             Leave out promotions and put links in buttons.
@@ -172,12 +172,36 @@
         <span class="pill">{{ session.account()?.simulation ? 'Simulation' : 'Preview' }}</span>
       </div>
       <div class="phone">
-        <h3>Sankrav Notifications</h3>
-        <div class="bubble">
-          <strong>{{ media() ? file?.name || r?.sampleType || d.variant : preview(d.header, d.headerFields) }}</strong>
-          {{ preview(d.body, d.bodyFields) || 'Your message will appear here.' }}
-          <small>{{ d.footer }}</small>
-          @for (button of d.buttons; track button) { <div>{{ button.label || button.type }}</div> }
+        <div class="phone__header">
+          <span class="phone__avatar" aria-hidden="true">SN</span>
+          <div class="phone__identity">
+            <div class="phone__name-row">
+              <h3>Sankrav Notifications</h3>
+              <svg class="phone__verified" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="currentColor" d="M12 2l2.4 2.1 3.2-.3.9 3.1 2.7 1.6-.9 3.1.9 3.1-2.7 1.6-.9 3.1-3.2-.3L12 22l-2.4-2.1-3.2.3-.9-3.1-2.7-1.6.9-3.1-.9-3.1 2.7-1.6.9-3.1 3.2.3z"/>
+                <path fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M9 12.2l2 2 4.2-4.2"/>
+              </svg>
+            </div>
+            <span class="phone__sub">Official business account</span>
+          </div>
+        </div>
+        <div class="phone__chat">
+          <span class="phone__date" aria-hidden="true">Today</span>
+          <div class="bubble">
+            <strong>{{ view().media ? file?.name || r?.sampleType || d.variant : view().header }}</strong>
+            {{ view().body || 'Your message will appear here.' }}
+            <span class="bubble__meta">
+              <small>{{ d.footer }}</small>
+              <span class="bubble__time" aria-hidden="true">
+                17:42
+                <svg class="bubble__ticks" width="14" height="10" viewBox="0 0 18 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="1 6 4.5 9.5 11.5 1.5"/>
+                  <polyline points="6.5 6 10 9.5 17 1.5"/>
+                </svg>
+              </span>
+            </span>
+            @for (button of d.buttons; track button) { <div class="bubble__action">{{ button.label || button.type }}</div> }
+          </div>
         </div>
       </div>
       <small>Only synthetic examples appear here. Buttons are inactive.</small>

@@ -1,21 +1,21 @@
 <section class="panel stack">
-  <div class="panel__head">
+  <div class="panel__head panel__head--divided">
     <div>
       <h2>Daily activity</h2>
-      <p class="panel__sub">Business-day throughput and delivery outcomes</p>
+      <p class="panel__sub">{{ eventBasis() ? 'Event-date message counts by business day' : 'Business-day throughput and delivery outcomes' }}</p>
     </div>
-    @if (days().length) {
+    @if (days().length && !eventBasis()) {
       <div class="sk-segmented" role="group" aria-label="Daily activity chart mode">
         <button
           type="button"
           class="sk-segmented__item"
-          [attr.aria-pressed]="mode() === 'volume'"
+          [attr.aria-pressed]="effectiveMode() === 'volume'"
           (click)="mode.set('volume')"
         >Volume</button>
         <button
           type="button"
           class="sk-segmented__item"
-          [attr.aria-pressed]="mode() === 'rate'"
+          [attr.aria-pressed]="effectiveMode() === 'rate'"
           (click)="mode.set('rate')"
         >Rates %</button>
       </div>
@@ -24,8 +24,48 @@
 
   @if (days().length) {
     <div class="mb-chart-box">
-      <canvas #activityCanvas role="img" aria-label="Daily message activity chart"></canvas>
+      <canvas #activityCanvas role="img" [attr.aria-label]="chartSummary()"></canvas>
     </div>
+    <details class="mb-chart-data" (toggle)="onTableToggle($event)">
+      <summary>{{ effectiveMode() === 'rate' ? 'View daily rates table' : 'View daily activity table' }}</summary>
+      @if (tableOpen()) {
+        <div class="mb-table-wrap">
+          @if (effectiveMode() === 'rate') {
+            <table>
+              <thead>
+                <tr><th>Day</th><th>Delivery rate %</th><th>Read rate %</th></tr>
+              </thead>
+              <tbody>
+                @for (row of rateRows(); track row.day) {
+                  <tr>
+                    <td data-label="Day" class="sk-num">{{ row.day }}</td>
+                    <td data-label="Delivery rate %" class="sk-num">{{ row.delivery === null ? '—' : row.delivery + '%' }}</td>
+                    <td data-label="Read rate %" class="sk-num">{{ row.read === null ? '—' : row.read + '%' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          } @else {
+            <table>
+              <thead>
+                <tr><th>Day</th><th>Requested</th><th>Delivered</th><th>Read</th><th>Failed / blocked</th></tr>
+              </thead>
+              <tbody>
+                @for (row of days(); track row.day) {
+                  <tr>
+                    <td data-label="Day" class="sk-num">{{ row.day }}</td>
+                    <td data-label="Requested" class="sk-num">{{ row.requested }}</td>
+                    <td data-label="Delivered" class="sk-num">{{ row.delivered }}</td>
+                    <td data-label="Read" class="sk-num">{{ row.read }}</td>
+                    <td data-label="Failed / blocked" class="sk-num">{{ row.failed + row.blocked }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        </div>
+      }
+    </details>
   } @else {
     <div class="mb-chart-empty">No activity for this selection.</div>
   }

@@ -2,8 +2,12 @@
 @let impact = saved().impact;
 <div class="stack">
   <div class="panel stack">
-    <h2>Application access</h2>
-    <div>{{ title(r) }} · {{ eligible() ? 'Ready to publish' : 'Publication requires current utility approval.' }}</div>
+    <div class="panel__head panel__head--divided">
+      <div>
+        <h2>Application access</h2>
+        <p class="panel__sub">{{ title(r) }}: {{ eligible() ? 'Ready to publish' : 'Publication requires current utility approval.' }}</p>
+      </div>
+    </div>
     <div>Requests for this revision ·
       @for (usage of impact.usage; track $index) { {{ usage.applicationId }} {{ usage.state }} {{ usage.count }} } @empty { None }
     </div>
@@ -17,11 +21,10 @@
         </label>
         <small>{{ row.grant?.scheduleStatus }} {{ row.grant?.effective ? time(row.grant?.effective) : '' }}</small>
         @if (row.previous; as previous) {
-          @let diff = changes(previous);
-          @if (diff.length) {
+          @if (row.diff.length) {
             <details>
-              <summary>Changes · {{ diff.join(', ') }}</summary>
-              @for (key of diff; track key) {
+              <summary>Changes: {{ row.diff.join(', ') }}</summary>
+              @for (key of row.diff; track key) {
                 <strong>{{ key }}</strong><pre>{{ previous[key] | json }} → {{ r.draft[key] | json }}</pre>
               }
             </details>
@@ -42,7 +45,9 @@
     </div>
   </div>
   <div class="panel stack">
-    <h2>Change history</h2>
+    <div class="panel__head panel__head--divided">
+      <h2>Change history</h2>
+    </div>
     @for (entry of saved().history; track $index) {
       <div class="mb-ledger-item">
         <div class="row">

@@ -1,0 +1,171 @@
+<div class="stack" [attr.inert]="session.pending() ? '' : null">
+  <div class="mb-page-header">
+    <div class="mb-page-header__copy">
+      <h1>Applications</h1>
+      <p class="mb-page-header__meta">Registered products, merchant bindings, and active template grants</p>
+    </div>
+    @if (product()) {
+      <button type="button" (click)="balances.emit(app())">View balances</button>
+    }
+  </div>
+
+  @if (registry().products.length) {
+    <section class="panel stack">
+      <div class="panel__head panel__head--divided">
+        <div>
+          <h2>Registered fleet</h2>
+          <p class="panel__sub">Compare product access, merchants, and active grants</p>
+        </div>
+      </div>
+      <div class="mb-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Application</th>
+              <th>Status</th>
+              <th>Merchants</th>
+              <th>Active grants</th>
+              <th class="mb-col-actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of registry().products; track item.applicationId) {
+              @let frozen = registry().freezes.includes('') || registry().freezes.includes(item.applicationId);
+              <tr>
+                <td data-label="Application"><strong>{{ item.applicationId }}</strong></td>
+                <td data-label="Status">
+                  <span
+                    class="pill"
+                    [class.good]="item.enabled && !frozen"
+                    [class.bad]="frozen"
+                    [class.warn]="!item.enabled"
+                  >{{ !item.enabled ? 'Disabled' : frozen ? 'Finance hold' : 'Enabled' }}</span>
+                </td>
+                <td data-label="Merchants">{{ item.tenants.join(', ') || 'None' }}</td>
+                @let grantSummary = grantCounts().get(item.applicationId);
+                <td data-label="Active grants" class="sk-num">
+                  {{ grantSummary?.active ?? 0 }}
+                  @if (grantSummary?.scheduled) {
+                    <small class="muted"> (+{{ grantSummary?.scheduled }} scheduled)</small>
+                  }
+                </td>
+                <td data-label="Actions" class="mb-col-actions">
+                  <div class="mb-row-actions">
+                    <button
+                      type="button"
+                      class="mb-btn-sm"
+                      [class.primary]="item.applicationId === app()"
+                      (click)="selectApp(item.applicationId)"
+                    >{{ item.applicationId === app() ? 'Selected' : 'Inspect' }}</button>
+                    <button type="button" class="mb-btn-sm" (click)="balances.emit(item.applicationId)">Balances</button>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  <section class="panel stack">
+    <label>Application<select #productList (change)="selectApp(productList.value)">
+      @for (p of registry().products; track p.applicationId) {
+        <option [value]="p.applicationId" [selected]="p.applicationId === app()">
+          {{ p.applicationId }} ({{ p.enabled ? 'Enabled' : 'Disabled' }})
+        </option>
+      }
+    </select></label>
+
+    @if (registry().freezes.includes('') || registry().freezes.includes(app())) {
+      <div class="alert" role="alert">Statement discrepancy: submissions frozen</div>
+    }
+
+    @if (product(); as p) {
+      <div class="panel__head panel__head--divided">
+        <div>
+          <h2>{{ p.applicationId }}</h2>
+          <p class="panel__sub">Merchants: {{ p.tenants.join(', ') }}</p>
+        </div>
+        <span class="pill" [class.good]="p.enabled" [class.warn]="!p.enabled">
+          {{ p.enabled ? 'Enabled' : 'Disabled' }}
+        </span>
+      </div>
+
+      <div class="stack">
+        <h3>Template grants</h3>
+        @for (item of grants(); track $index) {
+          <div class="mb-list-row">
+            <div>
+              <strong>{{ item.grant.key }}</strong>
+              <small> ({{ item.grant.locale }}, {{ item.grant.variant }})</small>
+              @if (item.view.detail) {
+                <br><small class="muted">{{ item.view.detail }}</small>
+              }
+            </div>
+            <span
+              class="pill"
+              [class.good]="item.view.tone === 'good'"
+              [class.warn]="item.view.tone === 'warn'"
+              [class.info]="item.view.tone === 'info'"
+              [attr.title]="item.grant.current || item.grant.scheduled || 'Withdrawn'"
+            >
+              {{ item.view.label }}
+            </span>
+          </div>
+        } @empty { <p class="muted">No template grants.</p> }
+      </div>
+
+      <div class="stack">
+        <div class="actions">
+          <label>Access reason
+            <input
+              #accessReason
+              maxlength="160"
+              [attr.aria-invalid]="!!accessError()"
+              [attr.aria-describedby]="accessError() ? 'access-reason-error' : null"
+              (input)="accessError.set('')"
+            >
+          </label>
+          <button
+            type="button"
+            [class.danger]="p.enabled"
+            [class.primary]="!p.enabled"
+            (click)="access(app(), accessReason, !p.enabled)"
+          >
+            {{ p.enabled ? 'Disable' : 'Enable' }} product
+          </button>
+        </div>
+        @if (accessError()) {
+          <p id="access-reason-error" class="mb-field-error" role="alert">{{ accessError() }}</p>
+        }
+      </div>
+    }
+
+    <details>
+      <summary>Register from a provisioned binding</summary>
+      <div class="stack">
+        <div class="grid">
+          <label>Binding<select #binding>@for (id of registry().configured; track id) { <option>{{ id }}</option> }</select></label>
+          <label>Registration reason
+            <input
+              #reason
+              maxlength="160"
+              [attr.aria-invalid]="!!registerError()"
+              [attr.aria-describedby]="registerError() ? 'register-reason-error' : null"
+              (input)="registerError.set('')"
+            >
+          </label>
+        </div>
+        @if (registerError()) {
+          <p id="register-reason-error" class="mb-field-error" role="alert">{{ registerError() }}</p>
+        }
+        <div>
+          <button type="button" class="primary" [disabled]="!registry().configured.length" (click)="access(binding.value, reason)">
+            Register product
+          </button>
+        </div>
+      </div>
+    </details>
+  </section>
+</div>

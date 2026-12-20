@@ -118,7 +118,13 @@ public sealed class DeploymentBoundaryTests
         {
             (await client.PostAsync("/auth/identity/start", null)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         }
-        (await client.PostAsync("/auth/identity/start", null)).StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        using var limited = await client.PostAsync("/auth/identity/start", null);
+        limited.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
+        var limitedCache = limited.Headers.CacheControl.ShouldNotBeNull();
+        limitedCache.NoStore.ShouldBeTrue();
+        limited.Headers.GetValues("Content-Security-Policy").Single().ShouldContain("default-src 'self'");
+        limited.Headers.GetValues("Referrer-Policy").Single().ShouldBe("no-referrer");
+        limited.Headers.GetValues("X-Content-Type-Options").Single().ShouldBe("nosniff");
         (await client.GetAsync("/auth/start")).EnsureSuccessStatusCode();
     }
 }

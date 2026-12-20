@@ -1,7 +1,8 @@
 @if (hasLimit()) {
   <div class="mb-chart-box mb-chart-box--compact">
-    <canvas #budgetCanvas role="img" aria-label="Fund allocation breakdown chart"></canvas>
+    <canvas #budgetCanvas role="img" [attr.aria-label]="chartSummary()"></canvas>
   </div>
+  <p class="sr-only">{{ chartSummary() }}</p>
 } @else {
   <div class="mb-chart-empty">No allocated funds in this period.</div>
 }

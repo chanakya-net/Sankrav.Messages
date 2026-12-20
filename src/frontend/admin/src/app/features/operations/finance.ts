@@ -10,9 +10,7 @@ import { BudgetChart } from './charts/budget-chart';
 import {
   change,
   commitment,
-  current,
   funding,
-  grants,
   money,
   periods,
   releaseCandidates,
@@ -22,6 +20,7 @@ import {
   type Registry,
   type Statement,
 } from './models';
+import { reloadPage } from './reports.store';
 import { OperationsApi } from './operations-api';
 
 interface Comparison { charges: string; ledger: string; variance: string; payable: string; estimate: string; pending: string }
@@ -33,7 +32,6 @@ interface Comparison { charges: string; ledger: string; variance: string; payabl
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Finance {
-  readonly applications = input.required<boolean>();
   readonly registry = input.required<Registry>();
   readonly initial = input('');
   readonly refreshVersion = input(0);
@@ -52,8 +50,9 @@ export class Finance {
   readonly time = time;
   readonly money = money;
   readonly commitment = commitment;
-  readonly product = computed(() => current(this.registry(), this.app()));
-  readonly grants = computed(() => grants(this.registry(), this.app()));
+  readonly statementDraft = signal('');
+  readonly allocationDirty = signal(false);
+  readonly releaseDrafts = signal<Record<number, string>>({});
   readonly periods = computed(() => periods(this.registry(), this.app()));
   readonly period = computed(() => this.periods().find(p => p.id === this.periodId()) ?? this.budget()?.period);
   readonly kind = signal('Limit');
@@ -110,25 +109,12 @@ export class Finance {
   private selectPeriod(app: string, periodId: string): void {
     if (this.app() !== app || this.periodId() !== periodId) {
       this.kind.set('Limit');
+      this.allocationDirty.set(false);
       this.ledger.set(null);
       this.budget.set(null);
     }
     this.app.set(app);
     this.periodId.set(periodId);
-  }
-
-  access(app: string, reasonText: string, enabled?: boolean): void {
-    const action = enabled == null ? 'Register' : enabled ? 'Enable' : 'Disable';
-    const epoch = this.session.epoch();
-    const serial = this.serial;
-    void this.session.run(async () => {
-      if (!await this.dialog.ask(action + ' ' + app + '?', reasonText, ['Cancel', action], this.destroy)) return;
-      if (!this.session.active(epoch, !this.destroy.destroyed && serial === this.serial)) return;
-      const path = 'applications/' + app;
-      if (enabled == null) await this.api.request(path + '/register', 'POST', { reasonText }, '', false, this.stop);
-      else await this.api.request(path + '/access', 'PUT', { enabled, reason: reasonText }, '', false, this.stop);
-      if (this.session.active(epoch, !this.destroy.destroyed && serial === this.serial)) this.refresh.emit('afterWrite');
-    });
   }
 
   edit(form: HTMLFormElement): void {
@@ -161,6 +147,7 @@ export class Finance {
       if (!this.session.active(epoch, !this.destroy.destroyed && serial === this.serial)) return;
       this.session.setNotice('Saved · ' + result.app + ' · ' + money(result.available) + ' available · ' + operationId);
       this.retry = undefined;
+      this.allocationDirty.set(false);
       this.refresh.emit('afterWrite');
     });
   }
@@ -179,6 +166,7 @@ export class Finance {
       await this.api.request('statements', 'POST', source, '', false, this.stop);
       if (!this.session.active(epoch, !this.destroy.destroyed && serial === this.serial)) return;
       this.session.setNotice('Statement recorded.');
+      this.statementDraft.set('');
       this.refresh.emit('afterWrite');
     });
   }
@@ -191,7 +179,38 @@ export class Finance {
         ' · ' + reasonText, ['Cancel', 'Release'], this.destroy)) return;
       if (!this.session.active(epoch, !this.destroy.destroyed && serial === this.serial)) return;
       await this.api.request('statements/' + item.id + '/release', 'POST', { reasonText }, '', false, this.stop);
-      if (this.session.active(epoch, !this.destroy.destroyed && serial === this.serial)) this.refresh.emit('afterWrite');
+      if (this.session.active(epoch, !this.destroy.destroyed && serial === this.serial)) {
+        this.setReleaseDraft(item.id, '');
+        this.refresh.emit('afterWrite');
+      }
     });
+  }
+
+  setReleaseDraft(id: number, value: string): void {
+    const next = { ...this.releaseDrafts() };
+    if (value) next[id] = value;
+    else delete next[id];
+    this.releaseDrafts.set(next);
+  }
+
+  async recoverChart(): Promise<void> {
+    const activeReleasable = this.releasable();
+    let hasReleaseDraft = false;
+    for (const [id, text] of Object.entries(this.releaseDrafts())) {
+      if (activeReleasable.has(Number(id)) && text.trim()) {
+        hasReleaseDraft = true;
+        break;
+      }
+    }
+    if (this.statementDraft().trim() || this.allocationDirty() || hasReleaseDraft) {
+      const ok = await this.dialog.ask(
+        'Reload page to retry chart?',
+        'You have unsaved statement, release, or allocation entries. Reloading will discard them.',
+        ['Stay', 'Reload and discard'],
+        this.destroy,
+      );
+      if (!ok) return;
+    }
+    reloadPage();
   }
 }

@@ -21,11 +21,11 @@
 
       @if (session.account()?.testRecipient) { <mb-test-message /> }
 
-      <form #filtersForm class="panel stack" (submit)="$event.preventDefault(); apply(filtersForm)">
-        <div class="filters">
-          <label>Search<input name="search" placeholder="Key or name" [value]="pageData.query['search'] ?? ''"></label>
+      <form #filtersForm class="mb-toolbar" (submit)="$event.preventDefault(); apply(filtersForm)">
+        <div class="mb-toolbar__row">
+          <label class="mb-toolbar__field">Search<input name="search" placeholder="Key or name" [value]="pageData.query['search'] ?? ''"></label>
           @for (filter of filters(); track filter.key) {
-            <label><span class="capitalize">{{ filter.key }}</span>
+            <label class="mb-toolbar__field"><span class="capitalize">{{ filter.key }}</span>
               <select [name]="filter.key">
                 <option value="">All</option>
                 @for (item of filter.values; track item) {
@@ -34,10 +34,10 @@
               </select>
             </label>
           }
-        </div>
-        <div class="actions">
-          <button type="submit" class="primary"><svg lucideSearch [size]="15" aria-hidden="true" /> Apply filters</button>
-          <button type="button" class="link" (click)="filtersForm.reset(); catalog.list({}, true)">Clear filters</button>
+          <div class="mb-toolbar__actions">
+            <button type="button" class="ghost" (click)="filtersForm.reset(); catalog.list({}, true)">Clear filters</button>
+            <button type="submit" class="primary"><svg lucideSearch [size]="15" aria-hidden="true" /> Apply filters</button>
+          </div>
         </div>
       </form>
 

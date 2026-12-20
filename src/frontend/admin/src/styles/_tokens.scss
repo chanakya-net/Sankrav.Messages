@@ -6,23 +6,24 @@
 :root {
   color-scheme: light;
 
-  --sk-bg: #f4f7f6;
+  --sk-bg: #f4f6f5;
   --sk-surface: #ffffff;
-  --sk-surface-2: #edf2f1;
-  --sk-surface-3: #e2eae8;
+  --sk-surface-2: #eef3f1;
+  --sk-surface-3: #e3ece9;
   --sk-rail: #ffffff;
-  --sk-border: #dce5e3;
-  --sk-border-strong: #c0cfcc;
+  --sk-border: #dce4e1;
+  --sk-border-strong: #bcc9c5;
+  --sk-control-border: #6b817c;
 
-  --sk-ink: #131c1d;
-  --sk-ink-2: #334345;
-  --sk-muted: #526466;
+  --sk-ink: #0d1f1c;
+  --sk-ink-2: #334a46;
+  --sk-muted: #526864;
   --sk-muted-on-surface-2: var(--sk-muted);
 
   --sk-primary: #00766b;
-  --sk-primary-hover: #005f56;
+  --sk-primary-hover: #005e55;
   --sk-primary-active: #004c45;
-  --sk-primary-soft: #e6f6f4;
+  --sk-primary-soft: #e4f4f1;
   --sk-primary-border: #9bdad1;
   --sk-primary-ink: #005850;
   --sk-primary-fg: #ffffff;
@@ -67,15 +68,23 @@
   --sk-backdrop: rgba(12, 18, 19, 0.5);
 
   --sk-touch-min: 2.5rem;
-  --sk-sidebar-w: 16rem;
-  --sk-topbar-h: 3.75rem;
+  --sk-sidebar-w: 15.5rem;
+  --sk-topbar-h: 3.625rem;
 
-  --sk-wa-bg: #e8efe8;
-  --sk-wa-header: #005857;
+  --sk-wa-bg: #efeae2;
+  --sk-wa-pattern: rgba(17, 27, 33, 0.045);
+  --sk-wa-header: #005c4b;
   --sk-wa-header-fg: #ffffff;
-  --sk-wa-frame: #1e293b;
+  --sk-wa-avatar: #00a884;
+  --sk-wa-verified: #25d366;
+  --sk-wa-date-bg: #ffffff;
+  --sk-wa-frame: #111827;
   --sk-wa-bubble: #ffffff;
-  --sk-wa-link: #00766b;
+  --sk-wa-ink: #111b21;
+  --sk-wa-muted: #667781;
+  --sk-wa-divider: #e9edef;
+  --sk-wa-link: #027eb5;
+  --sk-wa-tick: #53bdeb;
 }
 
 :root[data-theme='dark'] {
@@ -88,6 +97,7 @@
   --sk-rail: #101719;
   --sk-border: #233034;
   --sk-border-strong: #34464b;
+  --sk-control-border: #68838a;
 
   --sk-ink: #f1f6f5;
   --sk-ink-2: #cbd8d6;
@@ -130,12 +140,20 @@
   --sk-shadow-overlay: 0 24px 56px rgba(0, 0, 0, 0.65);
   --sk-backdrop: rgba(4, 6, 10, 0.72);
 
-  --sk-wa-bg: #0f1b19;
-  --sk-wa-header: #0d403b;
-  --sk-wa-header-fg: #ecfdf5;
+  --sk-wa-bg: #0b141a;
+  --sk-wa-pattern: rgba(255, 255, 255, 0.035);
+  --sk-wa-header: #1f2c34;
+  --sk-wa-header-fg: #e9edef;
+  --sk-wa-avatar: #00a884;
+  --sk-wa-verified: #25d366;
+  --sk-wa-date-bg: #182229;
   --sk-wa-frame: #2c3543;
-  --sk-wa-bubble: #182328;
-  --sk-wa-link: #53dcc6;
+  --sk-wa-bubble: #202c33;
+  --sk-wa-ink: #e9edef;
+  --sk-wa-muted: #8696a0;
+  --sk-wa-divider: #2a3942;
+  --sk-wa-link: #53bdeb;
+  --sk-wa-tick: #53bdeb;
 }
 
 @media screen {
@@ -147,6 +165,7 @@
     --sk-surface-3: color-mix(in srgb, var(--sk-ink) 10%, var(--sk-bg));
     --sk-border: color-mix(in srgb, var(--sk-ink) 16%, var(--sk-surface));
     --sk-border-strong: color-mix(in srgb, var(--sk-ink) 32%, var(--sk-surface));
+    --sk-control-border: color-mix(in srgb, var(--sk-ink) 52%, var(--sk-surface));
     --sk-ink-2: color-mix(in srgb, var(--sk-ink) 86%, var(--sk-surface));
     --sk-muted: color-mix(in srgb, var(--sk-ink) 72%, var(--sk-surface));
     --sk-primary-hover: color-mix(in srgb, var(--sk-primary) 86%, var(--sk-ink));
@@ -169,6 +188,7 @@
     --sk-primary-ink: color-mix(in srgb, var(--sk-primary) 90%, var(--sk-ink));
     --sk-primary-fg: var(--sk-bg);
     --sk-ring: color-mix(in srgb, var(--sk-primary) 35%, transparent);
+    --sk-control-border: color-mix(in srgb, var(--sk-ink) 50%, var(--sk-surface));
   }
 
   :root[data-palette='terracotta'] {
@@ -246,13 +266,32 @@
     --sk-surface-3: #e4e4e7;
     --sk-rail: #ffffff;
     --sk-border: #d4d4d8;
-    --sk-border-strong: #a1a1aa;
-    --sk-ink: #18181b;
+    --sk-border-strong: #71717a;
+    --sk-control-border: #52525b;
+    --sk-ink: #111827;
     --sk-ink-2: #27272a;
     --sk-muted: #52525b;
-    --sk-primary: #00766b;
-    --sk-primary-ink: #005850;
+    --sk-primary: #005f56;
+    --sk-primary-ink: #004c45;
+    --sk-primary-soft: #eef7f6;
+    --sk-primary-border: #5a9c94;
     --sk-primary-fg: #ffffff;
+    --sk-success: #065f46;
+    --sk-success-bg: #f0fdf4;
+    --sk-success-border: #6ee7b7;
+    --sk-success-fg: #065f46;
+    --sk-warn: #92400e;
+    --sk-warn-bg: #fffbeb;
+    --sk-warn-border: #f59e0b;
+    --sk-warn-fg: #92400e;
+    --sk-danger: #9f1239;
+    --sk-danger-bg: #fff1f2;
+    --sk-danger-border: #fb7185;
+    --sk-danger-fg: #9f1239;
+    --sk-info: #1e40af;
+    --sk-info-bg: #eff6ff;
+    --sk-info-border: #93c5fd;
+    --sk-info-fg: #1e40af;
     --sk-shadow-xs: none;
     --sk-shadow-sm: none;
     --sk-shadow-md: none;
