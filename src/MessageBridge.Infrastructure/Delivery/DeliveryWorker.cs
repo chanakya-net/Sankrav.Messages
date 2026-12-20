@@ -176,7 +176,7 @@ internal sealed class DeliveryWorker(IDbContextFactory<MessageBridgeDbContext> f
         var events = db.Set<DeliveryEvent>();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var rows = db.Database.IsRelational()
-            ? await events.FromSqlInterpolated($"""
+            ? await events.FromSql($"""
                 SELECT e.* FROM delivery_outbox e
                 WHERE e."Scope" = {settings.Scope} AND e."Published" IS NULL AND e."Due" <= {now}
                   AND e."Application" = ANY({routes})

@@ -34,7 +34,7 @@ internal sealed class ProjectionBatch(MessageBridgeDbContext db, CatalogSettings
         var set = db.Set<WhatsAppDispatch>();
         await LockBudgetsAsync(set, ids);
         var rows = db.Database.IsRelational()
-            ? await set.FromSqlInterpolated($"""
+            ? await set.FromSql($"""
                 SELECT * FROM whatsapp_dispatch WHERE "Scope" = {_scope} AND "Id" = ANY({ids})
                 ORDER BY "Id" FOR UPDATE SKIP LOCKED
                 """).ToListAsync(ct)

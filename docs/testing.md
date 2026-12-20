@@ -18,7 +18,7 @@ Complete reference for local unit tests, Docker-backed integration tests, covera
 
 ## Prerequisites
 
-- **.NET 10 SDK or later** (check with `dotnet --version`)
+- **.NET 11 SDK (11.0.101 or a later 11.0.1xx patch)** (check with `dotnet --version`)
 - **Git** for repository access and branch management
 - **Docker Desktop** (macOS/Windows) or **Docker daemon** (Linux) for integration tests only—unit tests run without containers
 
@@ -30,7 +30,7 @@ Verify .NET SDK version matches the project:
 dotnet --version
 ```
 
-Expected output: `10.0.xxx` or later.
+Expected output: `11.0.101` or a later 11.0.1xx patch.
 
 Restore all project dependencies:
 
@@ -44,7 +44,11 @@ Unit tests validate business logic, domain models, and handlers in isolation wit
 
 ### Run All Unit Tests
 
+Build the Angular client first so Admin host tests can serve the dashboard. Use Node.js 24.15+ (24.x) and Bun 1.4.5 from the repository root.
+
 ```bash
+bun install --frozen-lockfile --ignore-scripts
+bun run build
 dotnet test MessageBridge.UnitTests.slnf -c Release
 ```
 

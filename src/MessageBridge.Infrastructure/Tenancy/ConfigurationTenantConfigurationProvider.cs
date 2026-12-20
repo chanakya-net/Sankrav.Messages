@@ -29,7 +29,7 @@ public sealed class ConfigurationTenantConfigurationProvider : ITenantConfigurat
     {
         if (string.IsNullOrWhiteSpace(allowedTenantIds))
         {
-            return new HashSet<string>(StringComparer.Ordinal);
+            return [with(StringComparer.Ordinal)];
         }
 
         return allowedTenantIds

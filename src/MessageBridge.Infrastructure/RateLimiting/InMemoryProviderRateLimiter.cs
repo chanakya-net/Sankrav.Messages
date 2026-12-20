@@ -10,7 +10,7 @@ public sealed class InMemoryProviderRateLimiter : IProviderRateLimiter
 
     private readonly IOptions<ProviderRateLimitOptions> _options;
     private readonly object _lockObj = new();
-    private readonly Dictionary<string, WindowState> _windows = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, WindowState> _windows = [with(StringComparer.Ordinal)];
 
     public InMemoryProviderRateLimiter(IOptions<ProviderRateLimitOptions> options)
     {

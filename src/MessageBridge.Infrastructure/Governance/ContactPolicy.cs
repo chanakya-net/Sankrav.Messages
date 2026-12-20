@@ -20,7 +20,7 @@ public sealed class ContactPolicy(MessageBridgeDbContext db, CatalogSettings set
     {
         if (db.Database.IsRelational() && db.Database.CurrentTransaction != null)
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({recipient}, 8))");
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({recipient}, 8))");
         }
     }
 

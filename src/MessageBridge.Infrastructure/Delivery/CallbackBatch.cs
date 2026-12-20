@@ -23,7 +23,7 @@ public static class CallbackBatch
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(items);
         var data = JsonSerializer.Serialize(items);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO delivery_inbox ("Id","Scope","Sender","ProviderId","Reference","Kind","Code","ProviderTime",
                 "Received","Match","Due","Alerted","TemplateLocale","Billable")
             SELECT "Id","Scope","Sender","ProviderId","Reference","Kind","Code","ProviderTime",

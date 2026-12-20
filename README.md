@@ -4,13 +4,13 @@ The [Phase 3 runbook](docs/phase-3.md) covers delivery history, signed callbacks
 
 The [Phase 2 guide](docs/phase-2.md) covers the private local operator dashboard, shared utility templates, typed publisher, attachment registry, product links and rollback. See [local verification](docs/phase-2-verification.md) before enabling any test assets.
 
-WhatsApp and email confirmation messaging service built with .NET 10, RabbitMQ, and PostgreSQL.
+WhatsApp and email confirmation messaging service built with .NET 11, RabbitMQ, and PostgreSQL.
 
 ## Quick Start
 
 ### Prerequisites
 
-- **.NET 10 SDK or later** (required)
+- **.NET 11 SDK (11.0.101 or a later 11.0.1xx patch)** (required)
 - **Git** (required)
 - **Node.js 24.15+ (24.x) and Bun 1.4.5** for the [Angular Admin client](src/frontend/admin/README.md) and Admin host tests
 - **Docker & Docker Compose** (optional, for local application development; integration tests use Testcontainers)

@@ -27,7 +27,7 @@ public static class RecoveryGate
         var now = DateTimeOffset.UtcNow;
         if (db.Database.IsRelational())
         {
-            var inserted = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            var inserted = await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO sender_incident ("Id","Scope","Sender","Code","Opened")
                 VALUES ({id},{settings.Scope},{attempt.SenderId},{attempt.ProviderCode},{now}) ON CONFLICT DO NOTHING
                 """);

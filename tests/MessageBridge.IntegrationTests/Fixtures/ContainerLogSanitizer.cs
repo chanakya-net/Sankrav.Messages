@@ -68,7 +68,7 @@ internal static partial class ContainerLogSanitizer
         NpgsqlConnectionStringBuilder builder;
         try
         {
-            builder = new NpgsqlConnectionStringBuilder(connectionString);
+            builder = [with(connectionString)];
         }
         catch (ArgumentException)
         {

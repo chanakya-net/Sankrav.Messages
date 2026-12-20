@@ -88,7 +88,7 @@ public sealed partial class TemplateCatalog(MessageBridgeDbContext db, CatalogSe
         var tx = await db.Database.BeginTransactionAsync();
         if (db.Database.IsRelational())
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({settings.Scope}, 0))");
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({settings.Scope}, 0))");
         }
         return tx;
     }

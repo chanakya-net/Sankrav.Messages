@@ -145,7 +145,7 @@ public sealed class ReportingTests(IntegrationEnvironmentFixture fixture) : Gove
         await using (var owner = new MessageBridgeDbContext(_options))
         await using (await owner.Database.BeginTransactionAsync())
         {
-            await owner.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({_settings.Scope}, 31))");
+            await owner.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({_settings.Scope}, 31))");
             var job = new ReportJob(db, _settings);
             (await job.RefreshAsync(false, default)).ShouldBe(0);
             var error = await Should.ThrowAsync<InvalidOperationException>(() => job.RefreshAsync(true, default));

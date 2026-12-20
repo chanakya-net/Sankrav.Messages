@@ -93,7 +93,7 @@ public sealed class ProductionTransportContractTests
     }
 
     [Fact]
-    public void Registration_Production_PlaintextRejected_WithoutSecret()
+    public async Task Registration_Production_PlaintextRejected_WithoutSecret()
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -106,8 +106,8 @@ public sealed class ProductionTransportContractTests
         services.AddMessageBridgeMassTransit(configuration);
 
         using var provider = services.BuildServiceProvider();
-        var exception = Should.Throw<OptionsValidationException>(
-            () => provider.GetRequiredService<IStartupValidator>().Validate());
+        var exception = await Should.ThrowAsync<OptionsValidationException>(
+            async () => await provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(CancellationToken.None));
 
         exception.Message.ShouldNotContain(SecretConnectionString);
         exception.Message.ShouldNotContain("super-secret");

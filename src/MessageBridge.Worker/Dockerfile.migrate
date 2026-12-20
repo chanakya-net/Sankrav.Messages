@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1.7
 
-ARG DOTNET_SDK_IMAGE_DIGEST=75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e
-ARG DOTNET_RUNTIME_DEPS_IMAGE_DIGEST=6c24e072639199a4011f1d8538c104c80b4fb18bc950af1d649fa30360f16d9f
+ARG DOTNET_SDK_IMAGE_DIGEST=2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01
+ARG DOTNET_RUNTIME_DEPS_IMAGE_DIGEST=ee7af22fb00fc1e27e196ccf9956821f1afb9325e1efd0f80382f8b3ac5e7d6d
 
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0@sha256:${DOTNET_SDK_IMAGE_DIGEST} AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0@sha256:${DOTNET_SDK_IMAGE_DIGEST} AS build
 ARG BUILDARCH
 ARG TARGETARCH
 WORKDIR /src
@@ -39,7 +39,7 @@ RUN case "${TARGETARCH}" in \
     && \
     DOTNET_NOLOGO=1 dotnet build src/MessageBridge.Infrastructure/MessageBridge.Infrastructure.csproj --no-restore --configuration Release \
     && \
-    design_time_output=src/MessageBridge.Infrastructure/bin/Release/net10.0 \
+    design_time_output=src/MessageBridge.Infrastructure/bin/Release/net11.0 \
     && mkdir -p "$design_time_output/$migration_runtime" \
     && find "$design_time_output" -maxdepth 1 -type f -exec cp {} "$design_time_output/$migration_runtime"/ \; \
     && \
@@ -54,7 +54,7 @@ RUN case "${TARGETARCH}" in \
       --output /out/migrate \
       --force
 
-FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/runtime-deps:10.0-alpine3.25-extra@sha256:${DOTNET_RUNTIME_DEPS_IMAGE_DIGEST} AS runtime-deps
+FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/runtime-deps:11.0-alpine3.25-extra@sha256:${DOTNET_RUNTIME_DEPS_IMAGE_DIGEST} AS runtime-deps
 RUN --mount=type=bind,source=eng/container-rootfs.sh,target=/prepare.sh sh /prepare.sh
 
 FROM scratch AS runtime

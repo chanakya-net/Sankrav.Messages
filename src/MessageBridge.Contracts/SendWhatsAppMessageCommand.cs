@@ -39,7 +39,7 @@ public sealed class WhatsAppCommandJsonConverter : JsonConverter<SendWhatsAppMes
     {
         ArgumentNullException.ThrowIfNull(value);
         JsonSerializer.Serialize(writer, new WireMessage(value.MessageId, value.TenantId, value.RecipientPhoneNumber,
-            value.TemplateName, value.TemplateLanguage, new(value.TemplateParameters), value.CorrelationId,
+            value.TemplateName, value.TemplateLanguage, [with(value.TemplateParameters)], value.CorrelationId,
             value.RequestedAtUtc), options);
     }
 }

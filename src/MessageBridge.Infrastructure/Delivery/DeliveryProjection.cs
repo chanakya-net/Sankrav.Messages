@@ -40,7 +40,7 @@ public static class DeliveryProjection
         var scope = settings.Scope;
         var inbox = db.Set<DeliveryItem>();
         var pending = db.Database.IsRelational()
-            ? await inbox.FromSqlInterpolated($"""
+            ? await inbox.FromSql($"""
                 SELECT * FROM (SELECT * FROM delivery_inbox WHERE "Scope" = {scope} AND "Match" = 'Waiting'
                     AND "Due" <= {now} ORDER BY "Due", "Id" LIMIT 100 FOR UPDATE SKIP LOCKED) work
                 WHERE pg_try_advisory_xact_lock(hashtextextended("ProviderId", 3))
@@ -115,7 +115,7 @@ public static class DeliveryProjection
         ArgumentNullException.ThrowIfNull(db);
         if (db.Database.IsRelational())
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM whatsapp_dispatch WHERE \"Id\" = {id} FOR UPDATE", token);
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM whatsapp_dispatch WHERE \"Id\" = {id} FOR UPDATE", token);
         }
     }
 
