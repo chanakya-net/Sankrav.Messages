@@ -1,4 +1,5 @@
-import { sections } from './access';
+import { computed, linkedSignal, type Signal } from '@angular/core';
+import { sectionFromLocation, sections } from './access';
 
 const paths = new Set<string>(sections.map(([key]) => key));
 
@@ -49,4 +50,16 @@ export class SectionHistory {
     this.active = popped ?? this.active + 1;
     if (popped == null) this.remember();
   }
+}
+
+// Resolve the return page before the first authenticated render, including a reset + restore
+// within a single frame. Periodic status refreshes of the same session preserve local navigation.
+export function workspaceNavigation(account: Signal<unknown>, generation: Signal<number>) {
+  const source = computed(() => account() ? generation() : -generation());
+  return {
+    section: linkedSignal({ source, computation: sectionFromLocation }),
+    initial: linkedSignal({ source, computation: () => '' }),
+    exceptionApp: linkedSignal({ source, computation: () => '' }),
+    deliveryOpen: linkedSignal({ source, computation: () => false }),
+  };
 }

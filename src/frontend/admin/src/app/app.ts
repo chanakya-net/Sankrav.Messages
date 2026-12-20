@@ -4,7 +4,6 @@ import {
   Component,
   computed,
   inject,
-  signal,
   viewChild,
   type ElementRef,
 } from '@angular/core';
@@ -20,7 +19,8 @@ import {
   LucideWallet,
 } from '@lucide/angular';
 import { SankravThemeService } from './core/sankrav-theme.service';
-import { SectionHistory } from './core/section-history';
+import { takeInvitation } from './core/invitation';
+import { SectionHistory, workspaceNavigation } from './core/section-history';
 import { navigation, sectionFromLocation } from './core/access';
 import { Join } from './features/team/join';
 import { Team } from './features/team/team';
@@ -73,7 +73,7 @@ interface DeliveryRef {
   templateUrl: './app.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    '(window:pagehide)': 'state.reset()',
+    '(window:pagehide)': 'forgetInvitation(); state.reset()',
     '(window:pageshow)': '$event.persisted && session.start()',
     '(window:beforeunload)': 'state.dirty() ? $event.preventDefault() : undefined',
     '(window:hashchange)': 'session.receiveInvitation()',
@@ -86,6 +86,7 @@ export class App {
   readonly session = inject(SessionFacade);
   readonly state = this.session.state;
   readonly dialog = inject(Dialog);
+  readonly join = viewChild(Join);
   readonly modal = viewChild<ElementRef<HTMLDialogElement>>('modal');
   readonly alert = viewChild<ElementRef<HTMLElement>>('alert');
   readonly topbar = viewChild<ElementRef<HTMLElement>>('topbar');
@@ -104,10 +105,11 @@ export class App {
     return this.choices().some(([key]) => key === this.section());
   });
 
-  readonly section = signal(sectionFromLocation());
-  readonly initial = signal('');
-  readonly exceptionApp = signal('');
-  readonly deliveryOpen = signal(false);
+  private readonly navigation = workspaceNavigation(this.state.account, this.state.generation);
+  readonly section = this.navigation.section;
+  readonly initial = this.navigation.initial;
+  readonly exceptionApp = this.navigation.exceptionApp;
+  readonly deliveryOpen = this.navigation.deliveryOpen;
   readonly sectionTitle = computed(() => {
     const active = this.section();
     if (active === 'history') return 'Delivery history';
@@ -116,7 +118,6 @@ export class App {
     }
     return 'Workspace';
   });
-  private wasSignedIn = false;
   private readonly history = new SectionHistory();
 
   skipToMain(event: Event): void {
@@ -162,23 +163,22 @@ export class App {
     else change();
   }
 
+  forgetInvitation(): void {
+    takeInvitation();
+    this.join()?.forget();
+  }
+
   syncFromUrl(): void {
+    const next = sectionFromLocation();
     if (this.state.account()) {
-      this.history.pop(sectionFromLocation(), this.section(), (next, popped) => this.navigate(next, '', false, popped));
+      this.history.pop(next, this.section(), (section, popped) => this.navigate(section, '', false, popped));
+    } else {
+      if (next !== 'join') this.forgetInvitation();
+      this.section.set(next);
     }
   }
 
   constructor() {
-    afterRenderEffect(() => {
-      const signedIn = !!this.state.account();
-      if (signedIn !== this.wasSignedIn) {
-        this.section.set(sectionFromLocation());
-        this.initial.set('');
-        this.exceptionApp.set('');
-        this.deliveryOpen.set(false);
-      }
-      this.wasSignedIn = signedIn;
-    });
     afterRenderEffect(onCleanup => onCleanup(observeStickyOffset(this.topbar()?.nativeElement)));
     afterRenderEffect(() => {
       const dialog = this.modal()?.nativeElement;

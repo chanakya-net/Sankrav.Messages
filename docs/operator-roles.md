@@ -1,5 +1,7 @@
 # Dashboard roles and invitations
 
+See [local verification by acceptance case](operator-verification.md) for the tested scope and release checks.
+
 An Admin grants Template Manager access in **People and access**. Use a unique lowercase alias and a
 short non-sensitive reason. Confirm the displayed workspace. Copy the private link and the 12-character
 code separately. Share them through different trusted channels with the same colleague. No email is

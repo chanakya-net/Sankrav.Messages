@@ -8,8 +8,9 @@ subject to [federation gates](federation-evidence.md) and [role cutover](operato
 
 - **Browser** means Chromium with real local Sankrav Identity Host, Worker, PostgreSQL, MFA, pinned
   public keys, the Messaging Admin API and Angular. The standard issuer and callback names used
-  isolated loopback port mappings. Two fresh synthetic users enrolled through the account portal.
-  Only the first received independent Admin approval. The second joined through the dashboard.
+  isolated loopback port mappings. Four synthetic users enrolled through the account portal.
+  Only the first received independent Admin approval. Three joined through dashboard invitations,
+  including one who took the registration detour during sign-in.
   Blue used the local empty simulated WABA on `oa-messaging-admin-1` and `oa-operator-replica`.
   Green used a separate synthetic WABA on `oa-green`. Each had ten seeded template revisions.
   Browser sizes included 1440×900 and 390×844. Sanitized local captures are in
@@ -29,7 +30,7 @@ subject to [federation gates](federation-evidence.md) and [role cutover](operato
 | AC04 | HTTP. Unexpected fields including role rejected before creation. |
 | AC05 | Browser, UI and HTTP. Five misses alternating replicas returned 400 and the next valid pair returned 429. Fixed clock tests verified the 15-minute reset. |
 | AC06 | Browser. One accepted invitation, one manager, both technical receipts and zero manager enrollment rows. |
-| AC07 | Browser registration and MFA enrollment before redemption. UI and HTTP cover cancellation and incomplete authentication. The registration detour mid-join was not exercised end to end. |
+| AC07 | Browser. Started Join, followed Create Account from Identity, verified email through the local sink, enrolled TOTP, then reopened the same link and reached Templates. UI and HTTP cover cancellation and incomplete authentication. |
 | AC08 | Browser. Fresh independent manager sign-in on the second replica after restore. Simulated expiry and contact changes tested separately. |
 | AC09 | Browser. Replaced credentials, mixed code and revoked pair rejected. Fixed clock tests cover exact expiry. |
 | AC10 | DB. Competing account completions produced one manager and one session. Both replays failed. |
@@ -62,7 +63,7 @@ subject to [federation gates](federation-evidence.md) and [role cutover](operato
 | AC37 | Browser on two replicas. Disable invalidated access immediately. DB held a real edit at final validation and verified rollback. |
 | AC38 | Browser. Restore preserved the manager and rejected the prior session with 401. Fresh sign-in worked. |
 | AC39 | DB. Competing transitions and forced audit failure verified transactional rollback and version fencing. |
-| AC40 | HTTP and UI. Actor and target, safe audit projections and leak markers. No invitation header or fragment markers appeared in local host logs. External proxy and APM capture remain unverified. |
+| AC40 | HTTP and UI. Actor and target, safe audit projections and leak markers. No invitation header or fragment markers appeared in sampled local host logs. External proxy and APM capture remain unverified. |
 | AC41 | DB. Upgrade invalidated old attempts, proofs and sessions. Restored simulation copy mapped one reviewed Admin, then zero on repeat and zero for a manager. |
 | AC42 | Browser. Second role-aware replica with both switches off rejected redemption and enforced manager denials. Schema downgrade refused. Full hosted ingress failover remains unverified. |
 | AC43 | Admin browser journeys and regression suites for product credentials, dispatch, budgets, webhooks and publishers. |

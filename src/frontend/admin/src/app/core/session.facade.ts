@@ -41,8 +41,8 @@ export class SessionFacade {
   receiveInvitation(): void {
     if (location.pathname !== '/join' || !location.hash) return;
     captureInvitation();
-    if (this.state.account()) takeInvitation();
-    else if (!this.state.pending()) this.start();
+    if (this.state.account() || this.state.retryLogout()) takeInvitation();
+    else this.start();
   }
 
   start(signedOut = false, pendingLogout = false): void {
@@ -88,8 +88,8 @@ export class SessionFacade {
       const session = await this.api.request<Session>('/v1/session', 'GET', undefined, true);
       if (epoch !== this.state.epoch()) return;
       this.lastActivity = -Infinity;
-      takeInvitation();
       this.state.authorize(session);
+      takeInvitation();
     } catch (error) {
       if (error instanceof Failure && requiresLogin(error)) await this.state.login();
       else throw error;
@@ -160,6 +160,7 @@ export class SessionFacade {
     const description = 'End the shared Sankrav session on this device across connected products?'
       + (this.state.dirty() ? ' Unsaved edits will be lost.' : '');
     if (!retry && !await this.dialog.ask('Sign out on this device?', description, ['Stay', 'Sign out'])) return;
+    takeInvitation();
     clearAttempt();
     history.replaceState(history.state, '', '/sign-in?logout=1');
     this.state.signOutState(true);

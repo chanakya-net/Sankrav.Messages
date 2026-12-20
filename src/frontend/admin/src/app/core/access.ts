@@ -49,7 +49,8 @@ export function sectionFromLocation(): string {
 }
 
 export function denied(error: Failure): boolean {
-  return error.status === 403 && error.message === 'PermissionDenied';
+  return error.status === 403 &&
+    ['PermissionDenied', 'Session changed.', 'Access changed before commit.'].includes(error.message);
 }
 
 export function requiresLogin(error: Failure): boolean {

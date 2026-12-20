@@ -109,7 +109,7 @@
       <div class="activity-notice" id="activity-notice" role="status">{{ state.activity() }}</div>
 
       <div [hidden]="state.unavailable()" [attr.inert]="state.unavailable() ? '' : null">
-        @for (user of [account]; track user.sessionId ?? user.expires) {
+        @for (generation of [state.generation()]; track generation) {
           @if (section() === 'join') {
             <section class="panel stack">
               <h1>Already signed in as {{ account.login }}</h1>
@@ -249,7 +249,7 @@
             <p class="muted">Complete sign-out to clear this operator session.</p>
             <div><button type="button" class="primary" [disabled]="state.pending()" (click)="session.signOut()">Retry sign-out</button></div>
           </div>
-        } @else if (state.environment() && location.pathname === '/join') {
+        } @else if (state.environment() && section() === 'join') {
           @for (generation of [state.epoch()]; track generation) { <mb-join /> }
         } @else if (state.environment()) {
           @defer (on immediate) {

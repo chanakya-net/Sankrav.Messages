@@ -41,11 +41,13 @@ interface State {
   retryLogout: boolean;
   denied: boolean;
   epoch: number;
+  generation: number;
 }
 
 const initial: State = {
   account: null, environment: '', enrollmentPortal: null, error: '', retry: false, issues: [], notice: '', activity: '',
   dirty: false, pending: false, unavailable: false, proofRequired: false, retryLogout: false, denied: false, epoch: 0,
+  generation: 0,
 };
 
 export const SessionStore = signalStore(
@@ -63,7 +65,8 @@ export const SessionStore = signalStore(
       // The sign-out endpoint validates the signed-in token even when retrying a failed request.
       if (!retryLogout) api.csrf = '';
       dialog.close();
-      patchState(store, { ...initial, epoch: store.epoch() + 1 });
+      // Reset remounts protected views. A temporary suspension only cancels requests via epoch.
+      patchState(store, { ...initial, epoch: store.epoch() + 1, generation: store.generation() + 1 });
     },
     clear() {
       patchState(store, { denied: false, error: '', issues: [], retry: false, notice: '', proofRequired: false });
