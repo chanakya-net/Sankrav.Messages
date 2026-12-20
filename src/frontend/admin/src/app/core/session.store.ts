@@ -89,17 +89,22 @@ export const SessionStore = signalStore(
     dirtyState(dirty: boolean) {
       patchState(store, { dirty });
     },
-    async login(notice = '', joinCallback = false) {
+    async login(notice = '', joinCallback?: 'enrollment' | 'unavailable') {
       const epoch = store.epoch();
       const data = await api.request<Bootstrap>('/auth/start');
       if (store.epoch() !== epoch) return;
       api.csrf = data.csrf;
       const resumeInvitation = data.resumeInvitation === true && hasJoinTab();
       if (!resumeInvitation && (joinCallback || location.pathname === '/join')) clearAttempt();
-      const resumeCallback = joinCallback && resumeInvitation;
-      if (resumeCallback) history.replaceState(history.state, '', '/join');
+      const resumeCallback = !!joinCallback && resumeInvitation;
+      if (resumeCallback) {
+        history.replaceState(history.state, '', '/join');
+        notice = joinCallback === 'unavailable'
+          ? 'Sign-in is temporarily unavailable. Your invitation is still open. Try again shortly.' : '';
+      }
       patchState(store, {
-        environment: data.environment, notice: resumeCallback ? '' : notice, resumeInvitation, resumeCallback,
+        environment: data.environment, resumeInvitation, resumeCallback,
+        notice,
         enrollmentPortal: portalPage(data.accountPortal, '/Account/Security'),
         creationPortal: portalPage(data.accountPortal, '/Account/Create'),
         localInbox: mailpitLink(data.localInbox),

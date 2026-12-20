@@ -76,7 +76,7 @@ export class SessionFacade {
         ? 'Enroll an authenticator in Sankrav Account before signing in to Sankrav Messages.'
         : 'Sign-in could not be completed. Continue again.';
       await this.state.login(message + ' If you were joining, reopen your original invitation link.',
-        query.get('error') === 'mfa_enrollment');
+        query.get('error') === 'mfa_enrollment' ? 'enrollment' : undefined);
       return;
     }
     if (location.pathname !== '/join' || !hasJoinTab()) clearAttempt();
@@ -154,7 +154,7 @@ export class SessionFacade {
         clearAttempt();
         throw error;
       }
-      await this.state.login('Sign-in is temporarily unavailable. Reopen the invitation email to try again.', true);
+      await this.state.login('Sign-in is temporarily unavailable. Reopen the invitation email to try again.', 'unavailable');
       return;
     }
     if (epoch !== this.state.epoch()) return;
@@ -166,7 +166,7 @@ export class SessionFacade {
       if (epoch === this.state.epoch()) this.channel.postMessage('changed');
       return;
     }
-    await this.state.login(completionNotice(result), retry);
+    await this.state.login(completionNotice(result), retry ? 'unavailable' : undefined);
   }
 
   async signOut(): Promise<void> {

@@ -25,7 +25,7 @@ import { navigation, sectionFromLocation } from './core/access';
 import { Join } from './features/team/join';
 import { Team } from './features/team/team';
 import { Summaries } from './features/operations/summaries';
-import { portalPage } from './core/identity-navigation';
+import { clearAttempt, portalPage } from './core/identity-navigation';
 import { SessionFacade } from './core/session.facade';
 import { SignIn } from './features/sign-in/sign-in';
 import { Templates } from './features/templates/templates';
@@ -173,7 +173,11 @@ export class App {
     if (this.state.account()) {
       this.history.pop(next, this.section(), (section, popped) => this.navigate(section, '', false, popped));
     } else {
-      if (next !== 'join') this.forgetInvitation();
+      if (next !== 'join') {
+        this.forgetInvitation();
+        clearAttempt();
+        if (this.state.resumeInvitation()) this.session.start();
+      }
       this.section.set(next);
     }
   }
