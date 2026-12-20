@@ -4,6 +4,7 @@ using MessageBridge.Contracts.V2;
 using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Delivery;
 using MessageBridge.Infrastructure.Governance;
+using MessageBridge.Infrastructure.Identity;
 using MessageBridge.Infrastructure.Persistence;
 using MessageBridge.IntegrationTests.Fixtures;
 using MessageBridge.IntegrationTests.Persistence;
@@ -109,6 +110,21 @@ public sealed class GovernanceTestsReview(IntegrationEnvironmentFixture fixture)
         Worker(db).MerchantMatches(request).ShouldBeTrue();
         fields[0].Value = "Other Store";
         Worker(db).MerchantMatches(request).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Operator_commit_lock_is_independent_of_dispatch_and_serializes_other_identity_work()
+    {
+        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        var db = scenario.DbContext;
+        await SetupAsync(db);
+        await using var peer = new MessageBridgeDbContext(_options);
+        peer.Database.SetCommandTimeout(3);
+        await using var held = await IdentityLock.BeginAsync(db, _settings.Scope, default);
+        await using var catalog = await new TemplateCatalog(peer, _settings).LockAsync();
+        var acquired = await peer.Database.SqlQuery<bool>(
+            $"SELECT pg_try_advisory_xact_lock(hashtextextended({_settings.Scope}, 10)) AS \"Value\"").SingleAsync();
+        acquired.ShouldBeFalse();
     }
 
     [Fact]

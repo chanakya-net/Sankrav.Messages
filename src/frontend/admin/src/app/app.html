@@ -47,10 +47,13 @@
               <svg lucideUser [size]="14" aria-hidden="true" />
               <span>{{ account.login }}</span>
             </span>
+            @if (portalPage(account.accountPortal, '/Account/Devices'); as portal) {
+              <a [href]="portal" target="_blank" rel="noopener noreferrer">Sign out everywhere</a>
+            }
             <mb-theme-toggle />
             <button type="button" [disabled]="state.pending()" (click)="session.signOut()">
               <svg lucideLogOut [size]="15" aria-hidden="true" />
-              <span>Sign out</span>
+              <span>Sign out on this device</span>
             </button>
           </div>
         </div>
@@ -63,13 +66,18 @@
             @for (issue of state.issues(); track $index) {
               <button type="button" (click)="focus(issue.field)">{{ issue.field }} · {{ issue.message }}</button>
             }
-            @if (state.retry()) { <button type="button" (click)="reload()">Reload saved state</button> }
+            @if (state.proofRequired()) {
+              <button type="button" (click)="session.reauthenticate()">Verify with Sankrav Account</button>
+            } @else if (state.retry()) {
+              <button type="button" (click)="state.unavailable() ? session.retryVerification() : reload()">Reload saved state</button>
+            }
           </div>
         }
         <div class="notice" role="status">{{ state.notice() }}</div>
         <div class="activity-notice" id="activity-notice" role="status">{{ state.activity() }}</div>
 
-        @for (user of [account]; track user) {
+        <div [hidden]="state.unavailable()" [attr.inert]="state.unavailable() ? '' : null">
+        @for (user of [account]; track user.sessionId ?? user.expires) {
           @switch (section()) {
             @case ('history') { <mb-delivery [initial]="initial()" /> }
             @case ('templates') { <div (timeline)="timeline($event)"><mb-templates /></div> }
@@ -85,6 +93,7 @@
             }
           }
         }
+        </div>
       </main>
     </div>
   </div>
@@ -117,7 +126,7 @@
           <div class="panel stack">
             <h1>Sign-out interrupted</h1>
             <p class="muted">Complete sign-out to clear this operator session.</p>
-            <div><button type="button" class="primary" (click)="session.signOut()">Retry sign-out</button></div>
+            <div><button type="button" class="primary" [disabled]="state.pending()" (click)="session.signOut()">Retry sign-out</button></div>
           </div>
         } @else if (state.environment()) {
           <mb-sign-in />

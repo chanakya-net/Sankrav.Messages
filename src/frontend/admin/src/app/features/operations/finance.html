@@ -13,6 +13,9 @@
     </button>
   </div>
 
+  @if (stale()) {
+    <p class="mb-warn-box" role="status">Protected financial details may be out of date. Use Refresh balances to verify them.</p>
+  }
   <section class="panel stack">
     <div class="grid">
       <label>Application<select #productList [value]="app()" (change)="load(productList.value)">

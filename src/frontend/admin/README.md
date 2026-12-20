@@ -31,8 +31,10 @@ Failed runs keep local traces and screenshots under `.ui-audit/test-results`.
 
 For a separate end-to-end check against the real Admin host, follow the [local catalog setup](../../../docs/phase-2.md) to migrate a disposable database and seed a
 simulation. For the browser test, install Chromium with `bun x playwright install chromium` or point
-`MB_CHROMIUM` to a compatible executable. Set `MB_TEST_OPERATOR` and `MB_TEST_PASSWORD` for the
-temporary operator, then run `bun run test:browser`. It defaults to `https://localhost:5187`.
+`MB_CHROMIUM` to a compatible executable. Set `MB_TEST_IDENTITY_IDENTIFIER`, `MB_TEST_IDENTITY_PASSWORD` and `MB_TEST_IDENTITY_TOTP_SECRET` for an
+independently approved synthetic Sankrav Account, then run `bun run test:browser`. The browser tests use
+`https://messages.sankrav.test:5187` and `https://accounts.sankrav.test:8443` with trusted TLS.
+See the [federation guide](../../../docs/federation.md).
 The test modifies simulated templates and product access. Use only an isolated local simulation.
 
 ## Frontend conventions
@@ -41,8 +43,8 @@ The test modifies simulated templates and product access. Use only an isolated l
   ESLint rejects inline component templates, including templates held in a TypeScript constant.
 - Put shared HTTP and session handling in `app/core` and reusable presentation helpers in `app/shared`.
   The session facade owns browser events and hands state to NgRx SignalStore. Each authenticated
-  catalog has a separate store and facade. Edit a local copy of the saved draft. Keep passwords,
-  sample files and CSRF tokens out of the stores.
+  catalog has a separate store and facade. Edit a local copy of the saved draft. The browser never
+  accepts an operator password or provider token. Keep sample files, tab secrets and CSRF tokens out of the stores.
 - Use the existing SCSS theme, Tailwind utilities, Spartan Brain controls and Lucide icons.
   Global styles are linked externally to respect the Admin content security policy.
 - TypeScript limits are 500 lines per file, 80 per function, 20 functions per file including

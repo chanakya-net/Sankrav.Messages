@@ -1,6 +1,6 @@
 # Send a WhatsApp test message locally
 
-Use the standalone MetaTest project for real WhatsApp messages to one verified recipient. Plain `docker compose up` keeps the simulation on port 5187. The two projects can run together. MetaTest has separate PostgreSQL, RabbitMQ, operator credentials, cookies and persistent volumes. Do not combine the two Compose files with multiple `-f` flags.
+Use the standalone MetaTest project for real WhatsApp messages to one verified recipient. The simulation stack stays on port 5187. The two projects can run together. MetaTest has separate PostgreSQL, RabbitMQ, operator mappings, Identity client, event stream, cookies and persistent volumes. Keep simulation and MetaTest separated. Apply only the matching identity overlay to each project.
 
 ## Configure once
 
@@ -12,16 +12,23 @@ Use Docker Compose with support for `!override` and `!reset`, Bash and OpenSSL. 
 
 Enter the test WhatsApp Business Account ID, the Phone Number ID (check it again against the test sender when prompted), and the verified recipient in international format with a leading `+`. Leave App ID blank for text tests. Enter a temporary token for that account with `whatsapp_business_messaging` for sends and `whatsapp_business_management` for catalog access. The token prompt hides input.
 
-The helper generates local keys and passwords and refuses to overwrite `.env.metatest`. Keep this private file on your machine. Git and Docker builds ignore it, but anyone with Docker access can inspect container environment values. Avoid sharing resolved Compose output. When a token expires, replace only `MB_META_TOKEN` in the file and rerun the startup command. Preserve the generated credentials for existing volumes.
+The helper generates local broker/database credentials and keys and refuses to overwrite `.env.metatest`. Keep this private file on your machine. Git and Docker builds ignore it, but anyone with Docker access can inspect container environment values. Avoid sharing resolved Compose output. When a token expires, replace only `MB_META_TOKEN` in the file and rerun the startup command. Preserve the generated credentials for existing volumes.
 
 ## Start and sign in
 
+Configure the independent `messages-metatest` product and confidential web client, trusted named
+HTTPS origin, event receiver and purpose-specific Identity secrets using [Identity federation](federation.md).
+A simulation operator approval does not automatically authorize MetaTest.
+
 ```sh
-docker compose --env-file .env.metatest -f docker-compose.metatest.yml up --build -d --wait
-docker compose --env-file .env.metatest -f docker-compose.metatest.yml exec -T admin cat /local/initial-password
+docker compose --env-file .env.metatest -f docker-compose.metatest.yml -f docker-compose.identity-metatest.yml up --build -d --wait
 ```
 
-Open [MetaTest templates](https://localhost:5188/templates) using the local self-signed certificate. Sign in as `local-admin` with the generated password. Startup creates the metatest product and starts the UI, API, migrations, database, broker and worker. Startup does not request a test send.
+Open [MetaTest templates](https://messages-meta.sankrav.test:5188/templates), select
+**Continue with Sankrav Account**, and use an approved, MFA-enrolled synthetic operator in the
+MetaTest scope. Unknown accounts receive a pending reference for independent deployment approval.
+Authentication testing creates no test sends. Startup creates the metatest product and starts
+the UI, API, migrations, database, broker and worker.
 
 ## Send and check status
 
@@ -38,7 +45,7 @@ For dynamic links, set `MB_META_LINK_PREFIX` to a trusted HTTPS prefix before th
 ## Stop and retain data
 
 ```sh
-docker compose --env-file .env.metatest -f docker-compose.metatest.yml down
+docker compose --env-file .env.metatest -f docker-compose.metatest.yml -f docker-compose.identity-metatest.yml down
 ```
 
 ## Utility template validation

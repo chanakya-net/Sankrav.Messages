@@ -18,6 +18,7 @@ import {
   LucideWallet,
 } from '@lucide/angular';
 import { SankravThemeService } from './core/sankrav-theme.service';
+import { portalPage } from './core/identity-navigation';
 import { SessionFacade } from './core/session.facade';
 import { SignIn } from './features/sign-in/sign-in';
 import { Templates } from './features/templates/templates';
@@ -61,6 +62,7 @@ function sectionFromLocation(): string {
 })
 export class App {
   readonly theme = inject(SankravThemeService);
+  readonly portalPage = portalPage;
   readonly session = inject(SessionFacade);
   readonly state = this.session.state;
   readonly dialog = inject(Dialog);
@@ -88,7 +90,7 @@ export class App {
   }
 
   navigate(section: string, id = '', push = true): void {
-    if (this.state.pending() || this.section() === section) return;
+    if (this.state.pending() || this.state.unavailable() || this.section() === section) return;
     const change = () => {
       this.state.clear();
       this.state.dirtyState(false);
@@ -113,7 +115,7 @@ export class App {
   constructor() {
     afterRenderEffect(() => {
       const signedIn = !!this.state.account();
-      if (!signedIn && this.wasSignedIn) {
+      if (signedIn !== this.wasSignedIn) {
         this.section.set(sectionFromLocation());
         this.initial.set('');
       }

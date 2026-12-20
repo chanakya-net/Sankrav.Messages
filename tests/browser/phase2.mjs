@@ -2,24 +2,35 @@
 import { strict as assert } from 'node:assert'
 import { randomBytes } from 'node:crypto'
 import { chromium } from 'playwright'
+import { browserOptions, signInWithIdentity, simulationOrigin } from './identity-sign-in.mjs'
 
-const origin = new URL(process.env.MB_TEST_ORIGIN || 'https://localhost:5187')
-assert.equal(origin.protocol, 'https:')
-assert.ok(['127.0.0.1', 'localhost'].includes(origin.hostname))
-const account = process.env.MB_TEST_OPERATOR
-const password = process.env.MB_TEST_PASSWORD
-assert.ok(account && password, 'Configure an operator on the isolated test database')
+const origin = simulationOrigin()
 const key = 'browser_' + [...randomBytes(10)].map((n) => String.fromCharCode(97 + (n % 26))).join('')
-const browser = await chromium.launch({ executablePath: process.env.MB_CHROMIUM })
-const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 320, height: 720 } })
+const browser = await chromium.launch(browserOptions())
+const context = await browser.newContext({ viewport: { width: 320, height: 720 } })
 const p = await context.newPage()
 const button = (name) => p.getByRole('button', { name, exact: true })
 const errors = []
 p.on('console', message => {
-  if (message.type() === 'error' && !message.text().startsWith('Failed to load resource:')) errors.push(message.text())
+  if (message.type() === 'error' && !message.text().startsWith('Failed to load resource:')) errors.push('Browser console error')
 })
 p.on('pageerror', (e) => errors.push(e.name))
 p.setDefaultTimeout(15000)
+async function detailThroughBrowser(route) {
+  const request = route.request()
+  const url = new URL(request.url())
+  const headers = await request.allHeaders()
+  const selected = Object.fromEntries(['x-csrf', 'x-activity', 'x-operation-id', 'x-operation-proof']
+    .filter(name => headers[name]).map(name => [name, headers[name]]))
+  // This one-shot route has been consumed. Fetch once through Chromium so the
+  // exact named TLS origin and operation grant remain valid.
+  const result = await p.evaluate(async ({target, headers}) => {
+    const response = await fetch(target, {headers, cache:'no-store', redirect:'error'})
+    return {status:response.status, data:await response.json()}
+  }, {target:url.pathname + url.search, headers:selected})
+  assert.equal(result.status, 200)
+  return result.data
+}
 async function confirm(name) {
   await p.locator('dialog').getByRole('button', { name, exact: true }).click()
 }
@@ -34,13 +45,10 @@ async function change(apps, action) {
 try {
   await p.clock.install()
   await p.goto(new URL('/templates', origin).href)
-  await p.getByLabel('Account').fill(account)
-  await p.keyboard.press('Tab')
-  await p.keyboard.type(password)
-  await p.keyboard.press('Enter')
+  await signInWithIdentity(p, origin)
   await p.waitForSelector('[data-id]')
   assert.equal(
-    (await context.request.get(new URL('/v1/session', origin).href).then((r) => r.json())).simulation,
+    await p.evaluate(async () => (await fetch('/v1/session', {cache:'no-store'}).then(r => r.json())).simulation),
     true,
   )
   assert.equal(await p.evaluate(() => document.body.scrollWidth), 320)
@@ -94,7 +102,7 @@ try {
   await p.locator('#bodyFields [name=example]').fill('Demo Store')
   await button('Jump to preview ↓').click()
   assert.match(await p.locator('.bubble').innerText(), /Demo Store received payment\. Total after discount is final\./)
-  await button('Sign out').click()
+  await button('Sign out on this device').click()
   await confirm('Stay')
   assert.equal(await p.locator('#key').inputValue(), key)
   await button('Next').click()
@@ -106,8 +114,7 @@ try {
     await p.route(
       '**' + revisionPath,
       async (route) => {
-        const response = await route.fetch()
-        const data = await response.json()
+        const data = await detailThroughBrowser(route)
         data.revision.status = 'Submitting'
         data.operation = {
           id: 'fixture',
@@ -116,7 +123,7 @@ try {
           error: `Meta rate limit reached ${evidence}. Submission will retry automatically.`,
           due: new Date(Date.now() + 600000).toISOString(),
         }
-        await route.fulfill({ response, json: data })
+        await route.fulfill({ status: 200, json: data })
       },
       { times: 1 },
     )
@@ -129,12 +136,11 @@ try {
   await p.route(
     '**' + revisionPath,
     async (route) => {
-      const response = await route.fetch()
-      const data = await response.json()
+      const data = await detailThroughBrowser(route)
       const reason = 'Meta refused the request (HTTP 400) code 100'
       Object.assign(data.revision, { status: 'Rejected', reason })
       data.operation = { id: 'fixture', kind: 'Create', state: 'Done', error: reason }
-      await route.fulfill({ response, json: data })
+      await route.fulfill({ status: 200, json: data })
     },
     { times: 1 },
   )
@@ -148,6 +154,14 @@ try {
   await p.goto(new URL('/templates?revision=' + revisionPath.split('/').pop(), origin).href)
   await button('Submit for review').click()
   await confirm('Submit')
+  const reviewRefresh = button('Refresh review details')
+  const readyToPublish = p.locator('#publish:enabled')
+  for (let attempt = 0; attempt < 10; attempt++) {
+    await readyToPublish.or(reviewRefresh).first().waitFor()
+    if (await readyToPublish.count()) break
+    await reviewRefresh.click()
+    await reviewRefresh.waitFor({state:'hidden'})
+  }
   await p.waitForSelector('#publish:enabled')
   await change(['retail', 'garage'], 'Publish')
   await p.setViewportSize({ width: 1280, height: 850 })
@@ -167,15 +181,15 @@ try {
   await other.goto(p.url())
   await other.locator('#preview').waitFor()
   await p.route('**/auth/sign-out', route => route.fulfill({ status: 503 }), { times: 1 })
-  await button('Sign out').click()
+  await button('Sign out on this device').click()
   await confirm('Sign out')
   await button('Retry sign-out').click()
-  await p.locator('[name=account]').waitFor()
-  await other.locator('[name=account]').waitFor()
-  assert.equal((await context.request.get(new URL('/v1/templates', origin).href)).status(), 401)
+  await p.getByRole('button', {name:'Continue with Sankrav Account'}).waitFor()
+  await other.getByRole('button', {name:'Continue with Sankrav Account'}).waitFor()
+  assert.equal(await p.evaluate(async () => (await fetch('/v1/templates', {cache:'no-store'})).status), 401)
   assert.deepEqual(errors, [])
   console.log(
-    'PASS: local sign-in, import recovery, typing through failed activity, rate limit, rejection recovery, preview, save, simulated review, sharing, withdrawal, retirement and cross-tab sign-out',
+    'PASS: federated sign-in, import recovery, typing through failed activity, rate limit, rejection recovery, preview, save, simulated review, sharing, withdrawal, retirement and cross-tab sign-out',
   )
 } finally {
   await browser.close()

@@ -62,10 +62,13 @@ public sealed class BudgetTests
         host.EnableContactTests();
         using var client = host.Browser();
         const string rotate = "/v1/identity/rotate";
+        client.DefaultRequestHeaders.Add("X-Operation-Proof", "invalid");
         (await client.PostAsync(rotate, null)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        client.DefaultRequestHeaders.Remove("X-Operation-Proof");
         await AdminHost.SignInAsync(client, "alpha");
         (await client.PostAsync(rotate, null)).EnsureSuccessStatusCode();
         await host.UpdateAsync(async db => (await db.Set<OperatorAccount>().SingleAsync(a => a.Login == "alpha")).Enabled = false);
+        client.DefaultRequestHeaders.Add("X-Operation-Proof", "invalid");
         (await client.PostAsync(rotate, null)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         await host.UpdateAsync(async db =>
         {

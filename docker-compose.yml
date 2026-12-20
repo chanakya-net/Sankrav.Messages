@@ -67,6 +67,17 @@ services:
         condition: service_completed_successfully
     environment:
       <<: *database
+      OperatorIdentity__Issuer: https://accounts.sankrav.test:8443
+      OperatorIdentity__PublicOrigin: https://messages.sankrav.test:5187
+      OperatorIdentity__Product: messages-sim
+      OperatorIdentity__ClientId: messages-sim-web-local
+      OperatorIdentity__LogoutReturnPath: /auth/logout-callback
+      OperatorIdentity__SecretDirectory: /run/operator-identity
+      OperatorIdentity__ReceiverPort: "5187"
+      OperatorIdentity__CredentialReferences__Redemption: identity--code-redemption--messages-sim-web-local
+      OperatorIdentity__CredentialReferences__Status: identity--status-query--messages-sim
+      OperatorIdentity__CredentialReferences__Signals: identity--product-signal--messages-sim
+      OperatorIdentity__CredentialReferences__Delivery: identity--event-delivery--messages-sim
       Utility__Environment: local
       MessageBridge__WhatsApp__Mode: Simulated
       Admin__LocalDirectory: /local

@@ -44,6 +44,7 @@ public sealed class OperatorTests
         (await beta.GetAsync(path)).EnsureSuccessStatusCode();
         (await beta.PostAsJsonAsync("/auth/sign-out", new { })).EnsureSuccessStatusCode();
         (await beta.GetAsync(path)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        await AdminHost.TokenAsync(beta, "/auth/start");
         (await beta.PostAsJsonAsync("/auth/sign-out", new { })).EnsureSuccessStatusCode();
     }
 
@@ -70,23 +71,20 @@ public sealed class OperatorTests
     }
 
     [Fact]
-    public async Task Disabled_unknown_and_rate_limited_accounts()
+    public async Task Unknown_and_disabled_accounts_never_receive_a_dashboard_session()
     {
         await using var host = new AdminHost();
         await host.SeedAsync();
-        using var browser = host.Browser();
-        const string login = "/auth/sign-in";
-        (await browser.PostAsJsonAsync(login, new Login("alpha", AdminHost.Password))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        await AdminHost.TokenAsync(browser, "/auth/start");
-        foreach (var name in new[] { "unknown", "disabled" })
-        {
-            (await browser.PostAsJsonAsync(login, new Login(name, AdminHost.Password))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        }
-        for (var i = 0; i < 5; i++)
-        {
-            (await browser.PostAsJsonAsync(login, new Login("alpha", "invalid"))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
-        }
-        (await browser.PostAsJsonAsync(login, new Login("alpha", AdminHost.Password))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        using var browser = host.Browser(false);
+        var legacy = await browser.PostAsJsonAsync("/auth/sign-in", new { account = "alpha", password = "removed" });
+        legacy.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        var pending = await AdminHost.AuthenticateAsync(browser, "unknown");
+        pending.GetProperty("outcome").GetString().ShouldBe("pending");
+        (await browser.GetAsync("/v1/session")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        var disabled = await AdminHost.AuthenticateAsync(browser, "disabled");
+        disabled.GetProperty("outcome").GetString().ShouldBe("denied");
+        (await browser.GetAsync("/v1/session")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     [Fact]

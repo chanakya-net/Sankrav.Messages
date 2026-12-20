@@ -14,13 +14,17 @@
   @if (r.reason?.includes('error_subcode 2388293') && !r.reason?.includes('Too many variables')) {
     <p class="mb-warn-box">Too many variables for this body. Add fixed words or remove variables in a corrected revision.</p>
   }
-  @if (detail().operation; as op) {
+  @if (operation(); as op) {
     @let limited = op.state === 'RateLimited';
     <small>
       {{ op.kind }} ({{ limited ? 'Rate limited' : op.state }}) {{ op.id }}, {{ time(op.created) }}
       {{ op.error !== r.reason ? op.error : '' }}
       @if (r.nextSync || (busy() && op.due)) { {{ limited ? 'Next retry' : 'Next refresh' }} {{ time(r.nextSync || op.due) }} }
     </small>
+  }
+  @if (refreshRequired()) {
+    <p class="mb-warn-box" role="status">Review details may be out of date.</p>
+    <button type="button" (click)="refreshReview()">Refresh review details</button>
   }
   @if (r.status === 'Draft' && detail().issues.length && !session.dirty()) {
     <div class="mb-warn-box" role="status">

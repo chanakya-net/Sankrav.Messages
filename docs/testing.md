@@ -2,15 +2,40 @@
 
 See [Phase 4 verification](phase-4-verification.md) for synthetic quota, policy, broker and accounting checks.
 
-See [Phase 2 verification](phase-2-verification.md) for local simulation, access control, RabbitMQ, PostgreSQL and browser evidence. The unit filter includes Admin.Tests. Run the browser exercise only against a seeded local simulation with a disposable operator. Use the setup in [Phase 2](phase-2.md#start-the-local-catalog). In the browser test directory install Playwright, then set `MB_TEST_OPERATOR` and `MB_TEST_PASSWORD` in the test process. The default URL is https://localhost:5187. Set `MB_CHROMIUM` to an existing executable to reuse a local browser.
+See [Phase 2 verification](phase-2-verification.md) for the historical local simulation evidence.
+The browser and authentication paths now use Sankrav Account as described in [Identity federation](federation.md).
+
+Docker-free Admin tests use fake Identity protocol/status clients but execute the real browser
+initiation, callback, tab-secret completion, durable authorization and operation-proof paths.
+The mock UI suite uses Playwright network fixtures; it checks frontend behavior without operational
+approval or a live provider.
 
 ```bash
-npm install --no-save --package-lock=false --prefix tests/browser playwright@1.66.1
-tests/browser/node_modules/.bin/playwright install chromium
-node tests/browser/phase2.mjs
+bun install --frozen-lockfile --ignore-scripts
+bun run build
+bun run test
+bun run test:ui
 ```
 
-This check simulates failed provider reads, import refusal, rate limiting and rejection recovery. It verifies that typing continues through a failed activity request, creates and retires a unique synthetic template and exercises two browser tabs. Its evidence remains in the local database.
+For the real federation browser journey, start the disposable local simulation and Identity services
+with trusted certificates, exact named origins and an independently approved synthetic account.
+Set `MB_TEST_IDENTITY_IDENTIFIER`, `MB_TEST_IDENTITY_PASSWORD` and `MB_TEST_IDENTITY_TOTP_SECRET`
+in the private test process. These are the central synthetic account's sign-in materials. The
+browser scripts use `https://messages.sankrav.test:5187` and
+`https://accounts.sankrav.test:8443`; `MB_CHROMIUM` can select an existing Chromium executable.
+For a disposable pinned-TLS browser exercise, set both `MB_TEST_IDENTITY_TLS_CERT` and
+`MB_TEST_ADMIN_TLS_CERT` to the reviewed local public certificate files. The helper pins only these
+certificate public keys and maps the two named origins to loopback in the test Chromium process.
+Otherwise configure the named DNS and CA trust before running the tests.
+
+```bash
+bun run test:browser
+```
+
+The browser command exercises the real provider sign-in, then synthetic template and operations
+journeys including proof-bound actions, cross-tab sign-out, budgets and export. The setup must
+be disposable simulation; never point it at MetaTest or production. Test evidence remains in the local
+database.
 
 Set `DOTNET_ENVIRONMENT=Test` for local integration tests. The suite uses Testcontainers and fake HTTP. To use a cached RabbitMQ delayed exchange plugin v4.0.7 set `MESSAGEBRIDGE_RABBITMQ_PLUGIN` to its absolute path. The fixture verifies the pinned SHA-256 digest. Keep the [authorized Meta test](phase-1.md) outside CI.
 

@@ -70,3 +70,30 @@ test('withdrawal includes only selected products and ignores the publish date', 
   expect((await request).postDataJSON()).toMatchObject({ revision: id, action: 'Withdraw', effective: null });
   await expect(page.getByText('Access changes saved.')).toBeVisible();
 });
+
+test('publication stops all remaining work after a fresh-proof denial', async ({ page }) => {
+  let grants = 0;
+  const preparations: string[] = [];
+  await page.route('**/v1/session/proofs', route => {
+    const proof = route.request().postDataJSON();
+    if (proof.target.includes('/template-grants/')) {
+      preparations.push(proof.target);
+      return route.fulfill({ status: 409, json: { error: 'ReauthenticationRequired' } });
+    }
+    return route.fulfill({ json: { grant: 'fixture-proof', expires: 'later' } });
+  });
+  await page.route('**/v1/applications/*/template-grants/**', route => {
+    grants++;
+    return route.fulfill({ json: { version: 1, current: id } });
+  });
+  await page.goto('/templates?revision=' + id);
+  await page.locator('#publish').click();
+  await page.locator('#reason').fill('Synthetic review');
+  await page.locator('[name=app]').first().check();
+  await page.locator('[name=app]').last().check();
+  await page.locator('#publish').click();
+  await page.getByRole('dialog').getByText('Publish', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Verify with Sankrav Account' })).toBeVisible();
+  expect(preparations).toHaveLength(1);
+  expect(grants).toBe(0);
+});

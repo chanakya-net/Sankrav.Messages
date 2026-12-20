@@ -1,26 +1,26 @@
 // Run only against the disposable, seeded local simulation.
 import { strict as assert } from 'node:assert'
 import { chromium } from 'playwright'
+import { browserOptions, signInWithIdentity, simulationOrigin } from './identity-sign-in.mjs'
 
-const origin = new URL(process.env.MB_TEST_ORIGIN || 'https://localhost:5187')
-assert.equal(origin.protocol, 'https:')
-assert.ok(['127.0.0.1', 'localhost'].includes(origin.hostname))
-const browser = await chromium.launch({ executablePath: process.env.MB_CHROMIUM })
-const page = await browser.newPage({ignoreHTTPSErrors: true, viewport: {width: 360, height: 760}})
+const origin = simulationOrigin()
+const browser = await chromium.launch(browserOptions())
+const page = await browser.newPage({viewport: {width: 360, height: 760}})
 const button = name => page.getByRole('button', {name, exact: true})
 const errors = []
-page.on('pageerror', error => errors.push(error.message))
+page.on('pageerror', error => errors.push(error.name))
 page.on('response', r => {
   if (r.status() >= 400 && r.url().includes('/v1/') && !r.url().endsWith('/session')) errors.push(r.status())
 })
 page.setDefaultTimeout(15000)
 try {
   await page.goto(origin.href)
-  await page.getByLabel('Account').fill(process.env.MB_TEST_OPERATOR)
-  await page.getByLabel('Password', {exact:true}).fill(process.env.MB_TEST_PASSWORD)
-  await page.keyboard.press('Enter')
+  await signInWithIdentity(page, origin)
   await button('Overview').waitFor()
-  const session = await (await page.request.get(new URL('/v1/session', origin).href)).json()
+  const session = await page.evaluate(async () => {
+    const {simulation, scope} = await fetch('/v1/session', {cache:'no-store'}).then(r => r.json())
+    return {simulation, scope}
+  })
   assert.ok(session.simulation && session.scope.startsWith('local:Simulated:'))
   await button('Overview').focus()
   await page.keyboard.press('Enter')

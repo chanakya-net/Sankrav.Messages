@@ -444,3 +444,6 @@ node_modules/
 /src/frontend/admin/dist/
 /src/frontend/admin/out-tsc/
 /src/frontend/admin/.ui-audit/
+
+# Immutable private integration artifacts for isolated restores.
+!/eng/identity-feed/*.nupkg

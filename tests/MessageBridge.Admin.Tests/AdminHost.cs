@@ -1,9 +1,14 @@
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing.Handlers;
+using Microsoft.AspNetCore.WebUtilities;
+using MessageBridge.Infrastructure.Identity;
+using Sankrav.Identity.Client;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -18,7 +23,6 @@ internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher?
 {
     internal TimeProvider? ReportClock { get; init; }
     private readonly string _name = Guid.NewGuid().ToString();
-    internal const string Password = "synthetic local password";
     internal const string Token = "synthetic-application-secret-not-a-real-token";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -27,12 +31,28 @@ internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher?
         builder.UseSetting("Utility:Bindings:retail:ManifestKeyVariable", _name);
         builder.UseSetting("Utility:Bindings:retail:RegistrationKeyVariable", _name + "_files");
         builder.UseSetting("Admin:KeyDirectory", Path.Combine(Path.GetTempPath(), _name));
+        builder.UseSetting("OperatorIdentity:Issuer", FederatedTestProtocol.Issuer);
+        builder.UseSetting("OperatorIdentity:Product", FederatedTestProtocol.Product);
+        builder.UseSetting("OperatorIdentity:ClientId", FederatedTestProtocol.Client);
+        builder.UseSetting("OperatorIdentity:PublicOrigin", FederatedTestProtocol.Origin);
+        builder.UseSetting("OperatorIdentity:LogoutReturnPath", "/auth/logout-callback");
+        builder.UseSetting("OperatorIdentity:CredentialReferences:Redemption", "identity--code-redemption--messages-sim-web-local");
+        builder.UseSetting("OperatorIdentity:CredentialReferences:Status", "identity--status-query--messages-sim");
+        builder.UseSetting("OperatorIdentity:CredentialReferences:Signals", "identity--product-signal--messages-sim");
+        builder.UseSetting("OperatorIdentity:CredentialReferences:Delivery", "identity--event-delivery--messages-sim");
         builder.ConfigureServices(services =>
         {
             if (ReportClock != null)
             {
                 services.AddSingleton(ReportClock);
             }
+            services.RemoveAll<IIdentityProtocolClient>();
+            services.RemoveAll<IProductIdentityClient>();
+            services.RemoveAll<IIdentityCredentialSource>();
+            services.AddSingleton<FederatedTestProtocol>();
+            services.AddSingleton<IIdentityProtocolClient>(sp => sp.GetRequiredService<FederatedTestProtocol>());
+            services.AddSingleton<IProductIdentityClient>(sp => sp.GetRequiredService<FederatedTestProtocol>());
+            services.AddSingleton<IIdentityCredentialSource, FederatedTestCredentials>();
             if (publisher != null)
             {
                 services.AddSingleton(publisher);
@@ -43,14 +63,21 @@ internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher?
                 .ReplaceService<IModelCustomizer, Model>()
                 .ConfigureWarnings(x => x.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
             services.Remove(services.Single(x => x.ServiceType == typeof(IHostedService) && x.ImplementationType == typeof(CatalogWorker)));
+            foreach (var reconciliation in services.Where(x => x.ServiceType == typeof(IHostedService)
+                && x.ImplementationType == typeof(IdentityReconciliationWorker)).ToArray())
+            {
+                services.Remove(reconciliation);
+            }
         });
     }
 
-    internal HttpClient Browser() => CreateClient(new WebApplicationFactoryClientOptions
-    {
-        BaseAddress = new Uri("https://localhost"),
-        AllowAutoRedirect = false
-    });
+    internal HttpClient Browser(bool proofs = true) => proofs
+        ? CreateDefaultClient(new Uri(FederatedTestProtocol.Origin), new ProofBrowserHandler(), new CookieContainerHandler())
+        : CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri(FederatedTestProtocol.Origin),
+            AllowAutoRedirect = false
+        });
 
     internal void EnableContactTests()
     {
@@ -70,21 +97,88 @@ internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher?
         var db = scope.ServiceProvider.GetRequiredService<MessageBridgeDbContext>();
         var settings = scope.ServiceProvider.GetRequiredService<CatalogSettings>();
         await CatalogFixtures.SeedAsync(db, settings);
+        await SeedOperatorsAsync();
+    }
+
+    internal async Task SeedOperatorsAsync()
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<MessageBridgeDbContext>();
+        var settings = scope.ServiceProvider.GetRequiredService<CatalogSettings>();
+        var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
+        db.Add(new IdentityStream
+        {
+            Scope = settings.Scope,
+            Issuer = FederatedTestProtocol.Issuer,
+            Product = FederatedTestProtocol.Product,
+            Uncertain = false,
+            LastReconciled = now
+        });
         foreach (var login in new[] { "alpha", "beta", "disabled" })
         {
-            var account = new OperatorAccount { Scope = settings.Scope, Login = login, Enabled = login != "disabled", PasswordHash = "" };
-            account.PasswordHash = new PasswordHasher<OperatorAccount>().HashPassword(account, Password);
+            var account = new OperatorAccount { Scope = settings.Scope, Login = login, Enabled = login != "disabled" };
             db.Add(account);
+            var subject = FederatedTestProtocol.Subject(login);
+            db.Add(new OperatorIdentityLink
+            {
+                Scope = settings.Scope,
+                Issuer = FederatedTestProtocol.Issuer,
+                Product = FederatedTestProtocol.Product,
+                Subject = subject,
+                AccountId = account.Id,
+                State = "active",
+                LinkedAt = now,
+                ProtectedAt = now
+            });
+            db.Add(new IdentityProductSubject
+            {
+                Scope = settings.Scope,
+                Issuer = FederatedTestProtocol.Issuer,
+                Product = FederatedTestProtocol.Product,
+                Subject = subject,
+                RevisionFloor = 1,
+                ContactVersion = 1
+            });
         }
         await db.SaveChangesAsync();
     }
 
     internal static async Task SignInAsync(HttpClient c, string name)
     {
-        await TokenAsync(c, "/auth/start");
-        using var result = await c.PostAsJsonAsync("/auth/sign-in", new Login(name, Password));
-        result.EnsureSuccessStatusCode();
+        var result = await AuthenticateAsync(c, name);
+        if (result.GetProperty("outcome").GetString() != "authenticated")
+        {
+            throw new InvalidOperationException("Synthetic federated operator was not admitted.");
+        }
         await TokenAsync(c, "/v1/session");
+    }
+
+    internal static async Task<JsonElement> AuthenticateAsync(HttpClient c, string name)
+    {
+        await TokenAsync(c, "/auth/start");
+        var secret = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var digest = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
+        using var start = await ProofBrowserHandler.SendJsonAsync(c, "/auth/identity/start",
+            new { tabDigest = digest, returnPage = "/templates", forceFresh = false });
+        start.EnsureSuccessStatusCode();
+        var result = await start.Content.ReadFromJsonAsync<JsonElement>();
+        var authorization = new Uri(result.GetProperty("navigationUrl").GetString()!);
+        var state = QueryHelpers.ParseQuery(authorization.Query)["state"].ToString();
+        var callback = QueryHelpers.AddQueryString("/auth/identity/callback", new Dictionary<string, string?>
+        {
+            ["state"] = state,
+            ["code"] = name,
+            ["iss"] = FederatedTestProtocol.Issuer
+        });
+        using var redirected = await c.GetAsync(callback);
+        if ((int)redirected.StatusCode != 303 || redirected.Headers.Location?.OriginalString != "/sign-in?complete=1")
+        {
+            throw new InvalidOperationException("Synthetic callback did not stage evidence.");
+        }
+        await TokenAsync(c, "/auth/start");
+        using var completed = await ProofBrowserHandler.SendJsonAsync(c, "/auth/identity/complete", new { tabSecret = secret });
+        completed.EnsureSuccessStatusCode();
+        return await completed.Content.ReadFromJsonAsync<JsonElement>();
     }
 
     internal static async Task TokenAsync(HttpClient c, string url)

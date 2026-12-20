@@ -17,6 +17,12 @@
     <DebugType Condition="'$(Configuration)' == 'Release'">embedded</DebugType>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'MessageBridge.Contracts' Or
+                            '$(MSBuildProjectName)' == 'MessageBridge.Publisher' Or
+                            '$(MSBuildProjectName)' == 'MessageBridge.Publisher.EntityFrameworkCore'">
+    <Version>2.0.0-preview.1</Version>
+  </PropertyGroup>
+
   <PropertyGroup Label="Package Metadata Defaults">
     <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
     <PackageReadmeFile Condition="'$(PackageReadmeFile)' == '' and Exists('$(MSBuildProjectDirectory)/README.md')">README.md</PackageReadmeFile>

@@ -41,26 +41,26 @@ See [**Testing Guide**](docs/testing.md) for complete instructions, coverage val
 
 ### Local Development Setup
 
-From the repository root, start the Angular dashboard, Admin API, PostgreSQL, migrations, RabbitMQ and worker together. Docker Compose builds all required images on first use.
+Configure the isolated Sankrav Account issuer, exact named HTTPS origin, trust and package restore using
+[Identity federation](docs/federation.md). From the repository root, start the Angular dashboard,
+Admin API, PostgreSQL, migrations, RabbitMQ and worker together.
 
 ```sh
-docker compose up
+docker compose -f docker-compose.yml -f docker-compose.identity-sim.yml up
 ```
 
-Open [Templates](https://localhost:5187/templates). The local HTTPS certificate is self-signed.
-On a fresh database, sign in as `local-admin`. Retrieve its random password in another terminal.
+Open [Templates](https://messages.sankrav.test:5187/templates) and select **Continue with Sankrav Account**.
+The synthetic account needs enrolled MFA and independent approval for the simulation scope. An unknown
+account receives an opaque pending reference for the deployment administrator; no dashboard session is
+issued until approval and both protection receipts are committed.
 
-```sh
-docker compose exec -T admin cat /local/initial-password
-```
-
-Use `docker compose up --build -d --wait` to rebuild after source changes and wait for readiness in the background.
+Use `docker compose -f docker-compose.yml -f docker-compose.identity-sim.yml up --build -d --wait` to rebuild after source changes and wait for readiness in the background.
 The migration job exits successfully. The four long-running services stay healthy.
 The Admin API simulates template operations and the worker keeps WhatsApp dispatch disabled.
-See [local development](docs/local-development.md) for existing accounts, ports and shutdown.
+See [local development](docs/local-development.md) for operator access, ports and shutdown.
 
 For a separate real test sender, see [MetaTest setup and Send Test Message](docs/metatest.md).
-The regular `docker compose up` stack stays isolated from MetaTest.
+The simulation stack stays isolated from MetaTest.
 
 ## Architecture Overview
 
@@ -102,6 +102,7 @@ The regular `docker compose up` stack stays isolated from MetaTest.
 
 - **[Testing Guide](docs/testing.md)** — Unit tests, integration tests, Testcontainers, coverage validation, CI behavior
 - **[Local Development](docs/local-development.md)** — Docker Compose setup for application development, service verification
+- **[Identity Federation](docs/federation.md)** — Sankrav Account registration, operator approval and recovery
 - **[Message Contracts](docs/contracts.md)** — Protobuf definitions, versioning, breaking-change checks
 - **[Publisher Guide](docs/publisher.md)** — Direct & outbox modes, registration, usage examples
 - **[Sample Client](samples/MessageBridge.SampleClient/README.md)** — Complete working example (direct & outbox)
@@ -247,7 +248,7 @@ Use the markdown and link checks above before publishing doc-only changes.
 
 | Command | Purpose |
 | --- | --- |
-| `docker compose up --build -d --wait` | Start the local stack |
+| `docker compose -f docker-compose.yml -f docker-compose.identity-sim.yml up --build -d --wait` | Start the local stack |
 | `docker compose down` | Stop services |
 | `docker compose ps` | Check service status & health |
 | `dotnet build MessageBridge.sln` | Compile all projects |

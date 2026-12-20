@@ -10,7 +10,7 @@ Build all three packages from one revision and assign a new common release versi
 
 Release matching contracts, publisher and outbox versions together. Use the [compatibility matrix](phase-1.md#release-compatibility) and verify v1 decoding before upgrading a dispatcher.
 
-MessageBridge NuGet packages are published through a dedicated workflow, not through the normal CI pipeline.
+The current pipeline builds and validates packages. Publication requires an independently authorized release.
 
 ## Published packages
 
@@ -32,7 +32,9 @@ The repo already carries the shared package metadata in `Directory.Build.props`:
 - package license: `AGPL-3.0-only`
 - symbol package format: `snupkg`
 
-`MessageBridge.Publisher` currently declares `Authors=MessageBridge` and `Version=1.0.0` in its project file. The publish workflow overrides package version at pack time so the published output follows the tag or manual version supplied at release time.
+The three .NET 11 producer packages default to `2.0.0-preview.1` in Directory.Build.props. The .NET 10 line retains
+its existing artifacts. Verify version availability in the target registry before promotion. MessageBridge.Admin
+alone consumes the private Sankrav Identity packages. Keep those packages out of producer dependencies.
 
 ## Required GitHub configuration
 

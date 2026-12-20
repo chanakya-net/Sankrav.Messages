@@ -101,6 +101,17 @@ services:
       - "127.0.0.1:${MB_META_ADMIN_PORT:-5188}:8443"
     environment:
       <<: *test
+      OperatorIdentity__Issuer: https://accounts.sankrav.test:8443
+      OperatorIdentity__PublicOrigin: https://messages-meta.sankrav.test:5188
+      OperatorIdentity__Product: messages-metatest
+      OperatorIdentity__ClientId: messages-metatest-web-local
+      OperatorIdentity__LogoutReturnPath: /auth/logout-callback
+      OperatorIdentity__SecretDirectory: /run/operator-identity
+      OperatorIdentity__ReceiverPort: "5188"
+      OperatorIdentity__CredentialReferences__Redemption: identity--code-redemption--messages-metatest-web-local
+      OperatorIdentity__CredentialReferences__Status: identity--status-query--messages-metatest
+      OperatorIdentity__CredentialReferences__Signals: identity--product-signal--messages-metatest
+      OperatorIdentity__CredentialReferences__Delivery: identity--event-delivery--messages-metatest
       Delivery__Resend: ${MB_ENABLE_RESEND:-false}
       Admin__TestMessages: "true"
       Admin__TestLinkPrefix: ${MB_META_LINK_PREFIX:-}

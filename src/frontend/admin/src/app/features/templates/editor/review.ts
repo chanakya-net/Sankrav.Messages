@@ -1,4 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, input, linkedSignal, output, signal,
+} from '@angular/core';
 import { Dialog } from '../../../shared/dialog';
 import { time } from '../../../shared/time';
 import { title } from '../draft';
@@ -16,9 +18,15 @@ export class Review {
   readonly catalog = inject(CatalogFacade);
   readonly session = this.catalog.session;
   private readonly dialog = inject(Dialog);
+  private readonly destroy = inject(DestroyRef);
   readonly time = time;
   readonly now = signal(Date.now());
-  readonly busy = computed(() => ['Queued', 'Running', 'RateLimited', 'Uncertain'].includes(this.detail().operation?.state ?? ''));
+  readonly operation = linkedSignal(() => this.detail().operation);
+  readonly refreshRequired = linkedSignal(() => {
+    this.detail();
+    return false;
+  });
+  readonly busy = computed(() => ['Queued', 'Running', 'RateLimited', 'Uncertain'].includes(this.operation()?.state ?? ''));
   readonly stale = computed(() => {
     const observed = this.detail().revision.observed;
     return !!observed && this.now() - Date.parse(observed) >= (this.session.account()?.freshMinutes ?? 0) * 60000;
@@ -27,7 +35,8 @@ export class Review {
 
   constructor() {
     effect(cleanup => {
-      const { revision, operation } = this.detail();
+      const { revision } = this.detail();
+      const operation = this.operation();
       const delay = Date.parse(revision.nextSync ?? '') - Date.now();
       if (delay > 0) {
         const timer = setTimeout(() => this.now.set(Date.now()), delay + 200);
@@ -36,31 +45,48 @@ export class Review {
       if (!operation || !this.busy() || operation.state === 'Uncertain' || revision.stop) return;
       const due = Date.parse(operation.due) - Date.now();
       const interval = operation.state === 'RateLimited' && due > 0 ? Math.min(3600000, Math.max(4500, due)) : 4500;
-      const poll = setTimeout(() => this.poll(operation), interval);
+      const poll = setTimeout(() => void this.poll(operation), interval);
       cleanup(() => clearTimeout(poll));
     });
   }
 
-  private poll(operation: Operation): void {
-    if (this.session.pending() || this.session.dirty()) return;
-    void this.session.run(async () => {
-      await this.catalog.api.request('/v1/template-operations/' + operation.id, 'GET', undefined, true);
-      await this.catalog.load(this.detail().revision.id, true);
-    });
+  private async poll(operation: Operation): Promise<void> {
+    if (this.session.pending() || this.session.dirty() || this.session.unavailable() || document.hidden) {
+      this.refreshRequired.set(true);
+      return;
+    }
+    const revision = this.detail().revision.id;
+    const epoch = this.session.epoch();
+    try {
+      const current = await this.catalog.api.request<Operation>('/v1/template-operations/' + operation.id, 'GET', undefined, true);
+      if (this.session.active(epoch, !this.destroy.destroyed) && revision === this.detail().revision.id
+        && operation.id === this.operation()?.id) {
+        this.operation.set(current);
+        this.refreshRequired.set(true);
+      }
+    } catch {
+      if (this.session.active(epoch, !this.destroy.destroyed) && revision === this.detail().revision.id) this.refreshRequired.set(true);
+    }
+  }
+
+  refreshReview(): void {
+    void this.session.run(() => this.catalog.load(this.detail().revision.id));
   }
 
   async change(action: 'submit' | 'sync'): Promise<void> {
     const r = this.detail().revision;
+    const epoch = this.session.epoch();
     if (action === 'submit') {
       const target = this.session.account()?.simulation ? 'local simulation' : 'Meta test account';
       const fields = [...r.draft.headerFields, ...r.draft.bodyFields].map(field => field.name + ' = ' + field.example);
       const description = [title(r), r.providerName, target, r.sampleType || 'No media', fields.join(', ')].join(' · ');
       const message = description + '. This freezes the saved version and its synthetic examples.';
-      if (!await this.dialog.ask('Submit for review?', message, ['Cancel', 'Submit'])) return;
+      if (!await this.dialog.ask('Submit for review?', message, ['Cancel', 'Submit'], this.destroy)) return;
     }
+    if (!this.session.active(epoch, !this.destroy.destroyed)) return;
     await this.session.run(async () => {
       await this.catalog.api.request(base(r.id) + '/' + action, 'POST', { version: r.version });
-      await this.catalog.load(r.id);
+      if (this.session.active(epoch, !this.destroy.destroyed)) await this.catalog.load(r.id);
     });
   }
 }

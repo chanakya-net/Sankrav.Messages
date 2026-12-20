@@ -1,0 +1,22 @@
+# Apply to the matching environment only. The receiver listener has no published port.
+services:
+  admin:
+    environment:
+      Database__PrepareFrequentQueries: "true"
+      OperatorIdentity__ReportApplication: "true"
+      ASPNETCORE_URLS: "https://+:8443;https://+:5188"
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /run/operator-identity/tls.crt
+      ASPNETCORE_Kestrel__Certificates__Default__KeyPath: /run/operator-identity/tls.key
+      SSL_CERT_FILE: /run/operator-identity/ca.pem
+    volumes:
+      - ${OPERATOR_IDENTITY_DIRECTORY:?Prepare scoped local identity material}:/run/operator-identity:ro
+    networks:
+      default: {}
+      identity:
+        aliases: [messages-meta.sankrav.test]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--cacert", "/run/operator-identity/ca.pem", "https://localhost:8443/health/ready"]
+networks:
+  identity:
+    external: true
+    name: ${IDENTITY_PROJECT:?Select local Identity project}_clients

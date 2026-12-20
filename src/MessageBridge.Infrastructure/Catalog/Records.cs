@@ -12,7 +12,8 @@ public sealed class OperatorAccount
     public Guid Id { get; set; } = Guid.NewGuid();
     public required string Scope { get; init; }
     public required string Login { get; init; }
-    [JsonIgnore] public required string PasswordHash { get; set; }
+    [JsonIgnore] public string? PasswordHash { get; set; }
+    public long Generation { get; set; } = 1;
     public bool Enabled { get; set; } = true;
     public int Failures { get; set; }
     public DateTimeOffset? LockedUntil { get; set; }
@@ -26,6 +27,21 @@ public sealed class OperatorSession
     public DateTimeOffset LastSeen { get; set; }
     public DateTimeOffset Expires { get; init; }
     public bool Revoked { get; set; }
+    public Guid? IdentityLinkId { get; init; }
+    public long? LinkGeneration { get; init; }
+    public string? Issuer { get; init; }
+    public string? Product { get; init; }
+    public string? ClientId { get; init; }
+    [JsonIgnore] public string? ProviderSubject { get; init; }
+    [JsonIgnore] public string? ProviderSid { get; init; }
+    public long? SecurityRevision { get; set; }
+    public long? ContactVersion { get; set; }
+    public DateTimeOffset? AuthTime { get; init; }
+    public DateTimeOffset? StatusVerifiedAt { get; set; }
+    public DateTimeOffset? ProviderExpires { get; set; }
+    public string[] AuthenticationMethods { get; init; } = [];
+    public DateTimeOffset? RevokedAt { get; set; }
+    public string? RevocationReason { get; set; }
 }
 
 public sealed class Product
@@ -111,6 +127,8 @@ public sealed class AuditEntry
     public Guid? After { get; init; }
     public int? Version { get; init; }
     public string? Reason { get; init; }
+    public Guid? OperatorId { get; init; }
+    public Guid? TraceReference { get; init; }
     public DateTimeOffset At { get; init; } = DateTimeOffset.UtcNow;
 }
 

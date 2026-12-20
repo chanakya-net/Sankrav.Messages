@@ -233,13 +233,9 @@ public sealed class TestMessageTests
         config["Admin:TestMessages"] = "true";
         config["Admin:LocalDirectory"] = Directory.CreateDirectory(config["Admin:KeyDirectory"]!).FullName;
         await using var scope = host.Services.CreateAsyncScope();
-        var access = scope.ServiceProvider.GetRequiredService<OperatorAccess>();
-        await access.ProvisionAsync(["metatest-bootstrap"], TextReader.Null);
-        foreach (var name in new[] { "alpha", "beta" })
-        {
-            using var password = new StringReader(AdminHost.Password);
-            await access.ProvisionAsync(["account", name], password);
-        }
+        var access = scope.ServiceProvider.GetRequiredService<ProductBootstrap>();
+        await access.ProvisionAsync(["metatest-bootstrap"]);
+        await host.SeedOperatorsAsync();
         var browser = host.Browser();
         await AdminHost.SignInAsync(browser, "alpha");
         return browser;
