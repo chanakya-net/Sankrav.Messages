@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using System.Security.Cryptography;
 using MessageBridge.Infrastructure.Catalog;
@@ -7,6 +8,7 @@ using MessageBridge.Infrastructure.Persistence;
 using MessageBridge.IntegrationTests.Persistence;
 using MessageBridge.IntegrationTests.Fixtures;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Shouldly;
 
 namespace MessageBridge.IntegrationTests;
@@ -261,12 +263,39 @@ public sealed class GovernanceTestsPolicy(IntegrationEnvironmentFixture fixture)
         await SendAsync(UtilityRouteTests.Link(Retail));
         await SendAsync(UtilityRouteTests.Link(Garage));
         _settings.Rules.RecipientPerMinute = 2;
+        // Both sends must share a sender second and recipient minute. Freeze only the worker
+        // contexts after enqueue so every job is already due, even on slow CI runners.
+        var now = await db.NowAsync();
+        _options = new DbContextOptionsBuilder<MessageBridgeDbContext>(_options)
+            .AddInterceptors(new DispatchClock(now)).Options;
         await DrainAsync();
         _calls.Count.ShouldBe(2);
         var sent = await db.Set<WhatsAppDispatch>().Where(x => x.State == "Accepted").Select(x => x.ApplicationId).ToListAsync();
         sent.Distinct().Count().ShouldBe(2);
         (await db.Set<WhatsAppDispatch>().CountAsync(x => x.State == "Deferred")).ShouldBe(1);
         (await db.Set<Permit>().SumAsync(p => p.Count)).ShouldBe(8);
+        var sender = await db.Set<Permit>().SingleAsync(p => p.Bucket == "sender");
+        sender.Window.ShouldBe(now.ToUnixTimeSeconds());
+        sender.Count.ShouldBe(2);
+    }
+
+    private sealed class DispatchClock(DateTimeOffset now) : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            const string query = """SELECT clock_timestamp() AS "Value" """;
+            if (command.CommandText.Contains(query, StringComparison.Ordinal))
+            {
+                var parameter = command.CreateParameter();
+                parameter.ParameterName = "dispatch_test_now";
+                parameter.Value = now;
+                command.Parameters.Add(parameter);
+                command.CommandText = command.CommandText.Replace(query, """SELECT @dispatch_test_now AS "Value" """,
+                    StringComparison.Ordinal);
+            }
+            return ValueTask.FromResult(result);
+        }
     }
 
 }
