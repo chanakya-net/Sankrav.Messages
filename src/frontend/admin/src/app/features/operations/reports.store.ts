@@ -1,6 +1,7 @@
 import { patchState, signalStore, withMethods, withState } from '@ngrx/signals';
 import { parseInr } from '../../shared/chart-palette';
 import { aggregate, type Allocation, type Audit, type Registry, type Report, type Row, type Usage } from './models';
+import { RequestCancelled } from '../../core/api';
 import type { OperationsApi } from './operations-api';
 
 interface Data {
@@ -65,15 +66,18 @@ export function summarizeOverview(rows: Usage[], list: readonly { balance?: Allo
 }
 
 export async function fetchReports(api: OperationsApi, screen: string, filters: Record<string,string>, cursor: string,
-  background: boolean, firstPage = false): Promise<Data> {
-  const request = <T>(path: string) => api.request<T>(path, 'GET', undefined, '', background);
+  background: boolean, selection: { firstPage: boolean; active: () => boolean }): Promise<Data> {
+  const request = <T>(path: string) => {
+    if (!selection.active()) throw new RequestCancelled();
+    return api.request<T>(path, 'GET', undefined, '', background);
+  };
   const registry = await request<Registry>('applications');
   const data: Data = { registry };
-  if (screen === 'exceptions') data.audit = await request<Audit>('audit');
+  if (screen === 'exceptions' && !background) data.audit = await request<Audit>('audit');
   if (screen === 'overview' || screen === 'usage') {
     const params = new URLSearchParams(filters);
     if (screen === 'usage') {
-      if (cursor) params.set(firstPage ? 'snapshot' : 'cursor', cursor);
+      if (cursor) params.set(selection.firstPage ? 'snapshot' : 'cursor', cursor);
       data.messages = await request<Report<Row>>('messages?' + params);
       const meta = data.messages.metadata;
       params.delete('cursor');
@@ -84,4 +88,9 @@ export async function fetchReports(api: OperationsApi, screen: string, filters: 
     data.usage = await request<Report<Usage>>('usage?' + params);
   }
   return data;
+}
+
+export function retainSensitiveReport(screen: string, background: boolean, next: Data, prior: Data) {
+  const auditStale = screen === 'exceptions' && background;
+  return { data: auditStale ? { ...next, audit: prior.audit } : next, auditStale };
 }

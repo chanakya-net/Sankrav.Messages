@@ -3,6 +3,7 @@
     <TargetFramework>net11.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Sankrav.Identity.AspNetCore" />
     <ProjectReference Include="../MessageBridge.Infrastructure/MessageBridge.Infrastructure.csproj" />
     <ProjectReference Include="../MessageBridge.Application/MessageBridge.Application.csproj" />
     <ProjectReference Include="../MessageBridge.Publisher/MessageBridge.Publisher.csproj" />

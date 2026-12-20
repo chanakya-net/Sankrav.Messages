@@ -476,6 +476,12 @@ button.mb-nav-item.primary::before {
     flex-wrap: wrap;
   }
 
+  .mb-topbar__actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 100%;
+  }
+
   .mb-account-chip {
     display: none;
   }

@@ -22,6 +22,27 @@ public sealed class MessageBridgeDbContext(DbContextOptions<MessageBridgeDbConte
         }
     }
 
+    // Set only on the request-scoped Admin context after online validation. Never installed for dispatch or machine routes.
+    public Func<CancellationToken, Task>? CheckOperatorCommit { get; set; }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        if (CheckOperatorCommit == null)
+        {
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+        if (!Database.IsRelational() || Database.CurrentTransaction != null)
+        {
+            await CheckOperatorCommit(cancellationToken);
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+        await using var transaction = await Database.BeginTransactionAsync(cancellationToken);
+        await CheckOperatorCommit(cancellationToken);
+        var count = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return count;
+    }
+
     public DbSet<MessageProcessingRecord> MessageProcessingRecords => Set<MessageProcessingRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -32,6 +53,7 @@ public sealed class MessageBridgeDbContext(DbContextOptions<MessageBridgeDbConte
         Reporting.ReportModel.Configure(modelBuilder);
         DeliveryItem.Configure(modelBuilder);
         Catalog.CatalogModel.Configure(modelBuilder);
+        Identity.IdentityModel.Configure(modelBuilder);
         modelBuilder.ApplyConfiguration(new MessageProcessingRecordConfiguration());
     }
 }

@@ -2,7 +2,7 @@ import { CreationSteps } from './creation-steps';
 import { bodyWarning, nextVariable } from '../parameters';
 import { TestMessage } from '../test-message';
 import { JsonPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, input, linkedSignal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, linkedSignal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Dialog } from '../../../shared/dialog';
 import { fields, preview, title } from '../draft';
@@ -28,6 +28,7 @@ export class Editor {
   readonly catalog = inject(CatalogFacade);
   readonly session = this.catalog.session;
   private readonly dialog = inject(Dialog);
+  private readonly destroy = inject(DestroyRef);
   readonly draft = linkedSignal(() => structuredClone(this.data().draft));
   readonly variants = variants;
   readonly formats: Record<string, string> = {
@@ -77,18 +78,20 @@ export class Editor {
   }
 
   async leave(next: () => void): Promise<void> {
+    const epoch = this.session.epoch();
     if (this.session.dirty()) {
       const choice = await this.dialog.ask('Unsaved changes', 'Keep editing or save this version before leaving.',
-        ['Stay', 'Discard', 'Save draft']);
-      if (!choice) return;
+        ['Stay', 'Discard', 'Save draft'], this.destroy);
+      if (!choice || !this.session.active(epoch, !this.destroy.destroyed)) return;
       if (choice === 2) {
         await this.session.run(async () => {
-          await this.writer.persist(this.data(), this.draft(), this.file);
+          const id = await this.writer.persist(this.data(), this.draft(), this.file);
+          if (this.session.active(epoch, !this.destroy.destroyed)) this.catalog.committed(id);
         });
         if (this.session.dirty() || !this.session.account()) return;
       }
     }
-    next();
+    if (this.session.active(epoch)) next();
   }
 
   back(): void {
@@ -114,11 +117,11 @@ export class Editor {
   }
 
   save(): void {
+    const epoch = this.session.epoch();
     void this.session.run(async () => {
       const imported = this.data().provider;
       const id = await this.writer.persist(this.data(), this.draft(), this.file);
-      await this.catalog.load(id);
-      this.session.setNotice(imported ? 'Mapping imported. Check eligibility.' : 'Draft saved. No submission was made.');
+      if (this.session.active(epoch, !this.destroy.destroyed)) await this.catalog.reopenSaved(id, !!imported);
     });
   }
 }

@@ -1,4 +1,4 @@
-import { Injectable, signal } from '@angular/core';
+import { type DestroyRef, Injectable, signal } from '@angular/core';
 
 interface Question {
   title: string;
@@ -11,9 +11,22 @@ interface Question {
 export class Dialog {
   readonly question = signal<Question | null>(null);
 
-  ask(title: string, description: string, choices: string[]): Promise<number> {
+  ask(title: string, description: string, choices: string[], owner?: DestroyRef): Promise<number> {
+    if (owner?.destroyed) return Promise.resolve(0);
     this.close();
-    return new Promise(resolve => this.question.set({ title, description, choices, resolve }));
+    return new Promise(resolve => {
+      const question: Question = {
+        title, description, choices,
+        resolve: answer => {
+          unregister?.();
+          resolve(answer);
+        },
+      };
+      const unregister = owner?.onDestroy(() => {
+        if (this.question() === question) this.close();
+      });
+      this.question.set(question);
+    });
   }
 
   close(answer = 0): void {

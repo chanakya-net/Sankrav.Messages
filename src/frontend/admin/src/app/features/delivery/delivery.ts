@@ -45,19 +45,27 @@ export class Delivery {
       if (!this.destroy.destroyed) this.load(this.initial());
     });
     const timer = setInterval(this.refresh.bind(this), 45000);
-    this.destroy.onDestroy(() => clearInterval(timer));
+    this.destroy.onDestroy(() => {
+      this.serial++;
+      clearInterval(timer);
+    });
   }
 
   refresh(): void {
-    if (this.store.preview() || document.hidden || this.session.pending()) this.stale.set(true);
-    else if (!this.refreshing) this.load(this.store.detail()?.id, true);
+    if (this.store.detail() || this.store.preview() || document.hidden || this.session.pending() || this.session.unavailable()) {
+      this.stale.set(true);
+    }
+    else if (!this.refreshing) this.load(undefined, true);
   }
 
   load(id = '', background = false): void {
     const work = () => this.fetchResults(id, background);
     if (background) {
+      const epoch = this.session.epoch();
       this.refreshing = true;
-      void work().catch(error => this.session.report(error)).finally(() => {
+      void work().catch(async error => {
+        if (this.session.active(epoch, !this.destroy.destroyed)) await this.session.report(error);
+      }).finally(() => {
         this.refreshing = false;
       });
     } else void this.session.run(work);
@@ -65,10 +73,11 @@ export class Delivery {
 
   private async fetchResults(id = '', background = false): Promise<void> {
     const serial = ++this.serial;
+    const epoch = this.session.epoch();
     const query = new URLSearchParams(this.filters);
     if (this.page) query.set('cursor', this.cursors[this.page]);
     query.set('exceptions', String(this.exceptions()));
-    const valid = () => !this.destroy.destroyed && serial === this.serial;
+    const valid = () => this.session.active(epoch, !this.destroy.destroyed && serial === this.serial);
     try {
       if (id) {
         const detail = await this.api.request<Detail>('/v1/deliveries/' + encodeURIComponent(id), 'GET', undefined, background);
@@ -111,36 +120,50 @@ export class Delivery {
   }
 
   preview(id: string): void {
-    this.serial++;
+    const serial = ++this.serial;
+    const epoch = this.session.epoch();
     void this.session.run(async () => {
-      this.store.previewResult(await this.api.request<Preview>('/v1/deliveries/' + id + '/preview', 'POST', {}));
+      const result = await this.api.request<Preview>('/v1/deliveries/' + id + '/preview', 'POST', {});
+      if (!this.session.active(epoch, !this.destroy.destroyed && serial === this.serial)) return;
+      this.store.previewResult(result);
       focusNext('review-reason');
     });
   }
 
   resume(incidentId: string, reason: string, canaryVerified: boolean): void {
+    const serial = this.serial;
+    const epoch = this.session.epoch();
     void this.session.run(async () => {
       await this.api.request('/v1/deliveries/resume', 'POST', { incidentId, reason, canaryVerified });
-      if (this.destroy.destroyed) return;
+      if (!this.session.active(epoch, !this.destroy.destroyed && serial === this.serial)) return;
       await this.fetchResults();
-      this.session.setNotice('Sender resumed. No blocked message was resent.');
+      if (this.session.active(epoch, !this.destroy.destroyed)) {
+        this.session.setNotice('Sender resumed. No blocked message was resent.');
+      }
     });
   }
 
   review(id: string, previewId: string, reason: string, acknowledge = false, repair = false): void {
+    const serial = this.serial;
+    const epoch = this.session.epoch();
     void this.session.run(async () => {
       const endpoint = '/v1/deliveries/' + id;
       try {
         if (acknowledge) await this.api.request(endpoint + '/resend', 'POST', { previewId, reason, acknowledge });
         else await this.api.request(endpoint + (repair ? '/repair' : '/review'), 'POST', { previewId, reason });
       } catch (error) {
-        if (error instanceof Failure && error.status === 409) this.store.previewResult(null);
+        if (this.session.active(epoch, !this.destroy.destroyed && serial === this.serial)
+          && error instanceof Failure && error.status === 409) this.store.previewResult(null);
         throw error;
       }
+      if (!this.session.active(epoch, !this.destroy.destroyed && serial === this.serial)) return;
       this.store.previewResult(null);
-      this.store.show(await this.api.request<Detail>('/v1/deliveries/' + id));
+      const detail = await this.api.request<Detail>('/v1/deliveries/' + id);
+      if (!this.session.active(epoch, !this.destroy.destroyed && serial === this.serial)) return;
+      this.store.show(detail);
       this.session.setNotice(acknowledge ? 'Linked request authorized. Check its status.' :
         repair ? 'Status rebuilt. No message was sent.' : 'Review recorded. No message was sent.');
     });
   }
+
 }

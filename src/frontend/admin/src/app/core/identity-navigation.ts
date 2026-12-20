@@ -1,0 +1,50 @@
+const tabKey = 'mb.identity.tab';
+const pages = new Set(['/overview', '/applications', '/templates', '/usage', '/budgets', '/exceptions']);
+
+export function returnPage(path = location.pathname): string {
+  return pages.has(path) ? path : '/templates';
+}
+
+function base64Url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export async function newAttempt() {
+  const secret = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  sessionStorage.setItem(tabKey, secret);
+  return {
+    digest: base64Url(new Uint8Array(digest)),
+    cancel: () => {
+      if (sessionStorage.getItem(tabKey) === secret) clearAttempt();
+    },
+  };
+}
+
+export function consumeAttempt(): string | null {
+  const secret = sessionStorage.getItem(tabKey);
+  clearAttempt();
+  return secret;
+}
+
+export function clearAttempt(): void {
+  sessionStorage.removeItem(tabKey);
+}
+
+export function authorizationUrl(value: string, accountPortal: string): string {
+  const url = new URL(value);
+  const expected = new URL(accountPortal);
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.origin !== expected.origin
+    || accountPortal !== expected.origin || expected.protocol !== 'https:') throw new Error('Sign-in address is invalid.');
+  return url.href;
+}
+
+export function portalPage(origin: string | undefined, path: '/Account/Security' | '/Account/Devices'): string | null {
+  if (!origin) return null;
+  try {
+    const url = new URL(origin);
+    return url.protocol === 'https:' && !url.username && !url.password ? new URL(path, url.origin).href : null;
+  } catch {
+    return null;
+  }
+}

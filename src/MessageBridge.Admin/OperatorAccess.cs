@@ -1,187 +1,143 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
-using System.Text;
 using MessageBridge.Contracts.V2;
 using MessageBridge.Infrastructure.Catalog;
+using MessageBridge.Infrastructure.Identity;
 using MessageBridge.Infrastructure.Persistence;
+using MessageBridge.Infrastructure.Providers;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Sankrav.Identity.AspNetCore;
 
 namespace MessageBridge.Admin;
 
-internal sealed record Login(string Account, string Password);
-
-internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog catalog, CatalogSettings settings,
-    PasswordHasher<OperatorAccount> hasher, IConfiguration config, IDataProtectionProvider keys)
+internal sealed class OperatorAccess(MessageBridgeDbContext db, CatalogSettings settings,
+    IdentityOperatorStore store, OperatorFederation federation, IConfiguration config, IDataProtectionProvider keys)
 {
     private static readonly string[] MediaVariants = ["Image", "Attachment"];
-    private string Cookie => settings.Sender.Mode == Infrastructure.Providers.WhatsAppMode.MetaTest
-        ? "__Host-mb-meta-session" : "__Host-mb-session";
-    private readonly IDataProtector _protector = keys.CreateProtector("operator.v1");
-    private readonly int _idle = Math.Clamp(config.GetValue("Admin:IdleMinutes", 30), 1, 240);
-    private readonly int _absolute = Math.Clamp(config.GetValue("Admin:AbsoluteMinutes", 480), 1, 1440);
+    private string Cookie => settings.Sender.Mode == WhatsAppMode.MetaTest ? "__Host-mb-meta-session" : "__Host-mb-session";
+    private readonly IDataProtector _protector = keys.CreateProtector("operator.federated.v2", settings.Scope, federation.Issuer);
     private static CookieOptions Options => new() { Secure = true, HttpOnly = true, SameSite = SameSiteMode.Strict, Path = "/" };
+    private TimeProvider Clock => federation.Clock;
+    internal string Portal => federation.Issuer;
 
-    internal async Task ProvisionAsync(string[] args, TextReader input)
+    internal void Issue(HttpContext c, Guid id) =>
+        c.Response.Cookies.Append(Cookie, _protector.Protect(id.ToString("N")), Options);
+
+    private Guid? Handle(HttpContext c)
     {
-        if (args[0] == "metatest-bootstrap")
-        {
-            if (!TestMessages.Enabled(settings, config))
-            {
-                throw new InvalidOperationException("MetaTest configuration required.");
-            }
-            await catalog.ProvisionProductAsync(TestMessages.Application);
-            await CreateFirstOperatorAsync();
-            return;
-        }
-        if (args[0] is "seed" or "local-bootstrap")
-        {
-            await CatalogFixtures.SeedAsync(db, settings);
-            if (args[0] == "local-bootstrap")
-            {
-                await CreateFirstOperatorAsync();
-            }
-            return;
-        }
-        var name = args[1];
-        if (!UtilityWire.ValidApp(name) || name is "provider" or "system")
-        {
-            throw new ArgumentException("Use a lowercase operator identifier.");
-        }
-        var password = args[0] == "account" ? await input.ReadLineAsync() : null;
-        await using var tx = await catalog.LockAsync();
-        var account = await AccountAsync(name);
-        if (args[0] == "account")
-        {
-            if (password is not { Length: >= 14 and <= 256 })
-            {
-                throw new ArgumentException("Pipe a password of 14–256 characters on stdin.");
-            }
-            if (account == null)
-            {
-                account = new OperatorAccount { Scope = settings.Scope, Login = name, PasswordHash = "" };
-                db.Add(account);
-            }
-            account.PasswordHash = hasher.HashPassword(account, password);
-            account.Enabled = true;
-            account.LockedUntil = null;
-            account.Failures = 0;
-        }
-        else if (account != null)
-        {
-            account.Enabled = false;
-        }
-        if (account == null)
-        {
-            throw new ArgumentException("Unknown operator.");
-        }
-        foreach (var session in await db.Set<OperatorSession>().Where(s => s.Account.Id == account.Id).ToListAsync())
-        {
-            session.Revoked = true;
-        }
-        Audit(name, args[0] == "account" ? "Provisioned" : "Disabled account");
-        await db.SaveChangesAsync();
-        await tx.CommitAsync();
-    }
-
-    // Only the isolated Compose bootstrap commands invoke this method.
-    private async Task CreateFirstOperatorAsync()
-    {
-        await using var tx = await catalog.LockAsync();
-        if (await db.Set<OperatorAccount>().AnyAsync(a => a.Scope == settings.Scope))
-        {
-            return;
-        }
-        var directory = config["Admin:LocalDirectory"] ?? throw new InvalidOperationException("Missing local directory.");
-        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-        var account = new OperatorAccount { Scope = settings.Scope, Login = "local-admin", Enabled = true, PasswordHash = "" };
-        account.PasswordHash = hasher.HashPassword(account, password);
-        db.Add(account);
-        Audit(account.Login, "Provisioned");
-        await File.WriteAllTextAsync(Path.Combine(directory, "initial-password"), password + Environment.NewLine);
-        await db.SaveChangesAsync();
-        await tx.CommitAsync();
-    }
-
-    private Task<OperatorAccount?> AccountAsync(string name) =>
-        db.Set<OperatorAccount>().SingleOrDefaultAsync(a => a.Scope == settings.Scope && a.Login == name);
-
-    private void Audit(string actor, string action) =>
-        db.Add(new AuditEntry { Scope = settings.Scope, Actor = actor, Action = action });
-
-    internal async Task<IResult> SignInAsync(HttpContext c, Login login)
-    {
-        if (!UtilityWire.ValidApp(login.Account) || login.Password.Length > 256)
-        {
-            return Results.Unauthorized();
-        }
-        await using var tx = await catalog.LockAsync();
-        var account = await AccountAsync(login.Account);
-        var now = DateTimeOffset.UtcNow;
-        if (account == null || !account.Enabled || account.LockedUntil > now ||
-            hasher.VerifyHashedPassword(account, account.PasswordHash, login.Password) == PasswordVerificationResult.Failed)
-        {
-            if (account is { Enabled: true } && !(account.LockedUntil > now) && ++account.Failures >= 5)
-            {
-                account.LockedUntil = now.AddMinutes(5);
-                account.Failures = 0;
-            }
-            Audit(account?.Login ?? "unknown", "Sign-in denied");
-            await db.SaveChangesAsync();
-            await tx.CommitAsync();
-            return Results.Json(new { error = "This account cannot access MessageBridge." }, statusCode: 403);
-        }
-        account.Failures = 0;
-        var session = new OperatorSession { Account = account, Issued = now, LastSeen = now, Expires = now.AddMinutes(_absolute) };
-        db.Add(session);
-        Audit(account.Login, "Signed in");
-        await db.SaveChangesAsync();
-        await tx.CommitAsync();
-        c.Response.Cookies.Append(Cookie, _protector.Protect(session.Id.ToString()), Options);
-        return Results.Ok();
-    }
-
-    internal async Task<OperatorSession?> ReadAsync(HttpContext c)
-    {
-        if (c.Request.Cookies[Cookie] is not string value)
+        if (c.Request.Cookies[Cookie] is not { Length: > 0 and <= 1024 } protectedId)
         {
             return null;
         }
-        Guid id;
         try
         {
-            id = Guid.Parse(_protector.Unprotect(value));
+            return Guid.TryParseExact(_protector.Unprotect(protectedId), "N", out var id) ? id : null;
         }
         catch (CryptographicException)
         {
             return null;
         }
-        var now = DateTimeOffset.UtcNow;
-        var session = await db.Set<OperatorSession>().Include(s => s.Account)
-            .SingleOrDefaultAsync(s => s.Id == id && s.Account.Scope == settings.Scope);
-        if (session == null || session.Revoked || session.Expires <= now || session.LastSeen.AddMinutes(_idle) <= now ||
-            !session.Account.Enabled)
+    }
+
+    internal async Task<OperatorSession?> ReadAsync(HttpContext c, OperationPolicyKind kind)
+    {
+        if (Handle(c) is not Guid id)
+        {
+            return null;
+        }
+        var ct = c.RequestAborted;
+        var now = Clock.GetUtcNow();
+        var access = await store.ReadAccessAsync(id, now, federation.Idle, ct);
+        if (access == null)
         {
             c.Response.Cookies.Delete(Cookie, Options);
-            if (session != null && !session.Revoked)
+            var disabled = await db.Set<OperatorSession>().AsNoTracking()
+                .Where(s => s.Id == id && s.Account.Scope == settings.Scope && !s.Account.Enabled)
+                .Select(s => s.Account.Login).SingleOrDefaultAsync(ct);
+            if (disabled != null)
             {
-                session.Revoked = true;
-                Audit(session.Account.Login, "Session ended");
-                await db.SaveChangesAsync();
-                if (!session.Account.Enabled)
-                {
-                    await DeniedAsync(c, session.Account.Login);
-                    throw new CatalogError(403, "Account disabled");
-                }
+                await DeniedAsync(c, disabled);
+                throw new CatalogError(403, "Account disabled");
             }
             return null;
         }
+        var (session, gap) = access;
+        if (gap && kind != OperationPolicyKind.CachedRead)
+        {
+            throw new CatalogError(503, "Identity reconciliation is pending.");
+        }
+        if (gap || kind != OperationPolicyKind.CachedRead || session.StatusVerifiedAt is not { } at ||
+            at <= now.AddSeconds(-federation.Freshness) || at > now)
+        {
+            var status = await federation.CheckAsync(session.ProviderSubject!, session.ProviderSid!, ct);
+            if (!await store.ApplyStatusAsync(id, status, Clock.GetUtcNow(), ct))
+            {
+                return null;
+            }
+            session = await store.ReadAsync(id, Clock.GetUtcNow(), federation.Idle, ct);
+            if (session == null)
+            {
+                return null;
+            }
+        }
         c.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, session.Account.Login),
-            new Claim(ClaimTypes.NameIdentifier, session.Id.ToString())], "local"));
+            new Claim(ClaimTypes.NameIdentifier, session.Id.ToString())], "SankravIdentity"));
         return session;
     }
+
+    internal async Task TouchAsync(OperatorSession session, CancellationToken ct)
+    {
+        var now = Clock.GetUtcNow();
+        var threshold = TimeSpan.FromSeconds(Math.Min(60, federation.Idle.TotalSeconds / 4));
+        if (session.LastSeen > now - threshold)
+        {
+            return;
+        }
+        await using var tx = await IdentityLock.BeginAsync(db, settings.Scope, ct);
+        db.ChangeTracker.Clear();
+        now = Clock.GetUtcNow();
+        var active = await store.ReadAsync(session.Id, now, federation.Idle, ct);
+        if (active == null)
+        {
+            throw new CatalogError(401, "Session ended.");
+        }
+        var row = await db.Set<OperatorSession>().SingleAsync(s => s.Id == session.Id, ct);
+        if (row.LastSeen <= now - threshold)
+        {
+            row.LastSeen = now;
+            await db.SaveChangesAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+    }
+
+    internal async Task<Guid?> AttachForLogoutAsync(HttpContext c)
+    {
+        var id = Handle(c);
+        var session = id.HasValue ? await store.ReadAsync(id.Value, Clock.GetUtcNow(), federation.Idle, c.RequestAborted) : null;
+        if (session != null)
+        {
+            c.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, session.Account.Login),
+                new Claim(ClaimTypes.NameIdentifier, session.Id.ToString())], "SankravIdentity"));
+        }
+        return id;
+    }
+
+    internal async Task<IResult> SignOutAsync(HttpContext c, IAntiforgery csrf)
+    {
+        var id = await AttachForLogoutAsync(c);
+        if (!await csrf.IsRequestValidAsync(c))
+        {
+            return Results.Json(new { error = "InvalidCSRF" }, statusCode: 403);
+        }
+        await c.CancelSankravIdentityAsync();
+        var pending = id.HasValue && await store.LogoutAsync(id.Value, Clock.GetUtcNow(), c.RequestAborted);
+        c.Response.Cookies.Delete(Cookie, Options);
+        return Results.Ok(new { pending });
+    }
+
+    private void Audit(string actor, string action) => db.Add(new AuditEntry { Scope = settings.Scope, Actor = actor, Action = action });
 
     internal async Task DeniedAsync(HttpContext context, string? actor = null)
     {
@@ -197,24 +153,11 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog 
         }
     }
 
-    internal async Task TouchAsync(OperatorSession session)
-    {
-        session.LastSeen = DateTimeOffset.UtcNow;
-        await db.SaveChangesAsync();
-    }
-
-    internal async Task<IResult> SignOutAsync(HttpContext c, OperatorSession session)
-    {
-        session.Revoked = true;
-        Audit(session.Account.Login, "Signed out");
-        await db.SaveChangesAsync();
-        c.Response.Cookies.Delete(Cookie, Options);
-        return Results.Ok();
-    }
-
     internal object Info(OperatorSession s, string? csrf) => new
     {
         s.Account.Login,
+        SessionId = s.Id,
+        AccountPortal = federation.Issuer,
         settings.Environment,
         settings.Scope,
         TestRecipient = TestMessages.Enabled(settings, config) ? "••••" + settings.Sender.AllowedTestRecipient[^4..] : null,
@@ -224,56 +167,8 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, TemplateCatalog 
         settings.Simulation,
         settings.MaxBytes,
         settings.FreshMinutes,
-        s.Expires,
-        IdleExpires = s.LastSeen.AddMinutes(_idle),
+        Expires = s.ProviderExpires < s.Expires ? s.ProviderExpires : s.Expires,
+        IdleExpires = s.LastSeen.Add(federation.Idle),
         csrf
     };
-}
-
-internal static class AccessRoutes
-{
-    internal static void MapAccess(this WebApplication app)
-    {
-        app.MapGet("/auth/start", (HttpContext c, IAntiforgery xsrf, CatalogSettings config) =>
-            Results.Ok(new { config.Environment, csrf = xsrf.GetAndStoreTokens(c).RequestToken }));
-        app.MapPost("/auth/sign-in", async (HttpContext c, Login login, OperatorAccess access, IAntiforgery xsrf) =>
-            await xsrf.IsRequestValidAsync(c) ? await access.SignInAsync(c, login) : Csrf());
-        app.MapPost("/auth/sign-out", async (HttpContext c, OperatorAccess access, IAntiforgery xsrf) =>
-        {
-            var session = await access.ReadAsync(c);
-            if (session == null)
-            {
-                return Results.Ok();
-            }
-            return await xsrf.IsRequestValidAsync(c) ? await access.SignOutAsync(c, session) : Csrf();
-        });
-        app.MapPost("/v1/session/activity", () => Results.NoContent()).AddEndpointFilter(Protect);
-        app.MapGet("/v1/session", async (HttpContext c, OperatorAccess access, IAntiforgery xsrf) =>
-            await access.ReadAsync(c) is { } s ? Results.Ok(access.Info(s, xsrf.GetAndStoreTokens(c).RequestToken))
-                : Results.Unauthorized());
-    }
-
-    private static IResult Csrf() => Results.Json(new { error = "InvalidCSRF" }, statusCode: 403);
-
-    internal static async ValueTask<object?> Protect(EndpointFilterInvocationContext call, EndpointFilterDelegate next)
-    {
-        var c = call.HttpContext;
-        var access = c.RequestServices.GetRequiredService<OperatorAccess>();
-        var session = await access.ReadAsync(c);
-        if (session == null)
-        {
-            await access.DeniedAsync(c);
-            return Results.Unauthorized();
-        }
-        if (!HttpMethods.IsGet(c.Request.Method) && !await c.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(c))
-        {
-            await access.DeniedAsync(c);
-            return Csrf();
-        }
-        if (c.Request.Headers["X-Activity"] == "user")
-        {
-            await access.TouchAsync(session);
-        }
-        return await next(call);
-    }
 }

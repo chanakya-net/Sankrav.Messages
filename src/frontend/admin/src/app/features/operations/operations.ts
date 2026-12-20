@@ -24,6 +24,7 @@ import {
   deliveryRate,
   fetchReports,
   products,
+  retainSensitiveReport,
   Reports,
   summarizeOverview,
   usedPercent,
@@ -51,6 +52,10 @@ export class Operations {
   readonly deliveryRate = deliveryRate;
   readonly failed = signal(false);
   readonly loading = signal(false);
+  readonly manualLoading = signal(false);
+  readonly auditStale = signal(false);
+  readonly detailStale = signal(false);
+  readonly financeRefresh = signal(0);
   readonly moreFilters = signal(false);
   readonly expandedProduct = signal('');
   readonly detail = signal<Detail | null>(null);
@@ -73,25 +78,27 @@ export class Operations {
       untracked(() => void this.load());
     });
     const timer = setInterval(() => {
-      if (!document.hidden && !this.loading() && !this.session.pending() && this.page() === 0 && !this.detail()) {
-        void this.load(true);
-      }
+      if (document.hidden || this.loading() || this.session.pending() || this.session.unavailable()) return;
+      if (this.detail()) this.detailStale.set(true);
+      else if (this.page() === 0) void this.load(true);
     }, 40000);
     inject(DestroyRef).onDestroy(() => {
       this.serial++;
-      this.api.stop.next();
       clearInterval(timer);
     });
   }
 
-  async load(background = false, requested?: number): Promise<void> {
+  async load(background = false, requested?: number, refreshFinance = false): Promise<void> {
     const page = requested ?? 0;
     const serial = ++this.serial;
+    const epoch = this.session.epoch();
     const screen = this.screen();
     this.loading.set(true);
+    this.manualLoading.set(!background);
     if (!background) {
       this.session.clear();
       this.detail.set(null);
+      this.detailStale.set(false);
     }
     const selection = JSON.stringify([screen, this.filters()]);
     if (this.selection !== selection) {
@@ -104,20 +111,30 @@ export class Operations {
     try {
       const filters = requested == null ? this.filters() : this.snapshotFilters();
       const token = requested == null ? '' : this.cursors()[page];
-      const data = await fetchReports(this.api, screen, filters, token, background, page === 0);
-      if (serial !== this.serial) return;
-      if (!page && data.messages) this.cursors.set([data.messages.metadata.snapshot]);
+      const data = await fetchReports(this.api, screen, filters, token, background, {
+        firstPage: page === 0, active: () => this.session.active(epoch, serial === this.serial),
+      });
+      if (!this.session.active(epoch, serial === this.serial)) return;
+      if (data.messages) {
+        if (!page) this.cursors.set([data.messages.metadata.snapshot]);
+        if (data.messages.next) this.cursors.set([...this.cursors().slice(0, page + 1), data.messages.next]);
+      }
       this.failed.set(false);
       this.page.set(page);
-      this.store.set(data);
-      if (data.messages?.next) this.cursors.set([...this.cursors().slice(0, page + 1), data.messages.next]);
+      const snapshot = retainSensitiveReport(screen, background, data, this.data());
+      this.auditStale.set(snapshot.auditStale);
+      this.store.set(snapshot.data);
+      this.financeRefresh.set(this.financeRefresh() + Number(refreshFinance));
     } catch (error) {
-      if (serial === this.serial) {
+      if (this.session.active(epoch, serial === this.serial)) {
         this.failed.set(true);
         await this.session.report(error);
       }
     } finally {
-      if (serial === this.serial) this.loading.set(false);
+      if (serial === this.serial) {
+        this.loading.set(false);
+        this.manualLoading.set(false);
+      }
     }
   }
 
@@ -146,11 +163,13 @@ export class Operations {
 
   inspect(row: Row): void {
     const serial = this.serial;
+    const epoch = this.session.epoch();
     void this.session.run(async () => {
       const detail = await this.api.request<Detail>('messages/' + row.dispatch + this.path());
-      if (serial !== this.serial) return;
+      if (!this.session.active(epoch, serial === this.serial)) return;
       this.selected.set(row.dispatch + row.day);
       this.detail.set(detail);
+      this.detailStale.set(false);
     });
   }
 

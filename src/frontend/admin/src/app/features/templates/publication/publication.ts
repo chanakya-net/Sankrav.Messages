@@ -1,5 +1,5 @@
 import { JsonPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, linkedSignal } from '@angular/core';
 import { Failure } from '../../../core/api';
 import { Dialog } from '../../../shared/dialog';
 import { time } from '../../../shared/time';
@@ -21,6 +21,7 @@ export class Publication {
   readonly catalog = inject(CatalogFacade);
   readonly session = this.catalog.session;
   private readonly dialog = inject(Dialog);
+  private readonly destroy = inject(DestroyRef);
   readonly time = time;
   readonly title = title;
   readonly rows = linkedSignal(() => this.saved().impact.rows.map(row => ({
@@ -56,16 +57,23 @@ export class Publication {
     const effective = when ? new Date(when).toISOString() : null;
     const scope = stop ? 'All pinned work and active applications including ' + (apps || 'none') : apps;
     const r = this.saved().revision;
+    const epoch = this.session.epoch();
     const description = [title(r), scope, effective ? time(effective) : 'Immediately', reason].join(' · ');
-    if (!await this.dialog.ask(action + '?', description, ['Cancel', action])) return;
+    if (!await this.dialog.ask(action + '?', description, ['Cancel', action], this.destroy)) return;
+    if (!this.session.active(epoch, !this.destroy.destroyed)) return;
     await this.session.run(async () => {
       if (stop) {
         await this.catalog.api.request(base(r.id) + '/' + action.toLowerCase(), 'POST', { reason, version: r.version });
       } else {
-        for (const row of selected) await this.grant(row, action, reason, effective);
+        for (const row of selected) {
+          if (!this.session.active(epoch, !this.destroy.destroyed)) return;
+          await this.grant(row, action, reason, effective);
+        }
         if (selected.some(row => row.selected)) return;
       }
+      if (!this.session.active(epoch, !this.destroy.destroyed)) return;
       await this.catalog.load(r.id);
+      if (!this.session.active(epoch, !this.destroy.destroyed)) return;
       this.session.setNotice('Access changes saved.');
     });
   }
@@ -73,13 +81,18 @@ export class Publication {
   private async grant(row: Selection, action: Action, reason: string, effective: string | null): Promise<void> {
     const r = this.saved().revision;
     const path = '/v1/applications/' + row.applicationId + '/template-grants/' + r.key + '/' + r.locale;
+    const epoch = this.session.epoch();
     const change = { revision: r.id, variant: r.variant, version: row.grant?.version ?? 0, action, reason, effective };
     try {
-      row.grant = await this.catalog.api.request<Grant>(path, 'PUT', change);
+      const grant = await this.catalog.api.request<Grant>(path, 'PUT', change);
+      if (!this.session.active(epoch, !this.destroy.destroyed)) return;
+      row.grant = grant;
       row.selected = false;
       row.result = 'Saved';
     } catch (error) {
-      if (!(error instanceof Failure) || error.unavailable || [401, 403].includes(error.status)) throw error;
+      if (!(error instanceof Failure) || error.unavailable || [401, 403].includes(error.status)
+        || error.message === 'ReauthenticationRequired') throw error;
+      if (!this.session.active(epoch, !this.destroy.destroyed)) return;
       row.result = error.message;
       await this.session.report(error);
     }

@@ -1,14 +1,22 @@
 # Phase 2 · Utility templates and invoice delivery
 
-This is a private test system. Customer traffic and live spending stay disabled. The operator decision on 19 December 2026 supersedes the proposed organizational login for this phase. Use local named accounts with one access level. Every enabled operator manages all products. The service records each account separately. OIDC and organizational MFA integration are deferred.
+This is a private test system. Customer traffic and live spending stay disabled. The original Phase 2
+verification used local named operator credentials. The federated release replaces that mechanism
+with approved Sankrav Account identities and MFA while retaining the existing scope-level permissions
+and historical attribution.
 
 ## Start the local catalog
 
-For the complete simulated stack, run `docker compose up` and follow the
-[local sign-in steps](local-development.md#sign-in). The following manual setup is an alternative
-for running the host from source. Stop the Compose Admin service first if it occupies port 5187.
+Use the complete simulated stack and [local sign-in steps](local-development.md#sign-in).
+Before starting Admin from source or Compose, follow [Identity federation](federation.md) to
+configure the package feed, exact named origin, issuer, client, purpose-specific credential references,
+private event receiver and trusted TLS.
 
-Build the [Angular client](../src/frontend/admin/README.md) from the repository root using Node.js 24.15+ (24.x) and Bun 1.4.5. Use a dedicated PostgreSQL 17 database and .NET SDK 11.0.101 or a compatible feature-band patch. For the default local development database, start PostgreSQL with `docker compose up -d --wait postgres`. Adjust the connection below for a separate database or changed Compose settings. Inspect counts with [the read-only inventory](../scripts/db/phase1-inventory.sql) before upgrading a populated database.
+Build the [Angular client](../src/frontend/admin/README.md) from the repository root using Node.js 24.15+ (24.x)
+and Bun 1.4.5. Use a dedicated PostgreSQL 17 database and .NET SDK 11.0.101 or a compatible patch.
+For the default local development database, start PostgreSQL with `docker compose up -d --wait postgres`.
+Adjust the connection below for a separate database or changed Compose settings. Inspect counts with
+[the read-only inventory](../scripts/db/phase1-inventory.sql) before upgrading a populated database.
 
 ```bash
 bun install --frozen-lockfile --ignore-scripts
@@ -17,29 +25,32 @@ export Database__Host=127.0.0.1 Database__Port=5436
 export Database__Database=messagebridge_dev Database__Username=dev Database__Password=dev
 export MessageBridge__WhatsApp__Mode=Simulated
 export Utility__Environment=local
-export ASPNETCORE_URLS=https://localhost:5187
 dotnet tool restore
 dotnet restore MessageBridge.sln
 dotnet ef database update --project src/MessageBridge.Infrastructure --configuration Release
 dotnet run -c Release --project src/MessageBridge.Admin -- seed
-dotnet run -c Release --project src/MessageBridge.Admin -- account operator-one
-dotnet run -c Release --project src/MessageBridge.Admin
 ```
 
-Supply a unique 14–256 character password on standard input to the account command. For hidden entry in zsh use the following in place of the account line.
+Start the HTTPS Admin host using the named-certificate and configuration steps in the federation guide.
+Open [Templates](https://messages.sankrav.test:5187/templates). The header should show local simulation;
+the readiness route is `/health/ready`. The default Compose worker remains Disabled. Select
+**Continue with Sankrav Account**, then follow the deployment-owned approval path for a synthetic
+account. A new session is eligible only after central status, local approval and protection are verified.
 
-```zsh
-read -rs 'local_password?Operator password: '
-printf '%s\n' "$local_password" | dotnet run -c Release --project src/MessageBridge.Admin -- account operator-one
-unset local_password
-```
-
-Use the local ASP.NET Core development certificate. Open [Templates](https://localhost:5187/templates). The header should show local simulation. The HTTPS readiness route is `/health/ready`. The default Compose worker remains Disabled. The dashboard and its simulation can run without a broker.
-
-- Repeat the account command with another lowercase identifier for a second operator. Using an existing name rotates the password, enables the account and revokes its sessions. To disable it, use `dotnet run -c Release --project src/MessageBridge.Admin -- disable operator-one`. There is no registration endpoint. Only local Compose automatically provisions the first operator.
-- Defaults are 30 minutes idle and 480 minutes absolute. Set `Admin__IdleMinutes` and `Admin__AbsoluteMinutes` to override. Five failed passwords lock an account for five minutes. Foreground typing and pointer actions refresh idle time at most once per 15 seconds through a CSRF-protected activity request. It carries no draft content. A failed activity request displays a warning without taking keyboard focus. Save your work promptly if it appears. A confirmed session loss or unavailable account check still clears the protected view. Session and operation polling do not extend idle time. Activity never changes the absolute deadline. HTTPS, secure HTTP-only cookies, server-side sessions and CSRF checks apply across management routes.
-- Set `Admin__KeyDirectory` to a protected, persistent, shared key directory when running multiple instances. Protect the volume at rest and restrict access to the service identity. Keep the database, TLS key, key ring and browser on private infrastructure. Treat the product outbox key ring separately. Losing it can make unpublished rows unreadable.
-- The seed command creates synthetic drafts for six transaction types, two English locales, PDF and text receipts, separate Retail and Garage invoice links, and the three test applications. It grants nothing. Only the local simulation accepts this command. Example tenant is `shop-demo`. The example links begin with `https://retail.example.com/invoices/` and `https://garage.example.com/invoices/`. These prefixes, the one-hour freshness window and the predecessor policy are local test choices.
+- Defaults remain 30 minutes idle and 480 minutes absolute, capped by provider session expiry.
+  Set `Admin__IdleMinutes` and `Admin__AbsoluteMinutes` to override. Foreground typing and pointer
+  actions refresh idle time at most once per 15 seconds through CSRF-protected activity. Session and
+  operation polling do not extend idle time. A temporary verification interruption hides protected
+  content while retaining same-session unsaved work in memory; actor or session change clears it.
+- Set `Admin__KeyDirectory` to a protected, persistent shared key directory for multiple instances.
+  Protect the volume at rest and restrict access to the service identity. Keep the database, TLS key,
+  key ring and browser on private infrastructure. Treat the product outbox key ring separately.
+- The seed command creates synthetic drafts for six transaction types, two English locales, PDF and
+  text receipts, separate Retail and Garage invoice links, and three test applications. It creates
+  no operator credentials and grants no application access. Only local simulation accepts this command.
+  Example tenant is `shop-demo`. Example links begin with `https://retail.example.com/invoices/`
+  and `https://garage.example.com/invoices/`. These prefixes, the one-hour freshness window and predecessor
+  policy are local test choices.
 
 ## Operator exercise
 

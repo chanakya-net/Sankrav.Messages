@@ -8,6 +8,9 @@
     </div>
   }
   @if (loading()) { <p class="muted" role="status">Refreshing…</p> }
+  @if (detailStale()) {
+    <p class="mb-warn-box" role="status">Message detail may be out of date. Refresh and reopen it to check current evidence.</p>
+  }
 
   @if (screen() === 'overview' || screen() === 'usage') {
     <div class="mb-page-header">
@@ -26,7 +29,7 @@
       </div>
       <div class="actions">
         @if (usageReport) {
-          <button type="button" (click)="export()" [disabled]="session.pending() || loading()">
+          <button type="button" (click)="export()" [disabled]="session.pending() || manualLoading()">
             <svg lucideDownload [size]="15" aria-hidden="true" />
             <span>Export CSV</span>
           </button>
@@ -358,8 +361,8 @@
           <div class="mb-pagination">
             <span>Page {{ page() + 1 }}</span>
             <div class="actions">
-              <button type="button" [disabled]="!page() || loading()" (click)="load(false, page() - 1)">Previous page</button>
-              <button type="button" [disabled]="!messages.next || loading()" (click)="load(false, page() + 1)">Next page</button>
+              <button type="button" [disabled]="!page() || manualLoading()" (click)="load(false, page() - 1)">Previous page</button>
+              <button type="button" [disabled]="!messages.next || manualLoading()" (click)="load(false, page() + 1)">Next page</button>
             </div>
           </div>
         </section>
@@ -370,12 +373,15 @@
       [registry]="registry"
       [applications]="screen() === 'applications'"
       [initial]="filters()['application'] ?? ''"
-      (refresh)="load($event === 'afterWrite')"
+      [refreshVersion]="financeRefresh()"
+      (refresh)="load($event === 'afterWrite', undefined, true)"
     />
   } @else if (data().audit; as audit) {
     <details class="panel stack">
       <summary>Operator audit, consent and template alerts</summary>
       <div class="stack">
+        @if (auditStale()) { <p class="mb-warn-box" role="status">Audit data may be out of date.</p> }
+        <button type="button" (click)="load()" [disabled]="manualLoading()">Refresh audit</button>
         <div>
           <h2>Paused templates</h2>
           @for (r of audit.paused; track $index) {
@@ -415,5 +421,10 @@
         </div>
       </div>
     </details>
+  } @else if (screen() === 'exceptions') {
+    <section class="panel stack">
+      <p class="muted">Audit details require fresh verification.</p>
+      <button type="button" (click)="load()" [disabled]="manualLoading()">Load audit</button>
+    </section>
   }
 </section>

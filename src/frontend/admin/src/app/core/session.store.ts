@@ -1,11 +1,14 @@
 import { computed, inject } from '@angular/core';
 import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
-import { Api, Failure } from './api';
+import { Api, Failure, RequestCancelled, requiresReauthentication } from './api';
+import { portalPage } from './identity-navigation';
 import { Dialog } from '../shared/dialog';
 import type { Issue } from '../features/templates/models';
 
 export interface Session {
   login: string;
+  sessionId?: string;
+  accountPortal?: string;
   expires: string;
   scope: string;
   locales: string[];
@@ -21,6 +24,7 @@ export interface Session {
 interface State {
   account: Omit<Session, 'csrf'> | null;
   environment: string;
+  enrollmentPortal: string | null;
   error: string;
   retry: boolean;
   issues: Issue[];
@@ -28,13 +32,15 @@ interface State {
   activity: string;
   dirty: boolean;
   pending: boolean;
+  unavailable: boolean;
+  proofRequired: boolean;
   retryLogout: boolean;
   epoch: number;
 }
 
 const initial: State = {
-  account: null, environment: '', error: '', retry: false, issues: [], notice: '', activity: '',
-  dirty: false, pending: false, retryLogout: false, epoch: 0,
+  account: null, environment: '', enrollmentPortal: null, error: '', retry: false, issues: [], notice: '', activity: '',
+  dirty: false, pending: false, unavailable: false, proofRequired: false, retryLogout: false, epoch: 0,
 };
 
 export const SessionStore = signalStore(
@@ -52,7 +58,7 @@ export const SessionStore = signalStore(
       patchState(store, { ...initial, epoch: store.epoch() + 1 });
     },
     clear() {
-      patchState(store, { error: '', issues: [], retry: false, notice: '' });
+      patchState(store, { error: '', issues: [], retry: false, notice: '', proofRequired: false });
     },
     setNotice(notice: string) {
       patchState(store, { notice });
@@ -62,27 +68,47 @@ export const SessionStore = signalStore(
     },
     async login(notice = '') {
       const epoch = store.epoch();
-      const data = await api.request<{ csrf: string; environment: string }>('/auth/start');
+      const data = await api.request<{ csrf: string; environment: string; accountPortal?: string }>('/auth/start');
       if (store.epoch() !== epoch) return;
       api.csrf = data.csrf;
-      patchState(store, { environment: data.environment, notice });
+      patchState(store, { environment: data.environment, notice, enrollmentPortal: portalPage(data.accountPortal, '/Account/Security') });
     },
     authorize({ csrf, ...account }: Session) {
       api.csrf = csrf;
-      patchState(store, { account });
+      patchState(store, { account, unavailable: false });
+    },
+    active(epoch: number, viewCurrent = true) {
+      return viewCurrent && store.epoch() === epoch && !!store.account() && !store.unavailable();
+    },
+    suspendAccess() {
+      api.reset();
+      dialog.close();
+      patchState(store, { epoch: store.epoch() + 1, pending: false, unavailable: true,
+        error: 'Identity verification is temporarily unavailable. Your unsaved work is protected.',
+        retry: true, proofRequired: false });
     },
   })),
   withMethods(store => ({
     async report(error: unknown) {
+      if (error instanceof RequestCancelled) return;
       if (error instanceof Failure && store.account()) {
-        if (error.unavailable) store.reset();
-        else if (error.status === 401 || (error.status === 403 && error.message === 'Account disabled')) {
+        if (error.unavailable) {
+          store.suspendAccess();
+          return;
+        }
+        if (requiresReauthentication(error)) {
+          patchState(store, { error: 'Fresh Sankrav Account verification is required. Review the action again after signing in.',
+            proofRequired: true, retry: false, issues: [] });
+          return;
+        }
+        if (requiresLogin(error)) {
           store.reset();
           try {
             await store.login(error.status === 401 ? 'Your session expired. Sign in again. Unsaved edits were lost.'
               : 'This account cannot access Sankrav Messages.');
             return;
           } catch (cause) {
+            if (cause instanceof RequestCancelled) return;
             error = cause;
           }
         }
@@ -91,13 +117,13 @@ export const SessionStore = signalStore(
       patchState(store, {
         error: error instanceof Error ? error.message : 'Request failed. Try again.',
         retry: canRetry(failure?.status),
-        issues: Array.isArray(failure?.details) ? failure.details : [], notice: '',
+        issues: Array.isArray(failure?.details) ? failure.details : [], notice: '', proofRequired: false,
       });
     },
   })),
   withMethods(store => ({
     async run(work: () => Promise<void>) {
-      if (store.pending()) return;
+      if (store.pending() || store.unavailable()) return;
       store.clear();
       patchState(store, { pending: true });
       const epoch = store.epoch();
@@ -112,6 +138,10 @@ export const SessionStore = signalStore(
     activityWarning(activity: string) {
       patchState(store, { activity });
     },
+    beginLogout() {
+      store.reset(true);
+      patchState(store, { retryLogout: true, pending: true, notice: 'Ending this session…' });
+    },
     logoutFailed() {
       store.reset(true);
       patchState(store, { retryLogout: true, notice: 'Sign-out could not be confirmed.' });
@@ -121,4 +151,8 @@ export const SessionStore = signalStore(
 
 function canRetry(status?: number): boolean {
   return !status || [409, 429].includes(status) || status >= 500;
+}
+
+function requiresLogin(error: Failure): boolean {
+  return error.status === 401 || (error.status === 403 && error.message === 'Account disabled');
 }

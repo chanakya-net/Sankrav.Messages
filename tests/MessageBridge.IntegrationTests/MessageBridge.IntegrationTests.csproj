@@ -32,6 +32,7 @@
     <ProjectReference Include="..\..\src\MessageBridge.Infrastructure\MessageBridge.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\MessageBridge.Publisher\MessageBridge.Publisher.csproj" />
     <ProjectReference Include="..\..\src\MessageBridge.Publisher.EntityFrameworkCore\MessageBridge.Publisher.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../src/MessageBridge.Admin/MessageBridge.Admin.csproj" />
     <ProjectReference Include="../../src/MessageBridge.Webhooks/MessageBridge.Webhooks.csproj" />
     <ProjectReference Include="..\..\src\MessageBridge.Worker\MessageBridge.Worker.csproj" />
   </ItemGroup>

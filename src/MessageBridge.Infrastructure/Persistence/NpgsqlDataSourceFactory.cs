@@ -54,6 +54,8 @@ public static class NpgsqlDataSourceFactory
             Username = options.Username,
             Password = options.UseEntraAuth ? null : options.Password,
             SslMode = options.UseEntraAuth ? SslMode.Require : SslMode.Prefer,
+            // Opt in only on session-affine connections. Bound the per-connection plan cache.
+            MaxAutoPrepare = options.PrepareFrequentQueries ? 32 : 0,
             MaxPoolSize = options.MaxPoolSize
         };
     }

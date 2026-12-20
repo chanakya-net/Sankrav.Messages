@@ -1,5 +1,5 @@
-import { inject, Injectable } from '@angular/core';
-import { Api } from '../../../core/api';
+import { DestroyRef, inject, Injectable } from '@angular/core';
+import { Api, Failure } from '../../../core/api';
 import { SessionStore } from '../../../core/session.store';
 import { blank, fromInventory } from '../draft';
 import type { Catalog, Detail, Draft, Entry, Impact, Provider, Summary } from '../models';
@@ -12,6 +12,7 @@ export class CatalogFacade {
   readonly state = inject(CatalogStore);
   readonly session = inject(SessionStore);
   readonly api = inject(Api);
+  private readonly destroy = inject(DestroyRef);
 
   restore(): void {
     const id = new URLSearchParams(location.search).get('revision');
@@ -30,12 +31,47 @@ export class CatalogFacade {
   }
 
   list(values: Record<string, string> = {}, clear = false): void {
-    void this.session.run(async () => {
-      const query = this.navigate({ ...values, revision: '' }, clear);
-      const catalog = await this.api.request<Catalog>('/v1/templates?' + query);
-      this.state.show({ kind: 'list', catalog, query: Object.fromEntries(query) });
-      this.session.dirtyState(false);
-    });
+    void this.session.run(() => this.loadList(values, clear));
+  }
+
+  private async loadList(values: Record<string, string> = {}, clear = false): Promise<void> {
+    const epoch = this.session.epoch();
+    const query = this.navigate({ ...values, revision: '' }, clear);
+    const catalog = await this.api.request<Catalog>('/v1/templates?' + query);
+    if (!this.session.active(epoch, !this.destroy.destroyed)) return;
+    this.state.show({ kind: 'list', catalog, query: Object.fromEntries(query) });
+    this.session.dirtyState(false);
+  }
+
+  committed(id: string): void {
+    this.state.remember(id);
+    this.navigate({ revision: '' });
+    this.state.show({ kind: 'loading' });
+    this.session.dirtyState(false);
+  }
+
+  async reopenSaved(id: string, imported: boolean): Promise<void> {
+    this.committed(id);
+    const epoch = this.session.epoch();
+    const notice = imported ? 'Mapping imported. Check eligibility.' : 'Draft saved. No submission was made.';
+    this.session.setNotice(notice);
+    try {
+      await this.load(id);
+      if (this.session.active(epoch, !this.destroy.destroyed)) this.session.setNotice(notice);
+    } catch (error) {
+      if (!this.session.active(epoch, !this.destroy.destroyed)) return;
+      try {
+        await this.loadList();
+      } catch (fallback) {
+        await this.session.report(fallback);
+      }
+      if (!this.session.active(epoch, !this.destroy.destroyed)) return;
+      await this.session.report(error);
+      if (this.session.active(epoch, !this.destroy.destroyed)) {
+        this.session.setNotice(error instanceof Failure && error.message === 'ReauthenticationRequired'
+          ? 'Draft saved. Verify to reopen it.' : 'Draft saved. Refresh the template list to reopen it.');
+      }
+    }
   }
 
   inventory(): void {
@@ -45,14 +81,18 @@ export class CatalogFacade {
 
   search(name: string): void {
     void this.session.run(async () => {
+      const epoch = this.session.epoch();
       const results = await this.api.request<Provider[]>('/v1/provider-templates?name=' + encodeURIComponent(name));
+      if (!this.session.active(epoch, !this.destroy.destroyed)) return;
       this.state.show({ kind: 'import', results });
     });
   }
 
   create(provider?: Provider, copy?: Draft): void {
     void this.session.run(async () => {
+      const epoch = this.session.epoch();
       const { apps } = await this.api.request<Catalog>('/v1/templates');
+      if (!this.session.active(epoch, !this.destroy.destroyed)) return;
       const draft = copy ? structuredClone(copy) : provider ? fromInventory(provider) : blank(this.session.account()?.locales[0] ?? '');
       this.navigate({ revision: '' });
       this.state.show({ kind: 'editor', data: { apps, draft, copy: !!copy, provider } });
@@ -65,14 +105,17 @@ export class CatalogFacade {
   }
 
   async load(id: string, background = false): Promise<void> {
+    const epoch = this.session.epoch();
     const path = base(id);
     const read = <T>(url: string) => this.api.request<T>(url, 'GET', undefined, background);
     const detail = await read<Detail>(path);
+    if (!this.session.active(epoch, !this.destroy.destroyed)) return;
     const [revisions, impact, history] = await Promise.all([
       read<Summary[]>('/v1/templates/' + encodeURIComponent(detail.revision.key) + '/revisions'),
       read<Impact>(path + '/impact'),
       read<Entry[]>(path + '/history'),
     ]);
+    if (!this.session.active(epoch, !this.destroy.destroyed)) return;
     this.navigate({ revision: id });
     this.state.show({ kind: 'editor', data: {
       apps: impact.rows.map(row => row.applicationId), draft: detail.revision.draft,

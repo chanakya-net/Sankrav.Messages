@@ -6,8 +6,9 @@ const policy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; for
 export const id = 'aaaaaaaa-bbbb-cccc-dddd-000000000001';
 export const path = '/v1/template-revisions/' + id;
 export const session = {
-  login: 'operator', expires: 'later', scope: 'simulation:local', locales: ['en-IN', 'hi-IN'], simulation: true,
-  csrf: 'fixture-token', freshMinutes: 60, maxBytes: 1024,
+  login: 'operator', sessionId: 'fixture-session', expires: 'later', scope: 'simulation:local',
+  locales: ['en-IN', 'hi-IN'], simulation: true,
+  csrf: 'fixture-token', accountPortal: 'https://accounts.test', freshMinutes: 60, maxBytes: 1024,
 };
 const apps = ['garage', 'retail'];
 const draft = {
@@ -31,7 +32,8 @@ const reportMetadata = {
 };
 const responses: Record<string, unknown> = {
   '/v1/session': session,
-  '/auth/start': { csrf: 'anonymous', environment: 'simulation' },
+  '/auth/logout-start': { csrf: 'local-logout-token' },
+  '/auth/start': { csrf: 'anonymous', environment: 'simulation', accountPortal: 'https://accounts.test' },
   '/v1/templates': catalog,
   '/v1/applications': {
     products: apps.map(applicationId => ({ applicationId, enabled: true, tenants: ['market'] })),
@@ -57,6 +59,12 @@ async function handle(route: Route, failures: string[]): Promise<void> {
     const media = /^\/(favicon[\w-]*\.(svg|ico|png)|(fonts|brand|icons)\/[\w.-]+)$/;
     if (asset.test(key) || media.test(key)) {
       return route.fulfill({ path: join(root, key) });
+    }
+    if (key === '/v1/session/proofs' && route.request().method() === 'POST') {
+      const proof = route.request().postDataJSON();
+      expect(proof.target).toMatch(/^\/v1\//);
+      expect(proof.requestId).toMatch(/^[0-9a-f-]{36}$/);
+      return route.fulfill({ json: { grant: 'fixture-proof', expires: new Date(Date.now() + 120000).toISOString() } });
     }
     if (key === '/v1/session/activity') return route.fulfill({ status: 204 });
     if (route.request().method() === 'GET' && Object.hasOwn(responses, key)) return route.fulfill({ json: responses[key] });

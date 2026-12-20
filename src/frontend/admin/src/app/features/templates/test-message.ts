@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, signal } from '@angular/core';
 import { Failure } from '../../core/api';
 import { Dialog } from '../../shared/dialog';
 import { title } from './draft';
@@ -38,6 +38,7 @@ export class TestMessage {
   readonly saved = input<EditorData['saved']>();
   private readonly catalog = inject(CatalogFacade);
   private readonly dialog = inject(Dialog);
+  private readonly destroy = inject(DestroyRef);
   readonly session = this.catalog.session;
   readonly receipt = signal<Receipt | null>(null);
   readonly recipient = computed(() => this.session.account()?.testRecipient);
@@ -68,20 +69,26 @@ export class TestMessage {
   async confirm(): Promise<void> {
     const recipient = this.recipient();
     if (!recipient || this.requirement() || this.session.pending()) return;
+    const epoch = this.session.epoch();
     const r = this.saved()?.revision;
     const content = r ? 'Use the saved synthetic examples shown in the preview.' : 'Use the standard Meta greeting.';
     const message = 'Send one real WhatsApp message to verified number ' + recipient + ' using ' + this.label() + '? ' + content;
-    if (!await this.dialog.ask('Send test message?', message, ['Cancel', 'Send once'])) return;
+    if (!await this.dialog.ask('Send test message?', message, ['Cancel', 'Send once'], this.destroy)) return;
+    if (!this.session.active(epoch, !this.destroy.destroyed)) return;
     const requestId = crypto.randomUUID();
     const body = {
       requestId, template: r ? 'utility' : 'hello_world', revision: r?.id ?? null, version: r?.version ?? 0, confirmed: true,
     };
     await this.session.run(async () => {
+      const actor = this.session.account()?.sessionId;
       this.receipt.set(null);
       try {
-        this.receipt.set(await this.catalog.api.request<Receipt>('/v1/test-messages', 'POST', body));
+        const receipt = await this.catalog.api.request<Receipt>('/v1/test-messages', 'POST', body);
+        if (this.session.active(epoch, !this.destroy.destroyed)
+          || (actor && !this.destroy.destroyed && this.session.account()?.sessionId === actor)) this.receipt.set(receipt);
       } catch (error) {
-        if (!(error instanceof Failure) || !error.status || error.status >= 500) {
+        if (!this.destroy.destroyed && this.session.account()?.sessionId === actor && actor
+          && (!(error instanceof Failure) || !error.status || error.status >= 500)) {
           this.receipt.set({ requestId, state: 'Unconfirmed' });
         }
         throw error;
@@ -94,8 +101,10 @@ export class TestMessage {
   }
 
   check(requestId: string): void {
+    const epoch = this.session.epoch();
     void this.session.run(async () => {
-      this.receipt.set(await this.catalog.api.request<Receipt>('/v1/test-messages/' + requestId));
+      const receipt = await this.catalog.api.request<Receipt>('/v1/test-messages/' + requestId);
+      if (this.session.active(epoch, !this.destroy.destroyed)) this.receipt.set(receipt);
     });
   }
 }

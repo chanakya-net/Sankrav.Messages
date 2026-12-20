@@ -16,6 +16,8 @@ public sealed class DatabaseOptions
 
     public bool UseEntraAuth { get; set; }
 
+    public bool PrepareFrequentQueries { get; set; }
+
     public int MaxPoolSize { get; set; } = 12;
 
     public string? ManagedIdentityClientId { get; set; }

@@ -242,7 +242,7 @@ public sealed class CatalogWorker(IServiceScopeFactory scopes, ILogger<CatalogWo
                 db.ChangeTracker.Clear();
                 var config = services.GetRequiredService<CatalogSettings>();
                 await db.Set<OperatorSession>().Where(s => s.Account.Scope == config.Scope &&
-                    (s.Expires < DateTimeOffset.UtcNow || s.Revoked)).ExecuteDeleteAsync(stoppingToken);
+                    s.IdentityLinkId == null && (s.Expires < DateTimeOffset.UtcNow || s.Revoked)).ExecuteDeleteAsync(stoppingToken);
                 var abandoned = DateTimeOffset.UtcNow.AddHours(-24);
                 await catalog.Revisions.Where(r => r.Status == "Draft" && r.Sample != null && r.Changed < abandoned)
                     .ExecuteUpdateAsync(u => u.SetProperty(r => r.Sample, (byte[]?)null)
@@ -252,9 +252,10 @@ public sealed class CatalogWorker(IServiceScopeFactory scopes, ILogger<CatalogWo
                     db.ChangeTracker.Clear();
                 }
             }
-            catch (Exception ex) when (ex is NpgsqlException or DbUpdateException or CatalogError or TimeoutException)
+            catch (Exception ex) when (ex is NpgsqlException or DbUpdateException or CatalogError or TimeoutException
+                                       or InvalidOperationException { InnerException: NpgsqlException or TimeoutException })
             {
-                log.LogWarning("Catalog refresh interrupted. Pending operations remain durable.");
+                log.LogWarning("Catalog refresh interrupted ({FailureType}). Pending operations remain durable.", ex.GetType().Name);
             }
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }

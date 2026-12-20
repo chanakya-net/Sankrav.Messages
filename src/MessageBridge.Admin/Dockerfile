@@ -29,7 +29,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* /tmp/protoc.zip \
     && chmod +x /tmp/protoc/bin/protoc
 
-COPY Directory.Build.props Directory.Packages.props MessageBridge.sln ./
+COPY Directory.Build.props Directory.Packages.props MessageBridge.sln NuGet.Config ./
+COPY eng/identity-feed/ eng/identity-feed/
+COPY eng/verify-identity-feed.sh eng/
+RUN sh eng/verify-identity-feed.sh
 COPY src/MessageBridge.Application/MessageBridge.Application.csproj src/MessageBridge.Application/
 COPY src/MessageBridge.Contracts/MessageBridge.Contracts.csproj src/MessageBridge.Contracts/
 COPY src/MessageBridge.Domain/MessageBridge.Domain.csproj src/MessageBridge.Domain/
@@ -59,13 +62,19 @@ RUN --mount=type=bind,source=eng/container-rootfs.sh,target=/prepare.sh sh /prep
 
 # Local Compose needs certificate generation and an HTTPS health probe.
 # Keep these tools out of the final deployment image.
-FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/aspnet:11.0-alpine3.25-extra@sha256:${DOTNET_ASPNET_IMAGE_DIGEST} AS local
-RUN apk add --no-cache openssl curl krb5-libs && mkdir /local && chown 1654:1654 /local && chmod 700 /local
+FROM runtime-deps AS local-deps
+RUN apk --root /rootfs --no-cache --no-scripts --keys-dir /etc/apk/keys \
+        --repositories-file /etc/apk/repositories add bash openssl curl '!busybox' \
+    && mkdir -p /rootfs/local/keys && chown -R 1654:1654 /rootfs/local && chmod 700 /rootfs/local /rootfs/local/keys
+
+FROM scratch AS local
+COPY --from=local-deps /rootfs/ /
+ENV APP_UID=1654 DOTNET_RUNNING_IN_CONTAINER=true
 WORKDIR /app
 COPY --from=build /app/publish ./
 COPY eng/local-admin.sh /app/local-admin.sh
 USER 1654
-ENTRYPOINT ["/bin/sh", "/app/local-admin.sh"]
+ENTRYPOINT ["/bin/bash", "/app/local-admin.sh"]
 
 FROM scratch AS runtime
 COPY --from=runtime-deps /rootfs/ /

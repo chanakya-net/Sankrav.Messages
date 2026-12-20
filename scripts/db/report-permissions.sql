@@ -29,7 +29,8 @@ BEGIN
             has_table_privilege(current_setting('mb.reader'), c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER')
             OR (c.relname NOT IN ('report_row','report_checkpoint','report_change')
                 AND has_table_privilege(current_setting('mb.projector'), c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER'))
-            OR (c.relname IN ('whatsapp_retry_payload','dispatch_ready','dispatch_identity')
+            OR ((c.relname IN ('whatsapp_retry_payload','dispatch_ready','dispatch_identity','OperatorAccount','OperatorSession','OperatorIdentityLink')
+                    OR left(c.relname,8)='Identity')
                 AND (has_table_privilege(current_setting('mb.reader'), c.oid, 'SELECT')
                   OR has_table_privilege(current_setting('mb.projector'), c.oid, 'SELECT'))))
     ) THEN

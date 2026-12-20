@@ -1,17 +1,39 @@
-import { catalog, expect, id, session, test } from './fixtures';
+import { createHash } from 'node:crypto';
+import { catalog, expect, id, test } from './fixtures';
 
-test('sign-in failure preserves the account and retry loads the catalog', async ({ page }) => {
+test('federated sign-in retry navigates and completes only with the original tab secret', async ({ page }) => {
   await page.route('**/v1/session', route => route.fulfill({ status: 401 }), { times: 1 });
-  await page.route('**/auth/sign-in', route => route.fulfill({ status: 200 }));
-  await page.route('**/auth/sign-in', route => route.fulfill({ status: 401, json: { error: 'Invalid credentials' } }), { times: 1 });
+  let digest = '';
+  await page.route('https://accounts.test/connect/authorize?*', route => route.fulfill({
+    contentType: 'text/html',
+    body: '<!doctype html><meta http-equiv="refresh" content="0; url=https://admin.test/sign-in?complete=1">',
+  }));
+  await page.route('**/auth/identity/start', route => {
+    const body = route.request().postDataJSON();
+    expect(route.request().headers()['x-csrf']).toBe('anonymous');
+    expect(Object.keys(body).sort()).toEqual(['forceFresh', 'returnPage', 'tabDigest']);
+    digest = body.tabDigest;
+    expect(digest).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    return route.fulfill({ json: { navigationUrl: 'https://accounts.test/connect/authorize?state=synthetic' } });
+  });
+  await page.route('**/auth/identity/start', route => route.fulfill({
+    status: 503, json: { error: 'Identity service unavailable' },
+  }), { times: 1 });
+  await page.route('**/auth/identity/complete', route => {
+    const body = route.request().postDataJSON();
+    expect(createHash('sha256').update(body.tabSecret).digest('base64url')).toBe(digest);
+    expect(route.request().headers()['x-csrf']).toBe('anonymous');
+    return route.fulfill({ json: { outcome: 'authenticated', returnPage: '/templates' } });
+  });
   await page.goto('/sign-in');
-  await page.getByLabel('Account').fill(session.login);
-  await page.getByLabel('Password').fill('synthetic password');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('alert')).toContainText('Invalid credentials');
-  await expect(page.getByLabel('Account')).toHaveValue(session.login);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  const button = page.getByRole('button', { name: 'Continue with Sankrav Account' });
+  await button.click();
+  await expect(page.getByRole('alert')).toContainText('Identity service unavailable');
+  await expect(page.getByLabel('Password')).toHaveCount(0);
+  await button.click();
   await expect(page.getByRole('heading', { name: 'Templates' })).toBeVisible();
+  await expect(page).toHaveURL('/templates');
+  expect(await page.evaluate(() => sessionStorage.getItem('mb.identity.tab'))).toBeNull();
 });
 
 test('filter, page, deep-link and return with focus restored', async ({ page }) => {
@@ -46,7 +68,7 @@ test('session expiry clears the protected draft and returns to login', async ({ 
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await page.locator('#validate').click();
-  await expect(page.getByLabel('Account')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Continue with Sankrav Account' })).toBeVisible();
   await expect(page.getByText(/session expired/)).toBeVisible();
   await expect(page.locator('#preview')).toHaveCount(0);
   await expect(page.getByText('Private unsaved content')).toHaveCount(0);

@@ -2,6 +2,7 @@ using System.Text.Json;
 using MessageBridge.Infrastructure.Catalog;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Sankrav.Identity.Client;
 
 namespace MessageBridge.Admin;
 
@@ -12,6 +13,11 @@ internal static class Failures
         try
         {
             await next(c);
+        }
+        catch (IdentityClientException)
+        {
+            await Results.Json(new { error = "Identity verification unavailable.", accessUnavailable = true },
+                statusCode: 503).ExecuteAsync(c);
         }
         catch (CatalogError error)
         {

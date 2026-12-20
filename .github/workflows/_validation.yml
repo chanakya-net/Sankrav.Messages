@@ -32,7 +32,9 @@ jobs:
         with:
           global-json-file: global.json
       - name: Restore for formatting
-        run: dotnet restore MessageBridge.sln
+        run: |
+          sh eng/verify-identity-feed.sh
+          dotnet restore MessageBridge.sln
       - name: Verify analyzer enforcement
         run: bash scripts/quality/test-analyzer.sh
       - name: Validate formatting
@@ -51,7 +53,9 @@ jobs:
         with:
           global-json-file: global.json
       - name: Restore for build
-        run: dotnet restore MessageBridge.sln
+        run: |
+          sh eng/verify-identity-feed.sh
+          dotnet restore MessageBridge.sln
       - name: Build solution
         run: dotnet build MessageBridge.sln -c "$BUILD_CONFIGURATION" --no-restore
 
@@ -78,7 +82,9 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun run build
       - name: Restore unit tests
-        run: dotnet restore MessageBridge.UnitTests.slnf
+        run: |
+          sh eng/verify-identity-feed.sh
+          dotnet restore MessageBridge.UnitTests.slnf
       - name: Build unit tests
         run: dotnet build MessageBridge.UnitTests.slnf -c "$BUILD_CONFIGURATION" --no-restore
       - name: Restore coverage report tool
@@ -132,7 +138,9 @@ jobs:
       - name: Verify Docker is available
         run: docker info
       - name: Restore integration tests
-        run: dotnet restore tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj
+        run: |
+          sh eng/verify-identity-feed.sh
+          dotnet restore tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj
       - name: Build integration tests
         run: >-
           dotnet build tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj
@@ -212,7 +220,9 @@ jobs:
         with:
           global-json-file: global.json
       - name: Restore for sample build
-        run: dotnet restore MessageBridge.sln
+        run: |
+          sh eng/verify-identity-feed.sh
+          dotnet restore MessageBridge.sln
       - name: Build sample project
         run: >-
           dotnet build samples/MessageBridge.SampleClient/MessageBridge.SampleClient.csproj
@@ -231,7 +241,9 @@ jobs:
         with:
           global-json-file: global.json
       - name: Restore for packing
-        run: dotnet restore MessageBridge.sln
+        run: |
+          sh eng/verify-identity-feed.sh
+          dotnet restore MessageBridge.sln
       - name: Pack NuGet packages
         run: |
           dotnet pack src/MessageBridge.Contracts/MessageBridge.Contracts.csproj -c "$BUILD_CONFIGURATION" --no-restore -o artifacts/packages
