@@ -6,7 +6,7 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input
 import { FormsModule } from '@angular/forms';
 import { time } from '../../../shared/time';
 import { Dialog } from '../../../shared/dialog';
-import { fields, preview, title } from '../draft';
+import { editorDraft, fields, preview, title, unavailableSuggestions } from '../draft';
 import { variants, type EditorData } from '../models';
 import { Publication } from '../publication/publication';
 import { CatalogFacade } from '../store/catalog.facade';
@@ -30,7 +30,8 @@ export class Editor {
   readonly session = this.catalog.session;
   private readonly dialog = inject(Dialog);
   private readonly destroy = inject(DestroyRef);
-  readonly draft = linkedSignal(() => structuredClone(this.data().draft));
+  readonly draft = linkedSignal(() => editorDraft(this.data()));
+  readonly unavailableSuggestions = unavailableSuggestions;
   readonly variants = variants;
   readonly formats: Record<string, string> = {
     Text: 'Text only', Image: 'Image', Attachment: 'PDF attachment', SecureLink: 'Secure link',

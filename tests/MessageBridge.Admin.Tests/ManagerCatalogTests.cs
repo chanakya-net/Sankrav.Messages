@@ -76,7 +76,7 @@ public sealed class ManagerCatalogTests
         var impact = await SafeAsync(await manager.GetAsync(url + "/impact"));
         Only(impact, "asOf rows");
         var apps = impact.GetProperty("rows").EnumerateArray().ToDictionary(x => x.GetProperty("applicationId").GetString()!);
-        Only(apps["retail"], "applicationId current eligible");
+        Only(apps["retail"], "applicationId current eligible enabled");
         apps["retail"].GetProperty("current").GetInt32().ShouldBe(1);
         apps["garage"].GetProperty("current").ValueKind.ShouldBe(JsonValueKind.Null);
         var assigned = await SafeAsync(await manager.GetAsync("/v1/summaries/applications?application=retail"));
@@ -225,5 +225,20 @@ public sealed class ManagerCatalogTests
         }
         await SafeAsync(await manager.GetAsync(Operations + op.Id));
         await SafeAsync(await manager.PostAsJsonAsync(Revisions + row.Id + "/sync", new Change(1)));
+    }
+
+    [Fact]
+    public async Task Paused_applications_remain_visible_but_cannot_be_proposed()
+    {
+        await using var host = new AdminHost();
+        using var manager = await SignInAsync(host);
+        await host.UpdateAsync(async db => (await db.Set<Product>().SingleAsync(p => p.ApplicationId == "garage")).Enabled = false);
+        var list = await SafeAsync(await manager.GetAsync(Templates));
+        var revision = list.GetProperty("rows")[0].GetProperty("id").GetGuid();
+        var impact = await SafeAsync(await manager.GetAsync(Revisions + revision + "/impact"));
+        var paused = impact.GetProperty("rows").EnumerateArray().Single(x => x.GetProperty("applicationId").GetString() == "garage");
+        paused.GetProperty("enabled").GetBoolean().ShouldBeFalse();
+        paused.GetProperty("eligible").GetBoolean().ShouldBeFalse();
+        list.GetProperty("apps").EnumerateArray().Select(x => x.GetString()).ShouldNotContain("garage");
     }
 }

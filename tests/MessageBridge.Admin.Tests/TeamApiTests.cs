@@ -118,4 +118,25 @@ public sealed class TeamApiTests
             (await db.Set<OperatorSession>().CountAsync(s => s.Account.Login == "beta" && s.Revoked)).ShouldBe(2);
         });
     }
+
+    [Fact]
+    public async Task Unauthenticated_and_forged_team_requests_are_audited_without_input()
+    {
+        await using var host = new AdminHost();
+        await host.SeedOperatorsAsync();
+        using var browser = host.Browser(false);
+        (await browser.GetAsync("/v1/team")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        await AdminHost.SignInAsync(browser, "alpha");
+        browser.DefaultRequestHeaders.Remove("X-CSRF");
+        (await browser.PostAsJsonAsync(Create, new { alias = "someone", reason = Reason })).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        await host.UpdateAsync(async db =>
+        {
+            var denied = await db.Set<AuditEntry>().Where(e => e.Action.StartsWith("Denied")).ToArrayAsync();
+            denied.Length.ShouldBe(2);
+            denied.Select(e => e.Actor).ShouldContain("alpha");
+            denied.Select(e => e.Actor).ShouldContain("unverified");
+            denied.All(e => e.Reason == null).ShouldBeTrue();
+            (await db.Set<OperatorInvitation>().CountAsync()).ShouldBe(0);
+        });
+    }
 }

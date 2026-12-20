@@ -86,6 +86,7 @@ export interface Grant {
 
 export interface Product {
   applicationId: string;
+  enabled?: boolean;
   current: number | null;
   eligible?: boolean;
   waiting?: number;

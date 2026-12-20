@@ -36,7 +36,7 @@ internal static class Management
             close.ReleaseAsync(id, c.User.Identity!.Name!, input.ReasonText));
     }
 
-    private static async Task<object> AuditAsync(TemplateCatalog repo, Accounts accounts, CatalogSettings settings,
+    internal static async Task<object> AuditAsync(TemplateCatalog repo, Accounts accounts, CatalogSettings settings,
         MessageBridgeDbContext db) => new
         {
             Access = await db.Set<Infrastructure.Identity.AccessEvent>().AsNoTracking().Where(e => e.Scope == settings.Scope)

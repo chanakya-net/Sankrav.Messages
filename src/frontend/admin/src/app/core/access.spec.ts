@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { can, navigation, sameAccount, valid } from './access';
-import { completionNotice } from './identity-navigation';
+import { completionNotice, returnPage } from './identity-navigation';
 import { needsOperationProof } from './operation-policy';
 import { invalidAlias, invalidReason } from '../features/team/team-action';
 
@@ -33,6 +33,11 @@ describe('dashboard access', () => {
     for (const outcome of ['denied', 'retry', 'provisioning', 'pending'] as const) {
       expect(completionNotice({ outcome, returnPage: '/join', reference: 'sensitive' })).not.toMatch(/approv|sensitive/i);
     }
+  });
+
+  it('only explicit invitations can initiate a join', () => {
+    expect(returnPage('/join')).toBe('/templates');
+    expect(returnPage('/people')).toBe('/people');
   });
 
   it('requires proofs for every people operation', () => {

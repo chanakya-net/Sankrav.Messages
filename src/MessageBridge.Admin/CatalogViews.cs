@@ -15,7 +15,7 @@ internal static class CatalogViews
         string? Reason, string? SampleType, bool CanSync, bool Eligible, Draft Draft);
     private sealed record Progress(Guid Id, string Kind, DateTimeOffset Created, string State, string? Error, DateTimeOffset Due);
     private sealed record HistoryItem(string Actor, string Action, DateTimeOffset At, int? Version);
-    private sealed record Assignment(string ApplicationId, int? Current, bool Eligible);
+    private sealed record Assignment(string ApplicationId, int? Current, bool Eligible, bool Enabled);
 
     internal static bool Admin(HttpContext c) =>
         c.Items[typeof(OperatorSession)] is OperatorSession { Account.Role: "Admin" };
@@ -91,7 +91,7 @@ internal static class CatalogViews
         {
             AsOf = DateTimeOffset.UtcNow,
             Rows = apps.Select(a => new Assignment(a.ApplicationId, published.GetValueOrDefault(a.ApplicationId),
-                repo.Compatible(revision, a)))
+                repo.Compatible(revision, a), a.Enabled))
         };
     }
 }

@@ -1,5 +1,5 @@
 import { token } from './parameters';
-import type { Draft, Field, Provider, Revision } from './models';
+import type { Draft, EditorData, Field, Provider, Revision } from './models';
 
 export function blank(locale: string): Draft {
   return {
@@ -52,4 +52,14 @@ export function sampleData(file: File, variant: string, maxBytes: number): Promi
     reader.onerror = () => reject(Error('Cannot read sample'));
     reader.readAsDataURL(file);
   });
+}
+
+export function editorDraft({ draft, apps }: EditorData): Draft {
+  const editable = structuredClone(draft);
+  editable.proposed = editable.proposed.filter(app => apps.includes(app));
+  return editable;
+}
+
+export function unavailableSuggestions({ draft, apps }: EditorData): string {
+  return draft.proposed.filter(app => !apps.includes(app)).join(', ');
 }

@@ -124,7 +124,7 @@ internal sealed class OperatorFederation(
         }
         var attempt = context.RequestServices.GetRequiredService<OperatorAttemptStore>().CompletedAttemptId;
         var joining = returnPage == "/join";
-        if (joining && await context.RequestServices.GetRequiredService<OperatorAccess>().AttachForLogoutAsync(context) != null)
+        if (joining && await context.RequestServices.GetRequiredService<OperatorAccess>().HasActiveSessionAsync(context))
         {
             return Results.Ok(new { outcome = "denied", returnPage });
         }

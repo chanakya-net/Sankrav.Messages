@@ -69,11 +69,8 @@ public sealed class ManagerBoundaryTests
             }
             using var request = new HttpRequestMessage(new HttpMethod(entry.Method), path);
             (await client.SendAsync(request)).StatusCode.ShouldBe(HttpStatusCode.Forbidden, path);
-            if (entry.Kind == OperationPolicyKind.FreshProof)
-            {
-                var proof = new { entry.Method, target = path, body = (string?)null, requestId = Guid.NewGuid() };
-                (await client.PostAsJsonAsync("/v1/session/proofs", proof)).StatusCode.ShouldBe(HttpStatusCode.Forbidden, path);
-            }
+            var proof = new { entry.Method, target = path, body = (string?)null, requestId = Guid.NewGuid() };
+            (await client.PostAsJsonAsync("/v1/session/proofs", proof)).StatusCode.ShouldBe(HttpStatusCode.Forbidden, path);
         }
         OperatorPermissions.Allows("Admin", (Capability)999).ShouldBeFalse();
         await host.UpdateAsync(async db =>

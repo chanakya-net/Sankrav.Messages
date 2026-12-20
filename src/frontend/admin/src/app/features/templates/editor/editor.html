@@ -134,6 +134,9 @@
           }
           <mb-buttons class="stack" [buttons]="d.buttons" (changed)="changed()" />
           <h3>Proposed applications</h3>
+          @if (!locked && unavailableSuggestions(data()); as removed) {
+            <small class="mb-warn-box" role="status">Saving will remove unavailable applications from suggestions ({{ removed }}).</small>
+          }
           <small>Select the apps that should use this template. Access must be granted separately.</small>
           <div class="actions">
             @for (app of data().apps; track app) {
@@ -218,6 +221,7 @@
       @for (row of saved.impact.rows; track row.applicationId) {
         <div class="row">
           <strong>{{ row.applicationId }}</strong>
+          @if (row.enabled === false) { <span class="pill warn">Paused</span> }
           <span>{{ row.current ? 'v' + row.current : 'Unpublished' }}</span>
           @if (row.eligible !== undefined) {
             <small>Selected revision {{ row.eligible ? 'is compatible' : 'is incompatible' }}</small>

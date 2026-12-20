@@ -8,7 +8,7 @@
       sign-in screen. Reopen this invitation if needed.</p>
     <form class="stack" autocomplete="off" (submit)="$event.preventDefault(); accept(code)">
       <label>Activation code
-        <input #code type="password" autocomplete="off" required maxlength="12" pattern="[A-Za-z0-9]{12}"
+        <input #code type="password" autocomplete="off" required pattern="\s*[A-Za-z0-9]{12}\s*"
           aria-describedby="code-help">
       </label>
       <small id="code-help">Enter the 12 letters and digits shared separately by your Admin.</small>

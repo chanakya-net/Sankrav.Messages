@@ -6,6 +6,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Include="../../scripts/db/operator-inventory.sql" Link="operator-inventory.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../scripts/db/operator-map-admin.sql" Link="operator-map-admin.sql" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../scripts/db/report-permissions.sql" Link="report-permissions.sql" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />

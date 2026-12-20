@@ -28,7 +28,10 @@ test('manager can review a draft with restricted impact and history, without any
     json: { revision: { ...revision, status: 'Draft', canSync: false, providerName: undefined }, issues: [], operation: null },
   }));
   await page.route('**' + path + '/impact', route => route.fulfill({
-    json: { asOf: revision.observed, rows: [{ applicationId: 'retail', current: 1, eligible: false }] },
+    json: { asOf: revision.observed, rows: [
+      { applicationId: 'retail', current: 1, eligible: false, enabled: true },
+      { applicationId: 'garage', current: 3, eligible: false, enabled: false },
+    ] },
   }));
   await page.goto('/templates');
   await expect(page.locator('#new')).toBeVisible();
@@ -38,6 +41,11 @@ test('manager can review a draft with restricted impact and history, without any
   await expect(page.locator('#save')).toBeVisible();
   await expect(page.locator('mb-publication, mb-test-message, #publish, #disable, #retire')).toHaveCount(0);
   await expect(page.getByText('Published versions')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'retail' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'garage' })).toHaveCount(0);
+  const paused = page.locator('.row').filter({ hasText: 'garage' });
+  await expect(paused).toContainText('Paused');
+  await expect(paused).toContainText('v3');
   await expect(page.getByText('Created · edit 1')).toBeVisible();
   await page.locator('#submit').click();
   await expect(page.getByRole('dialog')).toContainText('local simulation');
@@ -90,4 +98,30 @@ test('permission denial refreshes capabilities once, drops the stale view and ne
   await expect(page.locator('mb-team')).toHaveCount(0);
   expect(reads).toBe(2);
   expect(mutations).toBe(1);
+});
+
+test('saving a draft with a previously suggested paused app requires an explicit save and drops that suggestion', async ({ page }) => {
+  const saved = { ...revision, status: 'Draft', draft: { ...revision.draft, proposed: ['garage', 'retail'] } };
+  const edits: unknown[] = [];
+  await page.route('**/v1/session', route => route.fulfill({ json: manager }));
+  await page.route('**' + path, route => {
+    if (route.request().method() === 'PUT') {
+      edits.push(route.request().postDataJSON().draft.proposed);
+      return route.fulfill({ json: { id: revision.id } });
+    }
+    return route.fulfill({ json: { revision: saved, issues: [], operation: null } });
+  });
+  await page.route('**' + path + '/impact', route => route.fulfill({
+    json: { asOf: revision.observed, rows: [
+      { applicationId: 'retail', current: 1, eligible: true, enabled: true },
+      { applicationId: 'garage', current: 3, eligible: false, enabled: false },
+    ] },
+  }));
+  await page.goto('/templates?revision=' + revision.id);
+  await page.locator('#name').fill('Revised receipt');
+  await expect(page.getByText(/Saving will remove unavailable applications from suggestions \(garage\)/)).toBeVisible();
+  expect(edits).toEqual([]);
+  await page.locator('#save').click();
+  await expect(page.getByText(/Draft saved/)).toBeVisible();
+  expect(edits).toEqual([['retail']]);
 });

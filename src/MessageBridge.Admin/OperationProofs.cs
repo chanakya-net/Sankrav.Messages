@@ -40,13 +40,17 @@ internal sealed class OperationProofs(
         if (input.RequestId == Guid.Empty || input.Method is not ("GET" or "POST" or "PUT" or "DELETE" or "PATCH") ||
             input.Target is not { Length: > 0 and <= 4096 } || input.Body?.Length > 16 * 1024 * 1024 ||
             (input.Method == "GET" && !string.IsNullOrEmpty(input.Body)) ||
-            OperationPolicyCatalog.Resolve(input.Method, input.Target) is not { Kind: OperationPolicyKind.FreshProof } target)
+            OperationPolicyCatalog.Resolve(input.Method, input.Target) is not { } target)
         {
             throw new CatalogError(400, "Invalid operation.");
         }
         if (!OperatorPermissions.Allows(session.Account.Role, target.Capability))
         {
             await c.RequestServices.GetRequiredService<OperatorAccess>().RejectAsync(session.Account, target, c.RequestAborted);
+        }
+        if (target.Kind != OperationPolicyKind.FreshProof)
+        {
+            throw new CatalogError(400, "Invalid operation.");
         }
         await using var tx = await IdentityLock.BeginAsync(db, settings.Scope, c.RequestAborted);
         var now = Now;

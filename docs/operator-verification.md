@@ -27,7 +27,7 @@ subject to [federation gates](federation-evidence.md) and [role cutover](operato
 | AC02 | Browser and HTTP. Creation returned 201. Replays and listings never returned reusable credentials. |
 | AC03 | HTTP and DB. Alias and reason validation, historical aliases, simultaneous reservation and one conflict. |
 | AC04 | HTTP. Unexpected fields including role rejected before creation. |
-| AC05 | UI, HTTP and service tests. Fragment removed, explicit accept, signed-in switch, five misses and a 15-minute reset. |
+| AC05 | Browser, UI and HTTP. Five misses alternating replicas returned 400 and the next valid pair returned 429. Fixed clock tests verified the 15-minute reset. |
 | AC06 | Browser. One accepted invitation, one manager, both technical receipts and zero manager enrollment rows. |
 | AC07 | Browser registration and MFA enrollment before redemption. UI and HTTP cover cancellation and incomplete authentication. The registration detour mid-join was not exercised end to end. |
 | AC08 | Browser. Fresh independent manager sign-in on the second replica after restore. Simulated expiry and contact changes tested separately. |
@@ -44,16 +44,16 @@ subject to [federation gates](federation-evidence.md) and [role cutover](operato
 | AC19 | Browser and UI. Activity, history and stale replies tested. Expiry tested against synthetic timestamps. |
 | AC20 | HTTP. Status outage, freshness boundaries, online writes and proof checks. |
 | AC21 | Browser manager list, detail, impact and history. HTTP projections checked against sensitive markers. |
-| AC22 | Browser Admin preview and save. HTTP manager save and reopen retained work without publishing. |
+| AC22 | Browser. Both roles previewed and saved drafts. The manager reopened their saved version without publishing. |
 | AC23 | HTTP. Text, image, document and secure link examples, malformed drafts and submission validation. |
 | AC24 | HTTP and UI. Collaborating writers, optimistic conflicts, frozen edits and unsaved navigation. |
-| AC25 | HTTP and UI. Exact saved version, confirmation and repeat submission with a single operation. |
+| AC25 | Browser. Manager confirmed the exact saved version and examples, then received 202. HTTP repeat submission reused one operation. |
 | AC26 | HTTP and browser fixtures. Sanitized rejection, pause, rate limit, retry and uncertain outcome. |
-| AC27 | HTTP. Disabled writes blocked submissions. Simulation retained the existing application grant after approval. |
+| AC27 | Browser and DB. Simulated approval left zero grants for the new manager template. HTTP tests retained the predecessor grant and blocked disabled writes. |
 | AC28 | Browser Admin simulated publication, withdrawal and retirement. Other grant transitions covered by catalog tests. |
-| AC29 | DB, HTTP and UI. Aggregate overview, business date filtering, stale and unavailable data. |
-| AC30 | DB, HTTP and UI. Application status and published versions with restricted columns excluded. |
-| AC31 | DB, HTTP and UI. Grouped usage and exceptions. Restricted reader exercised on all four areas. |
+| AC29 | Browser, DB, HTTP and UI. Aggregate overview, business date filtering, stale and unavailable data. |
+| AC30 | Browser, DB, HTTP and UI. Application status and published versions with restricted columns excluded. |
+| AC31 | Browser, DB, HTTP and UI. Grouped usage and exceptions. Restricted reader exercised on all four areas. |
 | AC32 | HTTP and UI. Manager authoring and review with provider inventory, send, stop and grant routes denied. |
 | AC33 | Browser and UI. Role-aware navigation and personal session controls. Six direct restricted reads returned 403. |
 | AC34 | UI. Direct links, keyboard, mobile, theme, blocked prefetch and late-response tests. |
@@ -62,7 +62,7 @@ subject to [federation gates](federation-evidence.md) and [role cutover](operato
 | AC37 | Browser on two replicas. Disable invalidated access immediately. DB held a real edit at final validation and verified rollback. |
 | AC38 | Browser. Restore preserved the manager and rejected the prior session with 401. Fresh sign-in worked. |
 | AC39 | DB. Competing transitions and forced audit failure verified transactional rollback and version fencing. |
-| AC40 | HTTP and UI. Actor and target, safe audit projections and leak markers. External proxy and APM capture remain unverified. |
+| AC40 | HTTP and UI. Actor and target, safe audit projections and leak markers. No invitation header or fragment markers appeared in local host logs. External proxy and APM capture remain unverified. |
 | AC41 | DB. Upgrade invalidated old attempts, proofs and sessions. Restored simulation copy mapped one reviewed Admin, then zero on repeat and zero for a manager. |
 | AC42 | Browser. Second role-aware replica with both switches off rejected redemption and enforced manager denials. Schema downgrade refused. Full hosted ingress failover remains unverified. |
 | AC43 | Admin browser journeys and regression suites for product credentials, dispatch, budgets, webhooks and publishers. |

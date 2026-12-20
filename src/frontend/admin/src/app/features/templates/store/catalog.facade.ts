@@ -117,8 +117,9 @@ export class CatalogFacade {
     ]);
     if (!this.session.active(epoch, !this.destroy.destroyed)) return;
     this.navigate({ revision: id });
+    const apps = impact.rows.filter(row => row.enabled !== false).map(row => row.applicationId);
     this.state.show({ kind: 'editor', data: {
-      apps: impact.rows.map(row => row.applicationId), draft: detail.revision.draft,
+      apps, draft: detail.revision.draft,
       saved: { ...detail, revisions, impact, history },
     } });
     this.session.dirtyState(false);

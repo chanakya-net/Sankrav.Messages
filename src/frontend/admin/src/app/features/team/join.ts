@@ -15,7 +15,7 @@ export class Join {
 
   accept(code: HTMLInputElement): void {
     if (this.session.state.pending() || this.session.state.account() || !this.invitation()) return;
-    const credential = this.invitation() + '.' + code.value.toUpperCase();
+    const credential = this.invitation() + '.' + code.value.trim().toUpperCase();
     code.value = '';
     this.submitted.set(true);
     this.forget();

@@ -29,7 +29,11 @@ test('joining strips the fragment, sends credentials only to Messaging and compl
   await expect(page).toHaveURL('/join');
   await expect(page.getByLabel('Activation code')).toBeVisible();
   await captureAccess(page, info, 'join');
-  await page.getByLabel('Activation code').fill(code);
+  const input = page.getByLabel('Activation code');
+  await input.fill(code + 'X');
+  await expect(input).toHaveValue(code + 'X');
+  expect(await input.evaluate(el => el.matches(':invalid'))).toBe(true);
+  await input.fill('   ' + code.toLowerCase() + '   ');
   expect(starts).toBe(0);
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, history.state]))).not.toContain(credential);
   await page.keyboard.press('Enter');
@@ -47,6 +51,13 @@ test('active sessions must switch accounts and an anonymous reload cannot recove
   await page.reload();
   await expect(page.getByText(/Reopen your latest private/)).toBeVisible();
   await expect(page.getByLabel('Activation code')).toHaveCount(0);
+});
+
+test('a disabled prior session can start an invitation signed out', async ({ page }) => {
+  await page.route('**/v1/session', route => route.fulfill({ status: 403, json: { error: 'Account disabled' } }));
+  await page.goto(link);
+  await expect(page.getByLabel('Activation code')).toBeVisible();
+  await expect(page).toHaveURL('/join');
 });
 
 test('a throttled invitation shows safe retry guidance', async ({ page }) => {

@@ -78,7 +78,7 @@ internal static class TeamApi
         _ => []
     };
 
-    private static async Task<object> PageAsync(HttpContext c, MessageBridgeDbContext db, CatalogSettings settings,
+    internal static async Task<object> PageAsync(HttpContext c, MessageBridgeDbContext db, CatalogSettings settings,
         InvitationService service, IDataProtectionProvider protection, TimeProvider clock)
     {
         var query = c.Request.Query;

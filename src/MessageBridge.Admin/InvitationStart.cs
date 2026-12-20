@@ -77,7 +77,7 @@ internal static class InvitationStart
         {
             throw new CatalogError(403, "InvalidCSRF");
         }
-        if (await services.GetRequiredService<OperatorAccess>().AttachForLogoutAsync(context) != null)
+        if (await services.GetRequiredService<OperatorAccess>().HasActiveSessionAsync(context))
         {
             throw new CatalogError(409, "Sign out before accepting the invitation.");
         }

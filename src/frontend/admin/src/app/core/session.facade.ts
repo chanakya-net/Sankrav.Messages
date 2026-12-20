@@ -1,7 +1,7 @@
 import { DestroyRef, inject, Injectable } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { fromEvent, interval, merge } from 'rxjs';
-import { sameAccount } from './access';
+import { requiresLogin, sameAccount } from './access';
 import { captureInvitation, invitationError, takeInvitation } from './invitation';
 import { Api, Failure } from './api';
 import {
@@ -91,7 +91,7 @@ export class SessionFacade {
       takeInvitation();
       this.state.authorize(session);
     } catch (error) {
-      if (error instanceof Failure && error.status === 401) await this.state.login();
+      if (error instanceof Failure && requiresLogin(error)) await this.state.login();
       else throw error;
     }
   }
@@ -146,7 +146,7 @@ export class SessionFacade {
     const result = await this.api.request<Completion>('/auth/identity/complete', 'POST', { tabSecret });
     if (epoch !== this.state.epoch()) return;
     if (result.outcome === 'authenticated') {
-      history.replaceState(history.state, '', result.returnPage === '/join' ? '/templates' : returnPage(result.returnPage));
+      history.replaceState(history.state, '', returnPage(result.returnPage));
       await this.restore();
       if (epoch === this.state.epoch()) this.channel.postMessage('changed');
       return;

@@ -167,6 +167,40 @@ public sealed class InvitationFlowTests
         });
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StaleCookieDoesNotBlockJoinOrRequireManualLogout(bool onlineDenial)
+    {
+        await using var host = new AdminHost();
+        var credential = await CreateAsync(host);
+        using var browser = host.Browser(false);
+        await AdminHost.SignInAsync(browser, "beta");
+        await host.UpdateAsync(async db =>
+        {
+            var stale = await db.Set<OperatorSession>().SingleAsync(s => s.Account.Login == "beta");
+            if (onlineDenial)
+            {
+                stale.StatusVerifiedAt = null;
+                var protocol = host.Services.GetRequiredService<FederatedTestProtocol>();
+                await protocol.TerminateAsync(new(stale.ProviderSubject!, stale.ProviderSid!), default);
+            }
+            else
+            {
+                stale.Revoked = true;
+            }
+        });
+        if (onlineDenial)
+        {
+            using var denied = await browser.GetAsync("/v1/session");
+            Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+            Assert.Contains(denied.Headers.GetValues("Set-Cookie"), h => h.StartsWith("__Host-mb-session=;", StringComparison.Ordinal));
+        }
+        await AdminHost.TokenAsync(browser, "/auth/start");
+        await StageAsync(browser, credential);
+        await host.UpdateAsync(async db => Assert.Equal("Open", (await db.Set<OperatorInvitation>().SingleAsync()).State));
+    }
+
     private static async Task<string> CreateAsync(AdminHost host)
     {
         await host.SeedOperatorsAsync();

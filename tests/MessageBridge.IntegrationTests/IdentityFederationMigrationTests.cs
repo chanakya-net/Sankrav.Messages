@@ -74,6 +74,84 @@ public sealed class IdentityFederationMigrationTests(IntegrationEnvironmentFixtu
         }
     }
 
+    [Fact]
+    public async Task ReviewedMappingScriptPreservesAdminAndNeverElevatesHeldOrRestrictedAccounts()
+    {
+        var (context, name) = await fixture.CreateMigratedDatabaseAsync("20261220021422_IdentityLogoutRetentionIndex");
+        try
+        {
+            await using var db = context;
+            var settings = new CatalogSettings();
+            var scope = settings.Scope;
+            await SeedReviewedOperatorsAsync(db, scope);
+            await db.Database.MigrateAsync();
+            var accounts = db.Set<OperatorAccount>().AsNoTracking();
+            Assert.False(await accounts.AnyAsync(a => a.Role != null));
+            var store = new IdentityOperatorStore(db, settings, Config());
+            var login = Login("reviewed");
+            Assert.Equal("denied", (await store.EstablishAsync(login, Status(), Now, TimeSpan.FromHours(1), default)).Outcome);
+            var reviewed = await accounts.SingleAsync(a => a.Login == "reviewed");
+            // Even stale approval evidence must not elevate an explicitly restricted member.
+            await db.Set<OperatorAccount>().Where(a => a.Login == "manager")
+                .ExecuteUpdateAsync(u => u.SetProperty(a => a.Role, "TemplateManager"));
+            for (var pass = 0; pass < 2; pass++)
+            {
+                var inventory = await fixture.RunOperatorScriptAsync(name, "operator-inventory.sql",
+                    $"scope={scope}", $"issuer={Issuer}", $"product={Product}");
+                Assert.Contains($"{reviewed.Id}|reviewed|", inventory, StringComparison.Ordinal);
+                Assert.EndsWith("\n0", inventory, StringComparison.Ordinal);
+                Assert.DoesNotContain("synthetic-subject", inventory, StringComparison.Ordinal);
+                foreach (var link in await db.Set<OperatorIdentityLink>().AsNoTracking().ToListAsync())
+                {
+                    var result = await fixture.RunOperatorScriptAsync(name, "operator-map-admin.sql",
+                        $"scope={scope}", $"issuer={Issuer}", $"product={Product}", $"account={link.AccountId}", $"link={link.Id}");
+                    Assert.Equal(pass == 0 && link.AccountId == reviewed.Id ? $"{reviewed.Id}|Admin|active" : "", result);
+                }
+                var admin = await accounts.SingleAsync(a => a.Role == "Admin");
+                Assert.Equal(reviewed.Id, admin.Id);
+                Assert.Equal(2, admin.AccessVersion);
+                Assert.Equal("deployer", admin.Creator);
+                Assert.Equal(1, await db.Set<AccessEvent>().CountAsync(e => e.State == "Mapped"));
+            }
+            Assert.Equal("TemplateManager", (await accounts.SingleAsync(a => a.Login == "manager")).Role);
+            Assert.False(await accounts.AnyAsync(a => a.Login != "reviewed" && a.Login != "manager" && a.Role != null));
+            var decision = await store.EstablishAsync(login, Status(), Now, TimeSpan.FromHours(1), default);
+            var session = await store.ReadAsync(decision.SessionId!.Value, Now, TimeSpan.FromMinutes(30), default);
+            Assert.Equal(reviewed.Id, session!.Account.Id);
+            Assert.Equal("Admin", session.Account.Role);
+        }
+        finally
+        {
+            await fixture.DropDatabaseAsync(name);
+        }
+    }
+
+    private static async Task SeedReviewedOperatorsAsync(MessageBridgeDbContext db, string scope)
+    {
+        db.Add(new IdentityStream { Scope = scope, Issuer = Issuer, Product = Product, Uncertain = false });
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO "OperatorAccount" ("Id","Scope","Login","Enabled","Failures")
+            SELECT gen_random_uuid(),{scope},alias,alias <> 'disabled',0
+            FROM unnest(ARRAY['reviewed','disabled','disconnected','ambiguous','unverified','pending','manager']) AS alias;
+            INSERT INTO "OperatorIdentityLink" ("Id","Scope","Issuer","Product","Subject","AccountId","State","Generation",
+                "LinkedAt","ProtectedAt")
+            SELECT gen_random_uuid(),{scope},{Issuer},{Product},"Login","Id",
+                CASE WHEN "Login" = 'disconnected' THEN 'disconnected' ELSE 'active' END,1,{Now},{Now}
+            FROM "OperatorAccount";
+            INSERT INTO "OperatorIdentityLink" ("Id","Scope","Issuer","Product","Subject","AccountId","State","Generation")
+            SELECT gen_random_uuid(),{scope},{Issuer},{Product},'synthetic-subject',"Id",'disabled',1
+            FROM "OperatorAccount" WHERE "Login" = 'ambiguous';
+            INSERT INTO "IdentityEnrollment" ("Id","Scope","Issuer","Product","Subject","AccountId","State","Created","Decided","Expires")
+            SELECT gen_random_uuid(),{scope},{Issuer},{Product},"Login","Id",
+                CASE WHEN "Login" = 'pending' THEN 'pending' ELSE 'approved' END,{Now},{Now},{Now.AddMinutes(5)}
+            FROM "OperatorAccount";
+            INSERT INTO "AuditEntry" ("Id","Scope","Actor","Action","TraceReference","OperatorId","At")
+            SELECT gen_random_uuid(),{scope},'deployer','Identity approval',"Id","AccountId",{Now}
+            FROM "IdentityEnrollment" WHERE "Subject" <> 'unverified';
+            """);
+    }
+
     private static async Task VerifyUpgradeAsync(string connectionString)
     {
         await using var db = Context(connectionString);
