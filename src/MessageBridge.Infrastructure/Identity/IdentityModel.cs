@@ -8,6 +8,7 @@ internal static class IdentityModel
 {
     internal static void Configure(ModelBuilder model)
     {
+        TeamModel.Configure(model);
         model.Entity<OperatorAccount>().Property(a => a.Generation).HasDefaultValue(1L).IsConcurrencyToken();
         var session = model.Entity<OperatorSession>();
         session.HasOne<OperatorIdentityLink>().WithMany().HasForeignKey(s => s.IdentityLinkId).OnDelete(DeleteBehavior.Restrict);

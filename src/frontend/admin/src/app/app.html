@@ -1,4 +1,5 @@
 @if (state.account(); as account) {
+  @let roleLabel = account.role === 'TemplateManager' ? 'Template Manager' : 'Admin';
   <a class="mb-skip-link" href="#main-content" (click)="skipToMain($event)">Skip to main content</a>
   <div class="mb-app-shell">
     <header class="mb-topbar" #topbar>
@@ -20,6 +21,7 @@
           <span class="mb-account-chip">
             <svg lucideUser [size]="14" aria-hidden="true" />
             <span>{{ account.login }}</span>
+            <strong>{{ roleLabel }}</strong>
           </span>
           @if (portalPage(account.accountPortal, '/Account/Devices'); as portal) {
             <a class="mb-topbar__link" [href]="portal" target="_blank" rel="noopener noreferrer">Sign out everywhere</a>
@@ -37,6 +39,7 @@
           [attr.title]="state.label() || (account.simulation ? 'Simulation' : 'Live WABA')"
         >{{ state.label() || (account.simulation ? 'Simulation' : 'Live WABA') }}</span>
         <span class="mb-topbar__mobile-login">{{ account.login }}</span>
+        <strong>{{ roleLabel }}</strong>
       </div>
     </header>
 
@@ -61,7 +64,7 @@
         </div>
       </div>
       <nav class="mb-sidebar__nav" aria-label="Administration">
-        @for (item of choices; track item[0]) {
+        @for (item of choices(); track item[0]) {
           <button
             type="button"
             class="mb-nav-item"
@@ -75,6 +78,7 @@
               @case ('templates') { <svg class="mb-nav-item__icon" lucideFileText [size]="17" aria-hidden="true" /> }
               @case ('usage') { <svg class="mb-nav-item__icon" lucideActivity [size]="17" aria-hidden="true" /> }
               @case ('budgets') { <svg class="mb-nav-item__icon" lucideWallet [size]="17" aria-hidden="true" /> }
+              @case ('people') { <svg class="mb-nav-item__icon" lucideUsers [size]="17" aria-hidden="true" /> }
               @default { <svg class="mb-nav-item__icon" lucideShieldAlert [size]="17" aria-hidden="true" /> }
             }
             <span>{{ item[1] }}</span>
@@ -105,77 +109,112 @@
       <div class="activity-notice" id="activity-notice" role="status">{{ state.activity() }}</div>
 
       <div [hidden]="state.unavailable()" [attr.inert]="state.unavailable() ? '' : null">
-      @for (user of [account]; track user.sessionId ?? user.expires) {
-        @switch (section()) {
-          @case ('history') {
-            @defer (on immediate) {
-              <mb-delivery #deliveryView [initial]="initial()" />
-            } @placeholder {
-              <p class="muted" role="status">Loading delivery history…</p>
-            } @error {
-              <div class="alert" role="alert">
-                <span>Could not load delivery history.</span>
-                <button type="button" (click)="reloadPage()">Reload page</button>
-              </div>
-            }
-          }
-          @case ('templates') {
-            @defer (on immediate) {
-              <div (timeline)="timeline($event)"><mb-templates #templatesView /></div>
-            } @placeholder {
-              <p class="muted" role="status">Loading templates…</p>
-            } @error {
-              <div class="alert" role="alert">
-                <span>Could not load templates.</span>
-                <button type="button" (click)="reloadPage()">Reload page</button>
-              </div>
-            }
-          }
-          @default {
-            @defer (on immediate) {
-              <mb-operations #operationsView [screen]="section()" (open)="openFromOperations($event)" />
-            } @placeholder {
-              <p class="muted" role="status">Loading workspace…</p>
-            } @error {
-              <div class="alert" role="alert">
-                <span>Could not load operations workspace.</span>
-                <button type="button" (click)="reloadPage()">Reload page</button>
-              </div>
-            }
-            @if (section() === 'exceptions') {
-              @for (appKey of [exceptionApp()]; track appKey) {
+        @for (user of [account]; track user.sessionId ?? user.expires) {
+          @if (section() === 'join') {
+            <section class="panel stack">
+              <h1>Already signed in as {{ account.login }}</h1>
+              <p>To join as someone else, sign out and reopen your private link, or open it in a different browser.</p>
+              <button type="button" (click)="navigate('templates')">Return to Templates</button>
+            </section>
+          } @else if (!permitted()) {
+            <section class="panel stack">
+              <h1>Access restricted</h1>
+              <p role="alert">Your {{ roleLabel }} role does not allow this action in {{ state.label() }}.</p>
+              <button type="button" (click)="navigate('templates')">Return to Templates</button>
+            </section>
+          } @else {
+            @switch (section()) {
+              @case ('people') {
                 @defer (on immediate) {
-                  <mb-delivery #deliveryView [exceptions]="true" [application]="appKey" />
+                  <mb-team #peopleView />
                 } @placeholder {
-                  <p class="muted" role="status">Loading exceptions…</p>
+                  <p role="status">Loading people and access…</p>
+                } @error {
+                  <button type="button" (click)="location.reload()">Reload people and access</button>
+                }
+              }
+              @case ('history') {
+                @defer (on immediate) {
+                  <mb-delivery #deliveryView [initial]="initial()" />
+                } @placeholder {
+                  <p class="muted" role="status">Loading delivery history…</p>
                 } @error {
                   <div class="alert" role="alert">
-                    <span>Could not load exceptions.</span>
-                    <button type="button" (click)="reloadPage()">Reload page</button>
+                    <span>Could not load delivery history.</span>
+                    <button type="button" (click)="location.reload()">Reload page</button>
                   </div>
                 }
               }
-            }
-            @if (section() === 'usage') {
-              <details class="stack" [open]="deliveryOpen()" (toggle)="onDeliveryToggle($event)">
-                <summary>Delivery review and repair</summary>
-                @if (deliveryOpen()) {
+              @case ('templates') {
+                @defer (on immediate) {
+                  <div (timeline)="timeline($event)"><mb-templates #templatesView /></div>
+                } @placeholder {
+                  <p class="muted" role="status">Loading templates…</p>
+                } @error {
+                  <div class="alert" role="alert">
+                    <span>Could not load templates.</span>
+                    <button type="button" (click)="location.reload()">Reload page</button>
+                  </div>
+                }
+              }
+              @default {
+                @if (!state.can('Reports')) {
+                  @for (area of [section()]; track area) {
+                    @defer (on immediate) {
+                      <mb-summaries #summaryView [area]="area" [title]="sectionTitle()" />
+                    } @placeholder {
+                      <p role="status">Loading summary…</p>
+                    } @error {
+                      <button type="button" (click)="location.reload()">Reload summary</button>
+                    }
+                  }
+                } @else {
                   @defer (on immediate) {
-                    <mb-delivery />
+                    <mb-operations #operationsView [screen]="section()" (open)="openFromOperations($event)" />
                   } @placeholder {
-                    <p class="muted" role="status">Loading delivery review…</p>
+                    <p class="muted" role="status">Loading workspace…</p>
                   } @error {
                     <div class="alert" role="alert">
-                      <span>Could not load delivery review.</span>
-                      <button type="button" (click)="reloadPage()">Reload page</button>
+                      <span>Could not load operations workspace.</span>
+                      <button type="button" (click)="location.reload()">Reload page</button>
                     </div>
                   }
+                  @if (section() === 'exceptions') {
+                    @for (appKey of [exceptionApp()]; track appKey) {
+                      @defer (on immediate) {
+                        <mb-delivery #deliveryView [exceptions]="true" [application]="appKey" />
+                      } @placeholder {
+                        <p class="muted" role="status">Loading exceptions…</p>
+                      } @error {
+                        <div class="alert" role="alert">
+                          <span>Could not load exceptions.</span>
+                          <button type="button" (click)="location.reload()">Reload page</button>
+                        </div>
+                      }
+                    }
+                  }
+                  @if (section() === 'usage') {
+                    <details #reviewPanel class="stack" [open]="deliveryOpen()" (toggle)="deliveryOpen.set(reviewPanel.open)">
+                      <summary>Delivery review and repair</summary>
+                      @if (deliveryOpen()) {
+                        @defer (on immediate) {
+                          <mb-delivery />
+                        } @placeholder {
+                          <p class="muted" role="status">Loading delivery review…</p>
+                        } @error {
+                          <div class="alert" role="alert">
+                            <span>Could not load delivery review.</span>
+                            <button type="button" (click)="location.reload()">Reload page</button>
+                          </div>
+                        }
+                      }
+                    </details>
+                  }
                 }
-              </details>
+              }
             }
           }
         }
-      }
       </div>
     </main>
   </div>
@@ -210,6 +249,8 @@
             <p class="muted">Complete sign-out to clear this operator session.</p>
             <div><button type="button" class="primary" [disabled]="state.pending()" (click)="session.signOut()">Retry sign-out</button></div>
           </div>
+        } @else if (state.environment() && location.pathname === '/join') {
+          @for (generation of [state.epoch()]; track generation) { <mb-join /> }
         } @else if (state.environment()) {
           @defer (on immediate) {
             <mb-sign-in />
@@ -218,7 +259,7 @@
           } @error {
             <div class="alert" role="alert">
               <span>Could not load sign-in.</span>
-              <button type="button" (click)="reloadPage()">Reload page</button>
+              <button type="button" (click)="location.reload()">Reload page</button>
             </div>
           }
         } @else if (!state.error()) {

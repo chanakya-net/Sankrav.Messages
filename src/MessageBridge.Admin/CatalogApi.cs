@@ -42,8 +42,9 @@ internal static class CatalogApi
         api.MapGet("/templates/{key}/revisions", async (string key, TemplateCatalog repo) =>
             await repo.Revisions.Where(r => r.Key == key).OrderByDescending(r => r.Changed)
                 .Select(r => new { r.Id, r.Number, r.Locale, r.Variant, r.Status, r.Stop }).Take(200).ToArrayAsync());
-        api.MapGet("/template-operations/{id:guid}", async (Guid id, TemplateCatalog repo) =>
-            await repo.Operations.SingleOrDefaultAsync(x => x.Id == id) ?? throw new CatalogError(404, "Operation not found"));
+        api.MapGet("/template-operations/{id:guid}", async (Guid id, TemplateCatalog repo, HttpContext c) =>
+            CatalogViews.Operation(c, await repo.Operations.SingleOrDefaultAsync(x => x.Id == id))
+                ?? throw new CatalogError(404, "Operation not found"));
         api.MapGet("/provider-templates", InventoryAsync);
     }
 
@@ -51,11 +52,11 @@ internal static class CatalogApi
     {
         api.MapPost("/template-imports", ImportAsync);
         api.MapPost("/template-preview", PreviewAsync);
-        api.MapPost("/templates", (DraftEdit edit, TemplateCatalog repo, HttpContext c, IDataProtectionProvider keys) =>
-            repo.SaveAsync(edit, Actor(c), keys));
+        api.MapPost("/templates", async (DraftEdit edit, TemplateCatalog repo, HttpContext c, IDataProtectionProvider keys,
+            CatalogSettings settings) => CatalogViews.RevisionView(c, await repo.SaveAsync(edit, Actor(c), keys), settings));
         api.MapPost("/templates/{key}/revisions",
-            (string key, DraftEdit edit, TemplateCatalog repo, HttpContext c, IDataProtectionProvider keys) =>
-                repo.SaveAsync(edit, Actor(c), keys, key));
+            async (string key, DraftEdit edit, TemplateCatalog repo, HttpContext c, IDataProtectionProvider keys,
+                CatalogSettings settings) => CatalogViews.RevisionView(c, await repo.SaveAsync(edit, Actor(c), keys, key), settings));
         api.MapPut("/applications/{app}/template-grants/{key}/{locale}",
             (string app, string key, string locale, Decision change, HttpContext c, TemplateCatalog repo) =>
                 repo.PublishAsync(app, key, locale, change, Actor(c)));
@@ -64,26 +65,26 @@ internal static class CatalogApi
 
     private static void MapRevision(RouteGroupBuilder group)
     {
-        group.MapGet("", async (Guid id, TemplateCatalog repo) =>
+        group.MapGet("", async (Guid id, TemplateCatalog repo, HttpContext c, CatalogSettings settings) =>
         {
             var r = await repo.FindAsync(id);
             return new
             {
-                Revision = r,
+                Revision = CatalogViews.RevisionView(c, r, settings),
                 Issues = await repo.InspectAsync(r.Draft, r.SampleType != null, forSubmission: r.Status == "Draft"),
-                Operation = await repo.Operations.Where(x => x.RevisionId == id).OrderByDescending(x => x.Created).FirstOrDefaultAsync()
+                Operation = CatalogViews.Operation(c, await repo.Operations.Where(x => x.RevisionId == id)
+                    .OrderByDescending(x => x.Created).FirstOrDefaultAsync())
             };
         });
         group.MapGet("/impact", ImpactAsync);
-        group.MapGet("/history", async (Guid id, TemplateCatalog repo) =>
-            await repo.History.Where(h => h.RevisionId == id || h.Before == id)
-                .OrderByDescending(h => h.At).Take(100).ToArrayAsync());
-        group.MapPut("", (Guid id, DraftEdit edit, TemplateCatalog repo, HttpContext c, IDataProtectionProvider keys) =>
-            repo.SaveAsync(edit, Actor(c), keys, id: id));
+        group.MapGet("/history", CatalogViews.HistoryAsync);
+        group.MapPut("", async (Guid id, DraftEdit edit, TemplateCatalog repo, HttpContext c, IDataProtectionProvider keys,
+            CatalogSettings settings) => CatalogViews.RevisionView(c, await repo.SaveAsync(edit, Actor(c), keys, id: id), settings));
         foreach (var action in new[] { "submit", "sync" })
         {
             group.MapPost("/" + action, async (Guid id, Change change, TemplateCatalog repo, HttpContext c) =>
-                Results.Accepted(value: await repo.QueueAsync(id, change.Version, action == "submit", Actor(c))));
+                Results.Accepted(value: CatalogViews.Operation(c,
+                    await repo.QueueAsync(id, change.Version, action == "submit", Actor(c)))));
         }
         foreach (var action in new[] { "disable", "retire" })
         {
@@ -96,11 +97,11 @@ internal static class CatalogApi
 
     private static async Task<object> PreviewAsync(Draft draft, TemplateCatalog repo) => new
     {
+        Issues = await repo.InspectAsync(draft, false),
         Header = TemplateSchema.Preview(draft.Header, draft.HeaderFields),
         Body = TemplateSchema.Preview(draft.Body, draft.BodyFields),
         draft.Footer,
-        draft.Buttons,
-        Issues = await repo.InspectAsync(draft, false)
+        draft.Buttons
     };
 
     private static async Task<object[]> InventoryAsync(string name, CatalogClient client, CancellationToken ct)
@@ -227,9 +228,13 @@ internal static class CatalogApi
         return matched;
     }
 
-    private static async Task<object> ImpactAsync(Guid id, TemplateCatalog repo, MessageBridgeDbContext db)
+    private static async Task<object> ImpactAsync(Guid id, TemplateCatalog repo, MessageBridgeDbContext db, HttpContext c)
     {
         var r = await repo.FindAsync(id);
+        if (!CatalogViews.Admin(c))
+        {
+            return await CatalogViews.AssignmentsAsync(repo, r);
+        }
         var grants = await repo.Grants.Where(g => g.Key == r.Key && g.Variant == r.Variant && g.Locale == r.Locale).ToListAsync();
         var ids = grants.Select(g => g.Current).ToArray();
         var current = await repo.Revisions.Where(x => ids.Contains(x.Id)).ToListAsync();
@@ -258,8 +263,9 @@ internal static class CatalogApi
         };
     }
 
-    private static async Task<object> ListAsync([AsParameters] Filters f, TemplateCatalog repo, CatalogSettings settings)
+    private static async Task<object> ListAsync([AsParameters] Filters f, TemplateCatalog repo, CatalogSettings settings, HttpContext c)
     {
+        var admin = CatalogViews.Admin(c);
         var apps = await repo.Products.OrderBy(p => p.ApplicationId).Select(p => p.ApplicationId).ToListAsync();
         var grants = await repo.Grants.Where(g => g.Current != null &&
             repo.Revisions.Any(r => r.Id == g.Current && r.Stop == null)).ToListAsync();
@@ -281,7 +287,7 @@ internal static class CatalogApi
             r.Number,
             r.Status,
             r.Stop,
-            r.ProviderName,
+            ProviderName = admin ? r.ProviderName : "",
             r.Content,
             r.Observed,
             r.Changed

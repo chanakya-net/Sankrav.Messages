@@ -1,3 +1,4 @@
+using MessageBridge.Application;
 using Microsoft.AspNetCore.Routing.Template;
 
 namespace MessageBridge.Admin;
@@ -12,7 +13,7 @@ internal enum OperationPolicyKind
 /// <summary>Explicit operator endpoint policy. Machine routes never use this catalog.</summary>
 internal static class OperationPolicyCatalog
 {
-    internal sealed record Entry(string Method, string Pattern, OperationPolicyKind Kind)
+    internal sealed record Entry(string Method, string Pattern, OperationPolicyKind Kind, Capability Capability)
     {
         internal TemplateMatcher Matcher { get; } = new(TemplateParser.Parse(Pattern), []);
     }
@@ -23,67 +24,74 @@ internal static class OperationPolicyCatalog
 
     internal static IReadOnlyList<Entry> Entries { get; } =
     [
-        new("GET", "/v1/session", Read),
-        new("POST", "/v1/session/activity", Read),
-        new("POST", "/v1/session/proofs", Online),
-        new("GET", "/v1/templates", Read),
-        new("GET", "/v1/templates/{key}/revisions", Read),
-        new("GET", "/v1/template-operations/{id:guid}", Read),
-        new("GET", "/v1/provider-templates", Online),
-        new("POST", "/v1/template-preview", Online),
-        new("POST", "/v1/templates", Online),
-        new("POST", "/v1/templates/{key}/revisions", Online),
-        new("POST", "/v1/template-imports", Proof),
-        new("GET", "/v1/template-revisions/{id:guid}", Proof),
-        new("GET", "/v1/template-revisions/{id:guid}/impact", Proof),
-        new("GET", "/v1/template-revisions/{id:guid}/history", Proof),
-        new("PUT", "/v1/template-revisions/{id:guid}", Online),
-        new("POST", "/v1/template-revisions/{id:guid}/submit", Proof),
-        new("POST", "/v1/template-revisions/{id:guid}/sync", Online),
-        new("POST", "/v1/template-revisions/{id:guid}/disable", Proof),
-        new("POST", "/v1/template-revisions/{id:guid}/retire", Proof),
-        new("GET", "/v1/applications", Read),
-        new("POST", "/v1/applications/{app}/register", Proof),
-        new("PUT", "/v1/applications/{app}/access", Proof),
-        new("PUT", "/v1/applications/{app}/template-grants/{key}/{locale}", Proof),
-        new("GET", "/v1/applications/{app}/budget", Proof),
-        new("PUT", "/v1/applications/{app}/budget", Proof),
-        new("POST", "/v1/applications/{app}/adjustments", Proof),
-        new("POST", "/v1/applications/{app}/review/{id:guid}", Proof),
-        new("GET", "/v1/applications/{app}/ledger", Proof),
-        new("GET", "/v1/statements", Proof),
-        new("POST", "/v1/statements/preview", Proof),
-        new("POST", "/v1/statements", Proof),
-        new("POST", "/v1/statements/{id:long}/release", Proof),
-        new("GET", "/v1/deliveries", Read),
-        new("GET", "/v1/deliveries/{id:guid}", Proof),
-        new("POST", "/v1/deliveries/{id:guid}/preview", Online),
-        new("POST", "/v1/deliveries/{id:guid}/resend", Proof),
-        new("POST", "/v1/deliveries/{id:guid}/repair", Proof),
-        new("POST", "/v1/deliveries/{id:guid}/review", Proof),
-        new("POST", "/v1/deliveries/resume", Proof),
-        new("POST", "/v1/test-messages", Proof),
-        new("GET", "/v1/test-messages/{id:guid}", Proof),
-        new("GET", "/v1/messages", Read),
-        new("GET", "/v1/usage", Read),
-        new("GET", "/v1/messages/{id:guid}", Proof),
-        new("GET", "/v1/messages/export", Proof),
-        new("GET", "/v1/audit", Proof),
-        new("POST", "/v1/identity/rotate", Proof)
+        new("GET", "/v1/summaries/{area}", Read, Capability.Summaries),
+        new("GET", "/v1/team", Proof, Capability.People),
+        new("POST", "/v1/team/invitations", Proof, Capability.People),
+        new("POST", "/v1/team/invitations/{id:guid}/replace", Proof, Capability.People),
+        new("POST", "/v1/team/invitations/{id:guid}/revoke", Proof, Capability.People),
+        new("POST", "/v1/team/managers/{id:guid}/disable", Proof, Capability.People),
+        new("POST", "/v1/team/managers/{id:guid}/restore", Proof, Capability.People),
+        new("GET", "/v1/session", Read, Capability.Session),
+        new("POST", "/v1/session/activity", Read, Capability.Session),
+        new("POST", "/v1/session/proofs", Online, Capability.Session),
+        new("GET", "/v1/templates", Read, Capability.Templates),
+        new("GET", "/v1/templates/{key}/revisions", Read, Capability.Templates),
+        new("GET", "/v1/template-operations/{id:guid}", Read, Capability.Templates),
+        new("GET", "/v1/provider-templates", Online, Capability.Provider),
+        new("POST", "/v1/template-preview", Online, Capability.Author),
+        new("POST", "/v1/templates", Online, Capability.Author),
+        new("POST", "/v1/templates/{key}/revisions", Online, Capability.Author),
+        new("POST", "/v1/template-imports", Proof, Capability.Provider),
+        new("GET", "/v1/template-revisions/{id:guid}", Proof, Capability.Templates),
+        new("GET", "/v1/template-revisions/{id:guid}/impact", Proof, Capability.Templates),
+        new("GET", "/v1/template-revisions/{id:guid}/history", Proof, Capability.Templates),
+        new("PUT", "/v1/template-revisions/{id:guid}", Online, Capability.Author),
+        new("POST", "/v1/template-revisions/{id:guid}/submit", Proof, Capability.Review),
+        new("POST", "/v1/template-revisions/{id:guid}/sync", Online, Capability.Review),
+        new("POST", "/v1/template-revisions/{id:guid}/disable", Proof, Capability.Publication),
+        new("POST", "/v1/template-revisions/{id:guid}/retire", Proof, Capability.Publication),
+        new("GET", "/v1/applications", Read, Capability.Administration),
+        new("POST", "/v1/applications/{app}/register", Proof, Capability.Administration),
+        new("PUT", "/v1/applications/{app}/access", Proof, Capability.Administration),
+        new("PUT", "/v1/applications/{app}/template-grants/{key}/{locale}", Proof, Capability.Publication),
+        new("GET", "/v1/applications/{app}/budget", Proof, Capability.Finance),
+        new("PUT", "/v1/applications/{app}/budget", Proof, Capability.Finance),
+        new("POST", "/v1/applications/{app}/adjustments", Proof, Capability.Finance),
+        new("POST", "/v1/applications/{app}/review/{id:guid}", Proof, Capability.Finance),
+        new("GET", "/v1/applications/{app}/ledger", Proof, Capability.Finance),
+        new("GET", "/v1/statements", Proof, Capability.Finance),
+        new("POST", "/v1/statements/preview", Proof, Capability.Finance),
+        new("POST", "/v1/statements", Proof, Capability.Finance),
+        new("POST", "/v1/statements/{id:long}/release", Proof, Capability.Finance),
+        new("GET", "/v1/deliveries", Read, Capability.Delivery),
+        new("GET", "/v1/deliveries/{id:guid}", Proof, Capability.Delivery),
+        new("POST", "/v1/deliveries/{id:guid}/preview", Online, Capability.Delivery),
+        new("POST", "/v1/deliveries/{id:guid}/resend", Proof, Capability.Delivery),
+        new("POST", "/v1/deliveries/{id:guid}/repair", Proof, Capability.Delivery),
+        new("POST", "/v1/deliveries/{id:guid}/review", Proof, Capability.Delivery),
+        new("POST", "/v1/deliveries/resume", Proof, Capability.Delivery),
+        new("POST", "/v1/test-messages", Proof, Capability.Test),
+        new("GET", "/v1/test-messages/{id:guid}", Proof, Capability.Test),
+        new("GET", "/v1/messages", Read, Capability.Reports),
+        new("GET", "/v1/usage", Read, Capability.Reports),
+        new("GET", "/v1/messages/{id:guid}", Proof, Capability.Reports),
+        new("GET", "/v1/messages/export", Proof, Capability.Reports),
+        new("GET", "/v1/audit", Proof, Capability.Reports),
+        new("POST", "/v1/identity/rotate", Proof, Capability.Administration)
     ];
 
-    internal static OperationPolicyKind? Classify(HttpContext context)
+    internal static Entry? Classify(HttpContext context)
     {
         var pattern = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
         return pattern is null ? null : Classify(context.Request.Method, pattern);
     }
 
-    internal static OperationPolicyKind? Classify(string method, string pattern) => Entries
-        .FirstOrDefault(entry => string.Equals(entry.Method, method, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(entry.Pattern.Trim('/'), pattern.Trim('/'), StringComparison.OrdinalIgnoreCase))?.Kind;
+    internal static Entry? Classify(string method, string pattern) => Entries
+        .SingleOrDefault(entry => string.Equals(entry.Method, method, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(entry.Pattern.Trim('/'), pattern.Trim('/'), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Find the policy of a concrete, same-origin operation requested for proof.</summary>
-    internal static OperationPolicyKind? Resolve(string method, string target)
+    internal static Entry? Resolve(string method, string target)
     {
         if (string.IsNullOrWhiteSpace(target) || !target.StartsWith("/v1/", StringComparison.OrdinalIgnoreCase)
             || target.Contains('#') || target.Contains('\\') || target.Any(char.IsControl))
@@ -97,7 +105,7 @@ internal static class OperationPolicyCatalog
             RouteValueDictionary values = [];
             if (entry.Matcher.TryMatch(path, values) && ValidConstraints(entry.Pattern, values))
             {
-                return entry.Kind;
+                return entry;
             }
         }
         return null;

@@ -2,7 +2,7 @@
 
 MessageBridge.Admin is the only relying party. Product endpoints, webhook signatures, recipient encryption,
 the RabbitMQ publisher, dispatch and reporting workers do not authenticate with operator sessions.
-Deployment staff verify named operators. Approval is an independent decision within the exact
+Deployment staff verify named Admins. Admin approval is an independent decision within the exact
 `environment:sender-mode:WABA` scope. A contact match, shared alias or membership of another product
 cannot authorize anyone. Stop a rollout if the approval owner or independent recovery operator is missing.
 
@@ -80,7 +80,11 @@ Confirm the simulated sender and exact scope before testing. Use only test ident
 Enroll an authenticator in the account portal before the first login. A failed MFA requirement returns
 the enrollment instruction and cannot grant access.
 
-## Independent approval
+## Independent approval for Admins
+
+The commands here apply to Admins. For an existing deployment first follow the
+[role cutover procedure](operator-roles.md). Invited Template Managers sign in from the private link.
+They never need a deployment command or an approval reference.
 
 1. Start sign-in from the dashboard. After valid MFA and online status, an unknown subject gets a ten-minute
    opaque request. There is no session or link signal yet. Use `identity-pending` on the private deployment host.

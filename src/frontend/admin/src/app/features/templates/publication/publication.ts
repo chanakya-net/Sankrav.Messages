@@ -37,7 +37,7 @@ export class Publication {
       ...row,
       selected: draft.proposed.includes(row.applicationId),
       result: '',
-      diff: computeDiff(row.previous, draft),
+      diff: computeDiff(row.previous ?? null, draft),
     }));
   });
   readonly active = computed(() => {

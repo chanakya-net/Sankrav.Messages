@@ -9,6 +9,8 @@ namespace MessageBridge.Admin;
 internal sealed class OperatorAttemptStore(MessageBridgeDbContext db, CatalogSettings settings, TimeProvider clock)
     : IIdentityAttemptStore
 {
+    internal DateTimeOffset? Started { get; set; }
+    internal InvitationIntent? Invitation { get; set; }
     internal Guid? CompletedAttemptId { get; private set; }
 
     public async Task CreateAsync(string handleHash, string protectedAttempt, DateTimeOffset expires, CancellationToken ct)
@@ -18,7 +20,9 @@ internal sealed class OperatorAttemptStore(MessageBridgeDbContext db, CatalogSet
             Scope = settings.Scope,
             HandleHash = handleHash,
             ProtectedPayload = protectedAttempt,
-            Created = clock.GetUtcNow(),
+            Created = Started ?? clock.GetUtcNow(),
+            InvitationId = Invitation?.Id,
+            InvitationVersion = Invitation?.Version,
             Expires = expires,
             Purpose = "login"
         });

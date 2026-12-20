@@ -15,6 +15,12 @@ public sealed class OperatorAccount
     [JsonIgnore] public string? PasswordHash { get; set; }
     public long Generation { get; set; } = 1;
     public bool Enabled { get; set; } = true;
+    public string? Role { get; set; }
+    public long AccessVersion { get; set; } = 1;
+    public DateTimeOffset? EligibleAfter { get; set; }
+    public DateTimeOffset? Created { get; set; }
+    public DateTimeOffset? Changed { get; set; }
+    public string? Creator { get; set; }
     public int Failures { get; set; }
     public DateTimeOffset? LockedUntil { get; set; }
 }
@@ -26,6 +32,7 @@ public sealed class OperatorSession
     public DateTimeOffset Issued { get; init; }
     public DateTimeOffset LastSeen { get; set; }
     public DateTimeOffset Expires { get; init; }
+    public long AccessVersion { get; init; }
     public bool Revoked { get; set; }
     public Guid? IdentityLinkId { get; init; }
     public long? LinkGeneration { get; init; }

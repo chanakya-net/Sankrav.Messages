@@ -20,13 +20,35 @@ internal static class IdentityReconciliation
     {
         services.AddScoped<IIdentityBaselineVerifier, IdentityBaselineVerifier>();
         services.AddScoped<IdentityWorkStore>();
+        services.AddSingleton<IdentityWorkWakeup>();
         services.AddHostedService<IdentityReconciliationWorker>();
         return services;
     }
 }
 
+// Speed up local onboarding without replacing durable cross-replica queue polling.
+internal sealed class IdentityWorkWakeup : IDisposable
+{
+    private readonly SemaphoreSlim _wake = new(0, 1);
+
+    internal void Notify()
+    {
+        lock (_wake)
+        {
+            if (_wake.CurrentCount == 0)
+            {
+                _wake.Release();
+            }
+        }
+    }
+
+    internal Task WaitAsync(CancellationToken ct) => _wake.WaitAsync(TimeSpan.FromSeconds(5), ct);
+    public void Dispose() => _wake.Dispose();
+}
+
 internal sealed class IdentityReconciliationWorker(
-    IServiceScopeFactory scopes, ILogger<IdentityReconciliationWorker> log) : BackgroundService
+    IServiceScopeFactory scopes, ILogger<IdentityReconciliationWorker> log, IdentityWorkWakeup? wakeup = null)
+    : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -42,7 +64,14 @@ internal sealed class IdentityReconciliationWorker(
                 log.LogWarning("Identity reconciliation interrupted ({FailureType}); pending work remains durable.", ex.GetType().Name);
             }
             // Yield between bounded bursts, but reserve the idle interval for empty queues and failures.
-            await Task.Delay(backlog ? TimeSpan.FromMilliseconds(100) : TimeSpan.FromSeconds(5), stoppingToken);
+            if (backlog || wakeup == null)
+            {
+                await Task.Delay(backlog ? TimeSpan.FromMilliseconds(100) : TimeSpan.FromSeconds(5), stoppingToken);
+            }
+            else
+            {
+                await wakeup.WaitAsync(stoppingToken);
+            }
         }
     }
 

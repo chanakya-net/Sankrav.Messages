@@ -1,5 +1,5 @@
 const tabKey = 'mb.identity.tab';
-const pages = new Set(['/overview', '/applications', '/templates', '/usage', '/budgets', '/exceptions']);
+const pages = new Set(['/overview', '/applications', '/templates', '/usage', '/budgets', '/exceptions', '/people', '/join']);
 
 export function returnPage(path = location.pathname): string {
   return pages.has(path) ? path : '/templates';
@@ -47,4 +47,19 @@ export function portalPage(origin: string | undefined, path: '/Account/Security'
   } catch {
     return null;
   }
+}
+
+export interface Completion {
+  outcome: 'authenticated' | 'pending' | 'denied' | 'provisioning' | 'retry';
+  returnPage: string;
+  reference?: string;
+}
+
+export function completionNotice(result: Completion): string {
+  if (result.outcome === 'provisioning') return 'Finishing account setup. Sign in again shortly to continue.';
+  if (result.returnPage === '/join') return 'Unable to join. Reopen your latest private link or ask for a replacement.';
+  if (result.outcome === 'pending') return 'Admin approval required. Ask the deployment administrator to verify request '
+    + (result.reference ?? '(reference unavailable)') + ', then sign in again.';
+  if (result.outcome === 'denied') return 'This Sankrav Account cannot access Sankrav Messages.';
+  return 'Sign-in could not be completed. Continue with Sankrav Account again.';
 }

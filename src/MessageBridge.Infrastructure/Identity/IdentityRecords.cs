@@ -67,12 +67,14 @@ public sealed class IdentityAttempt
     public required string Scope { get; init; }
     [JsonIgnore] public required string HandleHash { get; init; }
     [JsonIgnore] public string? ProtectedPayload { get; set; }
-    public required string Purpose { get; init; }
+    public required string Purpose { get; set; }
     public DateTimeOffset Created { get; init; }
     public DateTimeOffset Expires { get; set; }
     public DateTimeOffset? Claimed { get; set; }
     public DateTimeOffset? Completed { get; set; }
     public Guid? SessionId { get; init; }
+    public Guid? InvitationId { get; init; }
+    public long? InvitationVersion { get; init; }
     public long? SessionGeneration { get; init; }
 }
 

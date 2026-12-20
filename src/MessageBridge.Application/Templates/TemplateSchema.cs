@@ -111,6 +111,7 @@ public static partial class TemplateSchema
             if (f.Limit is < 1 or > 1024 || f.Type is not ("Text" or "Amount" or "Date" or "Reference"))
             {
                 issues.Add(new(part, "Select a supported type and length between 1 and 1024.", true));
+                continue;
             }
             if (!Accepts(f, f.Example))
             {

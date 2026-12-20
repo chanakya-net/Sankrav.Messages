@@ -17,7 +17,7 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220021422_IdentityLogoutRetentionIndex";
+    public override string LastMigrationId => "20261220152701_OperatorAccess";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -220,6 +220,24 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
 
+                b.Property<long>("AccessVersion")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(1L);
+
+                b.Property<DateTimeOffset?>("Changed")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset?>("Created")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Creator")
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset?>("EligibleAfter")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<bool>("Enabled")
                     .HasColumnType("boolean");
 
@@ -242,6 +260,9 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("PasswordHash")
                     .HasColumnType("text");
 
+                b.Property<string>("Role")
+                    .HasColumnType("text");
+
                 b.Property<string>("Scope")
                     .IsRequired()
                     .HasColumnType("text");
@@ -251,7 +272,10 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Scope", "Login")
                     .IsUnique();
 
-                b.ToTable("OperatorAccount");
+                b.ToTable("OperatorAccount", t =>
+                    {
+                        t.HasCheckConstraint("CK_OperatorAccess", "\"AccessVersion\" > 0 AND (\"Role\" IS NULL OR \"Role\" IN ('Admin','TemplateManager'))");
+                    });
             });
 
         modelBuilder.Entity("MessageBridge.Infrastructure.Catalog.OperatorSession", b =>
@@ -259,6 +283,9 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid");
+
+                b.Property<long>("AccessVersion")
+                    .HasColumnType("bigint");
 
                 b.Property<Guid>("AccountId")
                     .HasColumnType("uuid");
@@ -818,6 +845,61 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("dispatch_turn");
             });
 
+        modelBuilder.Entity("MessageBridge.Infrastructure.Identity.AccessEvent", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Actor")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<Guid?>("ActorId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("InputHash")
+                    .HasColumnType("text");
+
+                b.Property<Guid?>("InvitationId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid?>("OperationId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Previous")
+                    .HasColumnType("text");
+
+                b.Property<string>("Reason")
+                    .HasColumnType("text");
+
+                b.Property<string>("Role")
+                    .HasColumnType("text");
+
+                b.Property<string>("Scope")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<Guid?>("TargetId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Scope", "At");
+
+                b.HasIndex("Scope", "OperationId")
+                    .IsUnique();
+
+                b.ToTable("AccessEvent");
+            });
+
         modelBuilder.Entity("MessageBridge.Infrastructure.Identity.IdentityAttempt", b =>
             {
                 b.Property<Guid>("Id")
@@ -839,6 +921,12 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("HandleHash")
                     .IsRequired()
                     .HasColumnType("text");
+
+                b.Property<Guid?>("InvitationId")
+                    .HasColumnType("uuid");
+
+                b.Property<long?>("InvitationVersion")
+                    .HasColumnType("bigint");
 
                 b.Property<string>("ProtectedPayload")
                     .HasColumnType("text");
@@ -864,7 +952,12 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Scope", "HandleHash")
                     .IsUnique();
 
-                b.ToTable("IdentityAttempt");
+                b.HasIndex("Scope", "InvitationId");
+
+                b.ToTable("IdentityAttempt", t =>
+                    {
+                        t.HasCheckConstraint("CK_InvitationIntent", "(\"InvitationId\" IS NULL) = (\"InvitationVersion\" IS NULL)");
+                    });
             });
 
         modelBuilder.Entity("MessageBridge.Infrastructure.Identity.IdentityDeletionReview", b =>
@@ -1347,6 +1440,35 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("IdentityTerminationWork");
             });
 
+        modelBuilder.Entity("MessageBridge.Infrastructure.Identity.InvitationFailure", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("InvitationId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Scope")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("SourceHash")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Scope", "InvitationId", "At");
+
+                b.HasIndex("Scope", "SourceHash", "At");
+
+                b.ToTable("InvitationFailure");
+            });
+
         modelBuilder.Entity("MessageBridge.Infrastructure.Identity.OperatorIdentityLink", b =>
             {
                 b.Property<Guid>("Id")
@@ -1395,6 +1517,86 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("OperatorIdentityLink");
+            });
+
+        modelBuilder.Entity("MessageBridge.Infrastructure.Identity.OperatorInvitation", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<Guid?>("AccountId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Alias")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("ClientId")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset?>("Closed")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset>("Created")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("CreatorId")
+                    .HasColumnType("uuid");
+
+                b.Property<long>("CreatorVersion")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset>("Expires")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Issuer")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Product")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<Guid?>("ReplacementId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Role")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Scope")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<byte[]>("Verifier")
+                    .HasColumnType("bytea");
+
+                b.Property<long>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("bigint");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Scope", "AccountId");
+
+                b.HasIndex("Scope", "Alias")
+                    .IsUnique()
+                    .HasFilter("\"State\" = 'Open'");
+
+                b.HasIndex("Scope", "CreatorId");
+
+                b.HasIndex("Scope", "State", "Expires");
+
+                b.ToTable("OperatorInvitation", t =>
+                    {
+                        t.HasCheckConstraint("CK_InvitationState", "\"Role\" = 'TemplateManager' AND \"Version\" > 0 AND \"Expires\" > \"Created\" AND\n((\"State\" = 'Open' AND \"Verifier\" IS NOT NULL AND \"Closed\" IS NULL)\nOR (\"State\" IN ('Accepted','Replaced','Revoked','Expired') AND \"Verifier\" IS NULL AND \"Closed\" IS NOT NULL))\nAND (\"State\" = 'Accepted') = (\"AccountId\" IS NOT NULL)\nAND (\"State\" = 'Replaced') = (\"ReplacementId\" IS NOT NULL)");
+                    });
             });
 
         modelBuilder.Entity("MessageBridge.Infrastructure.Persistence.DeliveryEvent", b =>
@@ -2307,11 +2509,36 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("MessageBridge.Infrastructure.Identity.IdentityAttempt", b =>
+            {
+                b.HasOne("MessageBridge.Infrastructure.Identity.OperatorInvitation", null)
+                    .WithMany()
+                    .HasForeignKey("Scope", "InvitationId")
+                    .HasPrincipalKey("Scope", "Id")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
         modelBuilder.Entity("MessageBridge.Infrastructure.Identity.OperatorIdentityLink", b =>
             {
                 b.HasOne("MessageBridge.Infrastructure.Catalog.OperatorAccount", null)
                     .WithMany()
                     .HasForeignKey("Scope", "AccountId")
+                    .HasPrincipalKey("Scope", "Id")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("MessageBridge.Infrastructure.Identity.OperatorInvitation", b =>
+            {
+                b.HasOne("MessageBridge.Infrastructure.Catalog.OperatorAccount", null)
+                    .WithMany()
+                    .HasForeignKey("Scope", "AccountId")
+                    .HasPrincipalKey("Scope", "Id")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("MessageBridge.Infrastructure.Catalog.OperatorAccount", null)
+                    .WithMany()
+                    .HasForeignKey("Scope", "CreatorId")
                     .HasPrincipalKey("Scope", "Id")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();

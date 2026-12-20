@@ -54,9 +54,13 @@ public sealed partial class TemplateCatalog
         return g;
     }
 
-    internal bool Compatible(Revision r, Product p) => p.Enabled && r.Eligible(DateTimeOffset.UtcNow, settings.FreshMinutes) &&
-        settings.Locales.Contains(r.Locale) &&
-        r.Draft.Buttons.All(b => b.Type != "URL" || TemplateSchema.Trusted(b.Prefix, p.Prefixes));
+    public bool Compatible(Revision r, Product p)
+    {
+        ArgumentNullException.ThrowIfNull(r);
+        ArgumentNullException.ThrowIfNull(p);
+        return p.Enabled && r.Eligible(DateTimeOffset.UtcNow, settings.FreshMinutes) && settings.Locales.Contains(r.Locale) &&
+            r.Draft.Buttons.All(b => b.Type != "URL" || TemplateSchema.Trusted(b.Prefix, p.Prefixes));
+    }
 
     public async Task ActivateAsync()
     {

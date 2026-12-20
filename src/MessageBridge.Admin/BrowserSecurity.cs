@@ -51,6 +51,8 @@ internal static partial class BrowserSecurity
             }
             await Failures.RunAsync(context, next);
         });
+        app.Use(InvitationStart.BindAsync);
+        app.Use(AccessRoutes.RequirePermissionAsync);
     }
 
     internal static bool IsHashedBundle(PathString path) =>

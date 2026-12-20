@@ -11,15 +11,19 @@
           <p class="mb-page-header__meta">WhatsApp utility revisions, Meta approval state, and product grants</p>
         </div>
         <div class="actions">
-          <button type="button" id="import" (click)="catalog.inventory()">
-            <svg lucideDownload [size]="15" aria-hidden="true" />
-            <span>Import from Meta</span>
-          </button>
-          <button type="button" id="new" class="primary" (click)="catalog.create()">+ New utility template</button>
+          @if (session.can('Provider')) {
+            <button type="button" id="import" (click)="catalog.inventory()">
+              <svg lucideDownload [size]="15" aria-hidden="true" />
+              <span>Import from Meta</span>
+            </button>
+          }
+          @if (session.can('Author')) {
+            <button type="button" id="new" class="primary" (click)="catalog.create()">+ New utility template</button>
+          }
         </div>
       </div>
 
-      @if (session.account()?.testRecipient) { <mb-test-message /> }
+      @if (session.can('Test') && session.account()?.testRecipient) { <mb-test-message /> }
 
       <form #filtersForm class="mb-toolbar" (submit)="$event.preventDefault(); apply(filtersForm)">
         <div class="mb-toolbar__row">
@@ -85,7 +89,7 @@
         } @else {
           <div class="mb-empty-state">
             {{ hasFilters() ? 'No matching templates. Clear filters to see all.'
-              : 'No templates yet. Create a utility template or import one from Meta.' }}
+              : 'No templates yet. Create a utility template.' }}
           </div>
         }
       </div>

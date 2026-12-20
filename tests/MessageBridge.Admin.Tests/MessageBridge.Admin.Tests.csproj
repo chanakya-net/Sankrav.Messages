@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <EmbeddedResource Include="../MessageBridge.Infrastructure.Tests/Utility/invoice.pdf" LogicalName="invoice.pdf" />
   </ItemGroup>
 
   <ItemGroup>

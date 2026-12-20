@@ -1,11 +1,14 @@
 import { join } from 'node:path';
-import { test as base, expect, type Route } from '@playwright/test';
+import { test as base, expect, type Page, type Route, type TestInfo } from '@playwright/test';
 
 const root = join(process.cwd(), '../../MessageBridge.Admin/wwwroot');
 const policy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 export const id = 'aaaaaaaa-bbbb-cccc-dddd-000000000001';
 export const path = '/v1/template-revisions/' + id;
 export const session = {
+  role: 'Admin', accessVersion: 1,
+  capabilities: ['Session', 'Templates', 'Author', 'Review', 'Summaries', 'People', 'Administration', 'Finance',
+    'Publication', 'Delivery', 'Test', 'Reports', 'Provider'],
   login: 'operator', sessionId: 'fixture-session', expires: 'later', scope: 'simulation:local',
   locales: ['en-IN', 'hi-IN'], simulation: true,
   csrf: 'fixture-token', accountPortal: 'https://accounts.test', freshMinutes: 60, maxBytes: 1024,
@@ -52,7 +55,8 @@ async function handle(route: Route, failures: string[]): Promise<void> {
   const url = new URL(route.request().url());
   const key = url.pathname;
   if (url.origin === 'https://admin.test') {
-    if (['/', '/templates', '/sign-in', '/overview', '/applications', '/usage', '/budgets', '/exceptions'].includes(key)) {
+    const pages = ['/', '/templates', '/sign-in', '/join', '/people', '/overview', '/applications', '/usage', '/budgets', '/exceptions'];
+    if (pages.includes(key)) {
       return route.fulfill({ path: join(root, 'index.html'), headers: { 'Content-Security-Policy': policy } });
     }
     const asset = /^\/((main|styles|chunk)-[\w-]+\.(js|css)|sankrav-theme-startup\.v1\.js|manifest\.webmanifest)$/;
@@ -87,3 +91,12 @@ export const test = base.extend({
 });
 
 export { expect };
+
+// Opt-in, fixture-only screenshots. Never capture credentials or real Identity pages.
+export async function captureAccess(page: Page, info: TestInfo, name: string): Promise<void> {
+  if (process.env['MB_ACCESS_EVIDENCE'] !== '1') return;
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  await page.screenshot({ path: '.ui-audit/operator-access/' + name + '-' + info.project.name + '.png', fullPage: true });
+}

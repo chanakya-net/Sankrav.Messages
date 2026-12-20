@@ -132,7 +132,7 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
     /// applies the production EF Core migrations to it. Never uses EnsureCreated:
     /// production schema ownership stays with the migrations.
     /// </summary>
-    public async Task<(MessageBridgeDbContext DbContext, string DatabaseName)> CreateMigratedDatabaseAsync()
+    public async Task<(MessageBridgeDbContext DbContext, string DatabaseName)> CreateMigratedDatabaseAsync(string? migration = null)
     {
         var (connectionString, databaseName) = await CreateDatabaseAsync();
 
@@ -145,7 +145,7 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
         try
         {
             dbContext = new MessageBridgeDbContext(options);
-            await dbContext.Database.MigrateAsync();
+            await dbContext.Database.MigrateAsync(migration);
         }
         catch
         {

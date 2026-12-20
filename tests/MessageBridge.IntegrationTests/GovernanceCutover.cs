@@ -17,7 +17,7 @@ public sealed class GovernanceTestsCutover(IntegrationEnvironmentFixture fixture
     [Fact]
     public async Task Populated_cutover_backfills_proven_ownership_and_blocks_ambiguous_rows()
     {
-        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        await using var scenario = await MigratedDatabaseScenario.BeforeOperatorAccessAsync(fixture);
         var db = scenario.DbContext;
         await SetupAsync(db);
         var request = UtilityRouteTests.Link(Retail);

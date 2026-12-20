@@ -25,7 +25,21 @@ export interface Statement {
   id: number; application: string; month: string; revision: number; variance: string;
   payable: string; ledger: string; pending: string; actor: string; frozen: boolean; source: string; releasedBy: string | null;
 }
+export interface AccessChange {
+  actor: string;
+  targetId?: string;
+  targetAlias?: string;
+  invitationId?: string;
+  role?: string;
+  at: string;
+  previous?: string;
+  state: string;
+  reason?: string;
+  operationId?: string;
+}
+
 export interface Audit {
+  access?: AccessChange[];
   history: {actor: string; at: string; action: string; reason: string; applicationId: string}[];
   contacts: {app: string; tenant: string; kind: string; purpose: string; recorded: string; until: string}[];
   paused: {key: string; number: number; status: string; stop: string}[];

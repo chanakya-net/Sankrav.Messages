@@ -1,0 +1,23 @@
+<section class="panel stack login">
+  <h1>Join as a Template Manager</h1>
+  <p>Prepare drafts, submit templates for review and view summaries. Only Admins can publish or send messages.</p>
+  @if (invitation()) {
+    <p>The Sankrav Account you sign in with will be linked permanently. Switch accounts before continuing
+      if you share this device. You can also open the private link in another browser.</p>
+    <p class="muted">New to Sankrav? Create your account and set up an authenticator on the Sankrav Account
+      sign-in screen. Reopen this invitation if needed.</p>
+    <form class="stack" autocomplete="off" (submit)="$event.preventDefault(); accept(code)">
+      <label>Activation code
+        <input #code type="password" autocomplete="off" required maxlength="12" pattern="[A-Za-z0-9]{12}"
+          aria-describedby="code-help">
+      </label>
+      <small id="code-help">Enter the 12 letters and digits shared separately by your Admin.</small>
+      <button type="submit" class="primary" [disabled]="session.state.pending()">Accept and continue with Sankrav Account</button>
+    </form>
+  } @else if (submitted() && !session.state.error()) {
+    <p role="status">Continuing to Sankrav Account…</p>
+  } @else {
+    <p>Reopen your latest private invitation link to continue. Contact the sender for a replacement if it has expired.</p>
+  }
+  <a href="/sign-in" (click)="forget()">Cancel and return to sign-in</a>
+</section>

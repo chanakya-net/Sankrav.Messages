@@ -55,7 +55,7 @@ public sealed class DeliveryOutboxTests(IntegrationEnvironmentFixture fixture)
     [Fact]
     public async Task Cutover_preserves_event_age_and_excludes_a_late_legacy_delivery_from_publication()
     {
-        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        await using var scenario = await MigratedDatabaseScenario.BeforeOperatorAccessAsync(fixture);
         var db = scenario.DbContext;
         var settings = new CatalogSettings { Sender = new() { PhoneNumberId = "2" } };
         var now = DateTimeOffset.UtcNow;

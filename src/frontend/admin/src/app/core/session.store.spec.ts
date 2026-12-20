@@ -7,6 +7,8 @@ import { Dialog } from '../shared/dialog';
 import { authorizationUrl } from './identity-navigation';
 import { SessionStore } from './session.store';
 
+const access = { role: 'Admin' as const, accessVersion: 1, capabilities: ['Session'] };
+
 describe('operator session', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
@@ -44,7 +46,7 @@ describe('operator session', () => {
   it('clears a disabled account and restores the sign-in screen', async () => {
     const store = TestBed.inject(SessionStore);
     store.authorize({
-      login: 'operator', scope: 'test:local', csrf: 'old', expires: 'later',
+      ...access, login: 'operator', scope: 'test:local', csrf: 'old', expires: 'later',
       locales: ['en-IN'], maxBytes: 100, freshMinutes: 60, simulation: true,
     });
     const pending = store.report(new Failure('Account disabled', 403));
@@ -93,7 +95,7 @@ describe('operation authorization and temporary verification loss', () => {
   it('retains unsaved state during temporary verification loss', async () => {
     const store = TestBed.inject(SessionStore);
     const account = {
-      login: 'operator', scope: 'test:local', csrf: 'old', expires: 'later',
+      ...access, login: 'operator', scope: 'test:local', csrf: 'old', expires: 'later',
       sessionId: 'session', locales: ['en-IN'], maxBytes: 100, freshMinutes: 60, simulation: true,
     };
     store.authorize(account);
@@ -111,7 +113,7 @@ describe('operation authorization and temporary verification loss', () => {
   it('closes an interactive confirmation and aborts work when access cannot be verified', async () => {
     const store = TestBed.inject(SessionStore);
     store.authorize({
-      login: 'operator', sessionId: 'stable-session', expires: 'later', scope: 'test',
+      ...access, login: 'operator', sessionId: 'stable-session', expires: 'later', scope: 'test',
       csrf: 'signed', locales: ['en-IN'], simulation: true, maxBytes: 100, freshMinutes: 60,
     });
     store.dirtyState(true);
@@ -160,7 +162,7 @@ describe('identity navigation boundaries', () => {
 
   it('clears stale proof instructions on a subsequent ordinary error', async () => {
     const store = TestBed.inject(SessionStore);
-    store.authorize({ login: 'operator', scope: 'test', csrf: 'signed', expires: 'later', locales: [],
+    store.authorize({ ...access, login: 'operator', scope: 'test', csrf: 'signed', expires: 'later', locales: [],
       simulation: true, maxBytes: 100, freshMinutes: 60 });
     await store.report(new Failure('ReauthenticationRequired', 409));
     expect(store.proofRequired()).toBe(true);

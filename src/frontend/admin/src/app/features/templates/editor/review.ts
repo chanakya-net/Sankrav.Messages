@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, input, linkedSignal, output, signal,
 } from '@angular/core';
+import { Failure } from '../../../core/api';
 import { Dialog } from '../../../shared/dialog';
 import { time } from '../../../shared/time';
 import { title } from '../draft';
@@ -64,8 +65,10 @@ export class Review {
         this.operation.set(current);
         this.refreshRequired.set(true);
       }
-    } catch {
-      if (this.session.active(epoch, !this.destroy.destroyed) && revision === this.detail().revision.id) this.refreshRequired.set(true);
+    } catch (error) {
+      if (!this.session.active(epoch, !this.destroy.destroyed) || revision !== this.detail().revision.id) return;
+      this.refreshRequired.set(true);
+      if (error instanceof Failure && (error.unavailable || [401, 403].includes(error.status))) await this.session.report(error);
     }
   }
 
@@ -77,9 +80,11 @@ export class Review {
     const r = this.detail().revision;
     const epoch = this.session.epoch();
     if (action === 'submit') {
-      const target = this.session.account()?.simulation ? 'local simulation' : 'Meta test account';
+      const target = this.session.account()?.simulation ? 'local simulation' : 'Meta · ' + this.session.label();
       const fields = [...r.draft.headerFields, ...r.draft.bodyFields].map(field => field.name + ' = ' + field.example);
-      const description = [title(r), r.providerName, target, r.sampleType || 'No media', fields.join(', ')].join(' · ');
+      const buttons = r.draft.buttons.map(button => button.example).filter(Boolean);
+      const description = [title(r), 'Edit ' + r.version, r.providerName, target, r.sampleType || 'No media',
+        ...fields, ...buttons].filter(Boolean).join(' · ');
       const message = description + '. This freezes the saved version and its synthetic examples.';
       if (!await this.dialog.ask('Submit for review?', message, ['Cancel', 'Submit'], this.destroy)) return;
     }

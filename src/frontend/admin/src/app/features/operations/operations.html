@@ -716,6 +716,26 @@
             </div>
           } @empty { <p class="muted">None</p> }
         </div>
+        <section class="stack">
+          <h2>Access history</h2>
+          @for (item of audit.access; track $index) {
+            <div class="mb-ledger-item">
+              <div class="row">
+                <strong>{{ item.actor }} @if (item.targetAlias) { → {{ item.targetAlias }} }</strong>
+                <small>{{ time(item.at) }}</small>
+              </div>
+              <p>
+                @if (item.role) { {{ item.role === 'TemplateManager' ? 'Template Manager' : item.role }} · }
+                @if (item.previous) { {{ item.previous }} → }
+                <span class="pill" [class.bad]="item.state === 'Denied'">{{ item.state }}</span>
+                {{ item.reason }}
+              </p>
+              @if (item.invitationId) { <small>Invitation {{ item.invitationId }}</small> }
+              @if (item.targetId) { <small>Member {{ item.targetId }}</small> }
+              @if (item.operationId) { <small>Operation {{ item.operationId }}</small> }
+            </div>
+          } @empty { <p class="muted">No recent changes</p> }
+        </section>
         <div>
           <h2>Operator activity</h2>
           @for (a of audit.history; track $index) {

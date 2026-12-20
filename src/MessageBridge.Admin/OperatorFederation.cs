@@ -43,7 +43,8 @@ internal sealed class OperatorFederation(
     IdentityOperatorStore store, IProductIdentityClient product, TimeProvider clock, IConfiguration config)
     : IIdentityCompletion
 {
-    private static readonly string[] Pages = ["/overview", "/applications", "/templates", "/usage", "/budgets", "/exceptions"];
+    private static readonly string[] Pages =
+        ["/overview", "/applications", "/templates", "/usage", "/budgets", "/exceptions", "/people", "/join"];
     internal TimeProvider Clock => clock;
     internal TimeSpan Idle => TimeSpan.FromMinutes(Math.Clamp(config.GetValue("Admin:IdleMinutes", 30), 1, 240));
     internal string Issuer => options.Value.Issuer;
@@ -102,6 +103,19 @@ internal sealed class OperatorFederation(
             DateTimeOffset.FromUnixTimeSeconds(item.ExpiresAt ?? 0), result.EvaluatedAtUtc);
     }
 
+    private async Task<IdentityStatus?> RecheckAsync(IdentityLogin auth, CancellationToken ct)
+    {
+        try
+        {
+            return await CheckAsync(auth.Subject, auth.Sid, ct);
+        }
+        catch (Exception error) when (error is IdentityClientException or IOException or HttpRequestException or TimeoutException)
+        {
+            // The binding is already committed. Continue with normal sign-in when verification recovers.
+            return null;
+        }
+    }
+
     public async Task<IResult> CompleteAsync(HttpContext context, IdentityResult verified, string returnPage, CancellationToken ct)
     {
         if (config.GetValue<bool>("OperatorIdentity:AdmissionPaused"))
@@ -109,6 +123,11 @@ internal sealed class OperatorFederation(
             return Results.Json(new { error = "Access is paused.", accessUnavailable = true }, statusCode: 503);
         }
         var attempt = context.RequestServices.GetRequiredService<OperatorAttemptStore>().CompletedAttemptId;
+        var joining = returnPage == "/join";
+        if (joining && await context.RequestServices.GetRequiredService<OperatorAccess>().AttachForLogoutAsync(context) != null)
+        {
+            return Results.Ok(new { outcome = "denied", returnPage });
+        }
         if (attempt is null || verified.Iss != Issuer || verified.Aud != options.Value.ClientId || !verified.Amr.Contains("mfa"))
         {
             return Results.Unauthorized();
@@ -117,11 +136,14 @@ internal sealed class OperatorFederation(
             verified.SecurityRevision, DateTimeOffset.FromUnixTimeSeconds(verified.AuthTime), verified.Amr, attempt);
         var status = await CheckAsync(verified.Sub, verified.Sid, ct);
         var lifetime = TimeSpan.FromMinutes(Math.Clamp(config.GetValue("Admin:AbsoluteMinutes", 480), 1, 1440));
-        var decision = await store.EstablishAsync(auth, status, clock.GetUtcNow(), lifetime, ct);
+        var decision = joining
+            ? await store.JoinAsync(auth, status, lifetime, token => RecheckAsync(auth, token), ct,
+                context.RequestServices.GetRequiredService<IdentityWorkWakeup>().Notify)
+            : await store.EstablishAsync(auth, status, clock.GetUtcNow(), lifetime, ct);
         if (decision.Outcome == "approved" && decision.SessionId.HasValue)
         {
             context.RequestServices.GetRequiredService<OperatorAccess>().Issue(context, decision.SessionId.Value);
-            return Results.Ok(new { outcome = "authenticated", returnPage });
+            return Results.Ok(new { outcome = "authenticated", returnPage = joining ? "/templates" : returnPage });
         }
         return Results.Ok(new
         {

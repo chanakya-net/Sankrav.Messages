@@ -61,10 +61,14 @@ function totpCode(secret) {
 }
 
 export async function signInWithIdentity(page, origin) {
-  const credentials = testCredentials()
+  await page.getByRole('button', { name: 'Continue with Sankrav Account', exact: true }).click()
+  await completeIdentity(page, origin, testCredentials())
+  await page.getByRole('button', { name: 'Overview', exact: true }).waitFor()
+}
+
+export async function completeIdentity(page, origin, credentials) {
   const issuer = new URL(process.env.MB_TEST_IDENTITY_ORIGIN || 'https://accounts.sankrav.test:8443')
   assert.equal(issuer.origin, 'https://accounts.sankrav.test:8443')
-  await page.getByRole('button', { name: 'Continue with Sankrav Account', exact: true }).click()
   await page.waitForURL(url => url.origin === issuer.origin || url.searchParams.get('complete') === '1')
   for (let step = 0; step < 5 && new URL(page.url()).origin === issuer.origin; step++) {
     const password = page.locator('#signin-password')
@@ -84,5 +88,4 @@ export async function signInWithIdentity(page, origin) {
     }
   }
   await page.waitForURL(url => url.origin === origin.origin)
-  await page.getByRole('button', { name: 'Overview', exact: true }).waitFor()
 }

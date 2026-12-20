@@ -126,7 +126,7 @@ public sealed class IdentityFederationMigrationTests(IntegrationEnvironmentFixtu
         db.Add(new IdentityStream { Scope = settings.Scope, Issuer = Issuer, Product = Product, Uncertain = false });
         foreach (var subject in new[] { "first", "second" })
         {
-            var account = new OperatorAccount { Scope = settings.Scope, Login = subject };
+            var account = new OperatorAccount { Role = "Admin", Scope = settings.Scope, Login = subject };
             db.Add(account);
             db.Add(new OperatorIdentityLink
             {

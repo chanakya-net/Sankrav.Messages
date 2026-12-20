@@ -31,6 +31,8 @@ internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher?
         builder.UseSetting("Utility:Bindings:retail:ManifestKeyVariable", _name);
         builder.UseSetting("Utility:Bindings:retail:RegistrationKeyVariable", _name + "_files");
         builder.UseSetting("Admin:KeyDirectory", Path.Combine(Path.GetTempPath(), _name));
+        builder.UseSetting("OperatorAccess:IssuanceEnabled", "true");
+        builder.UseSetting("OperatorAccess:RedemptionEnabled", "true");
         builder.UseSetting("OperatorIdentity:Issuer", FederatedTestProtocol.Issuer);
         builder.UseSetting("OperatorIdentity:Product", FederatedTestProtocol.Product);
         builder.UseSetting("OperatorIdentity:ClientId", FederatedTestProtocol.Client);
@@ -116,7 +118,7 @@ internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher?
         });
         foreach (var login in new[] { "alpha", "beta", "disabled" })
         {
-            var account = new OperatorAccount { Scope = settings.Scope, Login = login, Enabled = login != "disabled" };
+            var account = new OperatorAccount { Role = "Admin", Scope = settings.Scope, Login = login, Enabled = login != "disabled" };
             db.Add(account);
             var subject = FederatedTestProtocol.Subject(login);
             db.Add(new OperatorIdentityLink

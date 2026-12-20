@@ -17,11 +17,15 @@ The command exits without starting message consumers. Retry a busy rebuild when 
 
 ## Operator workflow
 
-Use a named operator session for `/v1`. Writes require the anti-forgery cookie and `X-CSRF` header. Product credentials stay on product routes. Register a configured binding through `POST /v1/applications/{app}/register` with a short `reasonText`. Inspect `GET /v1/applications` and `GET /v1/audit`. Provision broker credentials outside Admin.
+Use a named Admin session for `/v1`. Writes require the anti-forgery cookie and `X-CSRF` header. Product credentials stay on product routes. Register a configured binding through `POST /v1/applications/{app}/register` with a short `reasonText`. Inspect `GET /v1/applications` and `GET /v1/audit`. Provision broker credentials outside Admin.
 
 Overview and Usage and history count governed dispatches once and provider evidence by physical message. A read implies delivery and send. Contradictory evidence remains visible. The submission view attributes late outcomes to the original request. The event view groups by local event day. Dates use Asia/Kolkata. Always compare funds against the full allocation period.
 
-Use `GET /v1/usage`, `/v1/messages`, `/v1/messages/{guid}` and `/v1/messages/export` with the same selection. Filter with `application`, `tenant`, `correlation`, `revision`, `market`, `status`, inclusive `from` and `to`, `events` and `order` (asc or desc). The default is the current business month. Use at most 93 days, 200 rows per page (default 50) and 10,000 rows per CSV. Narrow larger exports. Keep the returned snapshot for related reads and the cursor for the next page. Tokens bind the operator, scope and filter predicates for 15 minutes. Snapshots retain the original business dates across midnight and allow new page sizes and sort orders. A cursor pins the order and resumes by submission timestamp, dispatch and event day. Use either a snapshot or a cursor on a history request. Restart the search after expiry. Treat exports as restricted records.
+[Template Managers](operator-roles.md) use only `/v1/summaries/{area}` for overview, applications,
+usage and exceptions. An unavailable projection is a service interruption. Keep restricted sessions
+away from message lists, exports, budgets and the audit log.
+
+As Admin use `GET /v1/usage`, `/v1/messages`, `/v1/messages/{guid}` and `/v1/messages/export` with the same selection. Filter with `application`, `tenant`, `correlation`, `revision`, `market`, `status`, inclusive `from` and `to`, `events` and `order` (asc or desc). The default is the current business month. Use at most 93 days, 200 rows per page (default 50) and 10,000 rows per CSV. Narrow larger exports. Keep the returned snapshot for related reads and the cursor for the next page. Tokens bind the operator, scope and filter predicates for 15 minutes. Snapshots retain the original business dates across midnight and allow new page sizes and sort orders. A cursor pins the order and resumes by submission timestamp, dispatch and event day. Use either a snapshot or a cursor on a history request. Restart the search after expiry. Treat exports as restricted records.
 
 ## Close a month
 

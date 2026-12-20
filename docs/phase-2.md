@@ -35,7 +35,9 @@ Start the HTTPS Admin host using the named-certificate and configuration steps i
 Open [Templates](https://messages.sankrav.test:5187/templates). The header should show local simulation;
 the readiness route is `/health/ready`. The default Compose worker remains Disabled. Select
 **Continue with Sankrav Account**, then follow the deployment-owned approval path for a synthetic
-account. A new session is eligible only after central status, local approval and protection are verified.
+Admin. [Template Managers](operator-roles.md) accept an invitation instead. Both roles require current
+central status and link protection. Managers can author and submit content. Only Admins import,
+publish, stop revisions, or send tests.
 
 - Defaults remain 30 minutes idle and 480 minutes absolute, capped by provider session expiry.
   Set `Admin__IdleMinutes` and `Admin__AbsoluteMinutes` to override. Foreground typing and pointer

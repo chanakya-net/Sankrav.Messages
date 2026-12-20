@@ -1,3 +1,5 @@
+using System.Text.Json;
+using MessageBridge.Admin;
 using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Delivery;
 using MessageBridge.Infrastructure.Governance;
@@ -5,6 +7,8 @@ using MessageBridge.Infrastructure.Persistence;
 using MessageBridge.Infrastructure.Reporting;
 using MessageBridge.IntegrationTests.Fixtures;
 using MessageBridge.IntegrationTests.Persistence;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
 
@@ -13,6 +17,47 @@ namespace MessageBridge.IntegrationTests;
 [Collection(IntegrationTestCollection.Name)]
 public sealed class ReportingTests(IntegrationEnvironmentFixture fixture) : GovernanceFixture
 {
+    [Fact]
+    public async Task Manager_summaries_use_scoped_reader_and_expose_only_public_application_and_revision_names()
+    {
+        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        var db = scenario.DbContext;
+        await SetupAsync(db);
+        await SendAsync(UtilityRouteTests.Link(Retail));
+        await DrainAsync();
+        await new ReportJob(db, _settings).RefreshAsync(false, default);
+        var (_, role) = await fixture.ApplyReportGrantsAsync(db.Database.GetDbConnection().Database);
+        await using var reader = new MessageBridgeDbContext(_options);
+        await using var tx = await reader.Database.BeginTransactionAsync();
+        await reader.Database.ExecuteSqlAsync($"SELECT set_config('role', {role}, true)");
+        var reports = new ReportApi(db, _settings, new EphemeralDataProtectionProvider(), reader);
+        await CheckSummariesAsync(reports);
+        _calls.Count.ShouldBe(1);
+    }
+
+    private async Task CheckSummariesAsync(ReportApi reports)
+    {
+        var context = new DefaultHttpContext();
+        context.Items[typeof(OperatorSession)] = new OperatorSession
+        {
+            Account = new OperatorAccount { Scope = _settings.Scope, Login = "manager", Role = "TemplateManager" }
+        };
+        foreach (var area in new[] { "overview", "applications", "usage", "exceptions" })
+        {
+            var query = new SummaryQuery(Retail, null, null, area == "usage" ? "invoice_ready" : null, null, null, null);
+            var response = (IValueHttpResult)await reports.SummaryAsync(context, area, query);
+            var rows = JsonSerializer.SerializeToElement(response.Value, JsonSerializerOptions.Web).GetProperty("rows");
+            rows.GetArrayLength().ShouldBe(area == "exceptions" ? 0 : 1);
+            rows.GetRawText().ShouldNotContain("shop-demo");
+            rows.GetRawText().ShouldNotContain("usd-market");
+            if (area == "usage")
+            {
+                rows[0].GetProperty("template").GetString().ShouldBe("invoice_ready");
+                rows[0].GetProperty("requested").GetInt64().ShouldBe(1);
+            }
+        }
+    }
+
     [Fact]
     public async Task Reporting_grants_allow_projection_and_read_only_queries()
     {
@@ -135,7 +180,7 @@ public sealed class ReportingTests(IntegrationEnvironmentFixture fixture) : Gove
     [Fact]
     public async Task Populated_upgrade_and_interrupted_rebuild_preserve_prior_rows_and_pending_changes()
     {
-        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        await using var scenario = await MigratedDatabaseScenario.BeforeOperatorAccessAsync(fixture);
         var db = scenario.DbContext;
         await SetupAsync(db);
         await SendAsync(UtilityRouteTests.Link(Retail));

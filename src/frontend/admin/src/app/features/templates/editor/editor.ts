@@ -4,6 +4,7 @@ import { TestMessage } from '../test-message';
 import { JsonPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, linkedSignal, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { time } from '../../../shared/time';
 import { Dialog } from '../../../shared/dialog';
 import { fields, preview, title } from '../draft';
 import { variants, type EditorData } from '../models';
@@ -36,6 +37,7 @@ export class Editor {
   };
   readonly language = languageName;
   readonly title = title;
+  readonly time = time;
   readonly writer = inject(DraftWriter);
   readonly editTick = signal(0);
   readonly issues = linkedSignal(() => this.data().saved?.issues.map(issue => issue.message).join(' ') ?? '');

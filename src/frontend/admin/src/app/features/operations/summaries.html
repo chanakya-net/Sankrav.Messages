@@ -1,0 +1,99 @@
+<section class="stack" [attr.inert]="session.pending() ? '' : null">
+  <div class="mb-page-header">
+    <div class="mb-page-header__copy">
+      <h1>{{ title() }}</h1>
+      <p class="mb-page-header__meta">{{ session.label() }} · Read-only summary</p>
+    </div>
+    @if (list.data(); as page) {
+      <div class="actions">
+        @if (page.stale) { <span class="pill warn">Stale</span> }
+        <small>As of {{ time(page.asOf) }}</small>
+      </div>
+    }
+  </div>
+  <form class="mb-toolbar" #filters (submit)="$event.preventDefault(); list.search(filters)">
+    <div class="mb-toolbar__row">
+      <label class="mb-toolbar__field">Application<input name="application" placeholder="All applications"></label>
+      @if (area() !== 'applications') {
+        <label class="mb-toolbar__field">From<input type="date" name="from"></label>
+        <label class="mb-toolbar__field">To<input type="date" name="to"></label>
+      }
+      @if (area() === 'usage') {
+        <label class="mb-toolbar__field">Template ID<input name="template" placeholder="All templates"></label>
+        <label class="mb-toolbar__field">Delivery state
+          <select name="status">
+            <option value="">All states</option>
+            @for (state of statuses; track state) { <option>{{ state }}</option> }
+          </select>
+        </label>
+      }
+      <div class="mb-toolbar__actions">
+        <button type="button" (click)="filters.reset(); list.search()">Clear filters</button>
+        <button type="submit" class="primary">Refresh</button>
+      </div>
+    </div>
+    @if (area() !== 'applications') { <small>Select up to 93 days in India Standard Time. Leave blank for the current month.</small> }
+  </form>
+  @if (list.data(); as page) {
+    @if (area() !== 'applications' && page.from && page.to) { <p>{{ page.from }} – {{ page.to }} · {{ page.zone }}</p> }
+    @if (page.rows.length) {
+      <div class="mb-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Application</th>
+              @switch (area()) {
+                @case ('applications') { <th>Status</th><th>Published version</th> }
+                @case ('exceptions') { <th>Category</th><th>Count</th> }
+                @default {
+                  @if (area() === 'usage') { <th>Date</th><th>Template</th><th>State</th> }
+                  @for (key of counts; track key) { <th class="capitalize">{{ key }}</th> }
+                }
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of page.rows; track $index) {
+              <tr>
+                <td data-label="Application"><strong>{{ row.application }}</strong></td>
+                @switch (area()) {
+                  @case ('applications') {
+                    <td data-label="Status"><span class="pill" [class.good]="row.enabled">{{ row.enabled ? 'Active' : 'Paused' }}</span></td>
+                    <td data-label="Published version">
+                      @if (row.key) { {{ row.key }} · {{ row.locale }} · {{ row.variant }} · v{{ row.number }} } @else { None }
+                    </td>
+                  }
+                  @case ('exceptions') {
+                    <td data-label="Category">{{ row.category }}</td>
+                    <td data-label="Count" class="sk-num">{{ row.count ?? 'Unavailable' }}</td>
+                  }
+                  @default {
+                    @if (area() === 'usage') {
+                      <td data-label="Date">{{ row.day }}</td>
+                      <td data-label="Template">{{ row.template || '—' }} @if (row.number) { · v{{ row.number }} }</td>
+                      <td data-label="State">{{ row.status }}</td>
+                    }
+                    @for (key of counts; track key) {
+                      <td class="sk-num" [attr.data-label]="key">{{ row[key] ?? 'Unavailable' }}</td>
+                    }
+                  }
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else { <p class="mb-empty-state">No results for these filters.</p> }
+  } @else if (session.pending()) {
+    <p role="status">Loading summary…</p>
+  } @else {
+    <p class="mb-warn-box" role="status">Unavailable. Check your filters and refresh to try again.</p>
+  }
+  <div class="mb-pagination">
+    <span>Page {{ list.page() }}</span>
+    <div class="actions">
+      <button type="button" [disabled]="list.page() === 1" (click)="list.previous()">Previous</button>
+      <button type="button" [disabled]="!list.data()?.next" (click)="list.next()">Next</button>
+    </div>
+  </div>
+</section>

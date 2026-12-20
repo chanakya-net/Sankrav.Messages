@@ -1,3 +1,4 @@
+using MessageBridge.Application;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using MessageBridge.Contracts.V2;
@@ -153,15 +154,53 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, CatalogSettings 
         }
     }
 
-    internal object Info(OperatorSession s, string? csrf) => new
+    internal async Task RejectAsync(OperatorAccount actor, OperationPolicyCatalog.Entry policy, CancellationToken ct)
+    {
+        db.Add(new AccessEvent
+        {
+            Scope = settings.Scope,
+            ActorId = actor.Id,
+            Actor = actor.Login,
+            Role = actor.Role,
+            At = Clock.GetUtcNow(),
+            State = "Denied",
+            Reason = policy.Method + " " + policy.Pattern
+        });
+        Audit(actor.Login, "Denied " + policy.Capability);
+        await db.SaveChangesAsync(ct);
+        throw new CatalogError(403, "PermissionDenied");
+    }
+
+    internal object Info(OperatorSession s, string? csrf) => s.Account.Role == "Admin" ? new
     {
         s.Account.Login,
+        s.Account.Role,
+        s.AccessVersion,
+        Capabilities = OperatorPermissions.Names(s.Account.Role),
         SessionId = s.Id,
         AccountPortal = federation.Issuer,
         settings.Environment,
         settings.Scope,
         TestRecipient = TestMessages.Enabled(settings, config) ? "••••" + settings.Sender.AllowedTestRecipient[^4..] : null,
         TestMedia = MediaVariants.Where(v => UtilityWire.ValidId(config["Admin:TestFiles:" + v])).ToArray(),
+        settings.ProviderWrites,
+        settings.Locales,
+        settings.Simulation,
+        settings.MaxBytes,
+        settings.FreshMinutes,
+        Expires = s.ProviderExpires < s.Expires ? s.ProviderExpires : s.Expires,
+        IdleExpires = s.LastSeen.Add(federation.Idle),
+        csrf
+    } : new
+    {
+        s.Account.Login,
+        s.Account.Role,
+        s.AccessVersion,
+        Capabilities = OperatorPermissions.Names(s.Account.Role),
+        SessionId = s.Id,
+        AccountPortal = federation.Issuer,
+        settings.Environment,
+        settings.Scope,
         settings.ProviderWrites,
         settings.Locales,
         settings.Simulation,

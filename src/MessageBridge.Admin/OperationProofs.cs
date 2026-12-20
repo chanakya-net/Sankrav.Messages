@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using MessageBridge.Application;
 using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Identity;
 using MessageBridge.Infrastructure.Persistence;
@@ -17,6 +18,8 @@ internal sealed class OperationProofs(
     private sealed record Authorization(Guid Session, string Hash, string Digest, string Request);
     private Authorization? _authorization;
     private Guid _sessionId;
+    private string? _role;
+    private Capability _capability;
     private bool _consumed;
     private DateTimeOffset Now => federation.Clock.GetUtcNow();
 
@@ -37,9 +40,13 @@ internal sealed class OperationProofs(
         if (input.RequestId == Guid.Empty || input.Method is not ("GET" or "POST" or "PUT" or "DELETE" or "PATCH") ||
             input.Target is not { Length: > 0 and <= 4096 } || input.Body?.Length > 16 * 1024 * 1024 ||
             (input.Method == "GET" && !string.IsNullOrEmpty(input.Body)) ||
-            OperationPolicyCatalog.Resolve(input.Method, input.Target) != OperationPolicyKind.FreshProof)
+            OperationPolicyCatalog.Resolve(input.Method, input.Target) is not { Kind: OperationPolicyKind.FreshProof } target)
         {
             throw new CatalogError(400, "Invalid operation.");
+        }
+        if (!OperatorPermissions.Allows(session.Account.Role, target.Capability))
+        {
+            await c.RequestServices.GetRequiredService<OperatorAccess>().RejectAsync(session.Account, target, c.RequestAborted);
         }
         await using var tx = await IdentityLock.BeginAsync(db, settings.Scope, c.RequestAborted);
         var now = Now;
@@ -51,7 +58,7 @@ internal sealed class OperationProofs(
         {
             throw new CatalogError(409, "ReauthenticationRequired");
         }
-        if (!await store.ValidateForCommitAsync(session.Id, now, federation.Idle, c.RequestAborted))
+        if (!await store.ValidateForCommitAsync(session.Id, now, federation.Idle, c.RequestAborted, session.Account.Role))
         {
             throw new CatalogError(403, "Session changed.");
         }
@@ -77,10 +84,16 @@ internal sealed class OperationProofs(
         return Results.Ok(new { grant, expires });
     }
 
-    internal async Task AuthorizeAsync(HttpContext c, OperatorSession session, OperationPolicyKind policy)
+    internal async Task AuthorizeAsync(HttpContext c, OperatorSession session, OperationPolicyCatalog.Entry policy)
     {
         _sessionId = session.Id;
-        if (policy == OperationPolicyKind.FreshProof)
+        _role = session.Account.Role;
+        _capability = policy.Capability;
+        if (!OperatorPermissions.Allows(_role, _capability))
+        {
+            throw new CatalogError(403, "PermissionDenied");
+        }
+        if (policy.Kind == OperationPolicyKind.FreshProof)
         {
             if (federation.SensitiveActionsPaused)
             {
@@ -137,10 +150,12 @@ internal sealed class OperationProofs(
     private async Task CheckAsync(CancellationToken ct)
     {
         var now = Now;
-        if (!await store.ValidateForCommitAsync(_sessionId, now, federation.Idle, ct))
+        if (!OperatorPermissions.Allows(_role, _capability) ||
+            !await store.ValidateForCommitAsync(_sessionId, now, federation.Idle, ct, _role))
         {
             throw new CatalogError(403, "Access changed before commit.");
         }
+        now = Now;
         if (!_consumed && _authorization != null)
         {
             var proof = await Matching(_authorization, now).SingleOrDefaultAsync(ct)

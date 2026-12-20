@@ -11,7 +11,7 @@ internal sealed class ProofBrowserHandler : DelegatingHandler
     {
         var target = request.RequestUri!.PathAndQuery;
         var method = request.Method.Method;
-        if (OperationPolicyCatalog.Resolve(method, target) != OperationPolicyKind.FreshProof
+        if (OperationPolicyCatalog.Resolve(method, target)?.Kind != OperationPolicyKind.FreshProof
             || request.Headers.Contains("X-Operation-Proof"))
         {
             return await base.SendAsync(request, cancellationToken);

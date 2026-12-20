@@ -1,0 +1,115 @@
+<section class="stack" [attr.inert]="session.pending() ? '' : null">
+  <div class="mb-page-header">
+    <div class="mb-page-header__copy">
+      <h1>People and access</h1>
+      <p class="mb-page-header__meta">{{ session.label() }} · Admins require independent approval. Invitations grant Template Manager access only.</p>
+    </div>
+    @if (list.data()?.issuanceEnabled) {
+      <button type="button" class="primary" (click)="open('invite')">Invite Template Manager</button>
+    }
+  </div>
+
+  <form class="mb-toolbar" #filter (submit)="$event.preventDefault(); list.search(filter)">
+    <div class="mb-toolbar__row">
+      <label class="mb-toolbar__field">Alias<input name="alias" maxlength="40" placeholder="Search by alias"></label>
+      <label class="mb-toolbar__field">Status
+        <select name="state">
+          <option value="">All</option>
+          @for (state of states; track state) { <option>{{ state }}</option> }
+        </select>
+      </label>
+      <div class="mb-toolbar__actions">
+        <button type="button" (click)="filter.reset(); list.search()">Clear filters</button>
+        <button type="submit">Refresh</button>
+      </div>
+    </div>
+  </form>
+
+  @if (list.data(); as page) {
+    @if (!page.issuanceEnabled) { <p role="status" class="mb-warn-box">New invitations are paused for this workspace.</p> }
+    <p class="muted">Member status shows current access. An accepted invitation remains on record after access changes.</p>
+    @if (page.items.length) {
+      <div class="mb-table-wrap">
+        <table>
+          <thead><tr><th>Alias and role</th><th>Record</th><th>Status</th><th>Created by</th><th>Dates</th><th>Actions</th></tr></thead>
+          <tbody>
+            @for (item of page.items; track item.kind + item.id) {
+              <tr>
+                <td><strong>{{ item.alias }}</strong><br><small>{{ item.role === 'TemplateManager' ? 'Template Manager' : 'Admin' }}</small></td>
+                <td data-label="Record">{{ item.kind }}</td>
+                <td data-label="Status"><span class="pill" [class.good]="item.state === 'Active'" [class.warn]="item.state === 'Open'">{{ item.state }}</span></td>
+                <td data-label="Created by">{{ item.creator || '—' }}</td>
+                <td>
+                  <small>Created {{ time(item.created) }}<br>Changed {{ time(item.changed) }}</small>
+                  @if (item.expires) { <br><small>Expires {{ time(item.expires) }}</small> }
+                </td>
+                <td>
+                  @if (item.role === 'TemplateManager' && item.alias !== session.account()?.login) {
+                    <div class="actions">
+                      @for (action of item.actions; track action) {
+                        @if (action !== 'replace' || page.issuanceEnabled) {
+                          <button type="button" [class.danger]="action === 'disable' || action === 'revoke'"
+                            (click)="open(action, item)">{{ actions[action][0] }}<span class="sr-only"> for {{ item.alias }}</span></button>
+                        }
+                      }
+                    </div>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else { <p class="mb-empty-state">No matching people or invitations.</p> }
+  } @else if (session.pending()) { <p role="status">Loading people and invitations…</p> }
+  <div class="mb-pagination">
+    <span>Page {{ list.page() }}</span>
+    <div class="actions">
+      <button type="button" [disabled]="list.page() === 1" (click)="list.previous()">Previous</button>
+      <button type="button" [disabled]="!list.data()?.next" (click)="list.next()">Next</button>
+    </div>
+  </div>
+</section>
+@if (prompt(); as current) {
+  <dialog #modal aria-labelledby="action-heading" (cancel)="close()">
+    <form class="stack" autocomplete="off" (submit)="$event.preventDefault(); confirm(alias, reason)">
+      <h2 id="action-heading">{{ actions[current.action][0] }}</h2>
+      <p>{{ session.label() }} · Template Manager</p>
+      <p>{{ actions[current.action][2] }}</p>
+      @if (current.action === 'invite' || current.action === 'replace') {
+        <div class="mb-warn-box">
+          <strong>Expires in 24 hours.</strong> This person can edit shared drafts, submit content to Meta for review
+          and view summaries. They cannot publish, send messages or manage people.
+        </div>
+      }
+      <label>Operator alias
+        <input #alias [readOnly]="!!current.target" [value]="current.target?.alias ?? ''" autocapitalize="none" placeholder="ravi">
+      </label>
+      @if (!current.target) { <small>Use 1–40 lowercase letters, digits or hyphens. Start with a letter.</small> }
+      <label>Reason<input #reason placeholder="Template preparation for the support team"></label>
+      <small>Use 4–120 characters. Leave out sensitive details, email addresses and links.</small>
+      @if (feedback()) { <p class="alert" role="alert">{{ feedback() }}</p> }
+      <div class="actions">
+        <button type="button" (click)="close()">Cancel</button>
+        <button type="submit" class="primary" [disabled]="session.pending()">{{ actions[current.action][1] }}</button>
+      </div>
+    </form>
+  </dialog>
+}
+@if (delivery(); as issued) {
+  <dialog #modal aria-labelledby="delivery-heading" (cancel)="close()">
+    <section class="stack">
+      <h2 id="delivery-heading">Invitation created</h2>
+      <p>Expires {{ time(issued.expires) }}. Copy both values before closing. They are shown only once.</p>
+      <p class="mb-warn-box">Share the link and code privately through separate trusted channels.
+        Anyone with both and an eligible Sankrav Account can claim this invitation first.</p>
+      <label>Private link<input #link readonly [value]="issued.link" (focus)="link.select()"></label>
+      <button type="button" (click)="copy(issued.link, 'Link')">Copy link</button>
+      <label>Activation code<input #code readonly [value]="issued.code" (focus)="code.select()"></label>
+      <button type="button" (click)="copy(issued.code, 'Code')">Copy code</button>
+      <p role="status">{{ feedback() }}</p>
+      <small>If you lose either value, replace the invitation to get a new pair.</small>
+      <button type="button" class="primary" (click)="close()">Done</button>
+    </section>
+  </dialog>
+}

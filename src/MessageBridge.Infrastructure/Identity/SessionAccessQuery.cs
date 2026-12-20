@@ -23,6 +23,8 @@ internal static class SessionAccessQuery
                 string scope, string issuer, string product, string client, CancellationToken ct) =>
                 db.Set<OperatorSession>().AsNoTracking().Include(s => s.Account)
                     .Where(s => s.Id == id && s.Account.Scope == scope && s.Account.Enabled
+                        && (s.Account.Role == "Admin" || s.Account.Role == "TemplateManager")
+                        && s.AccessVersion > 0 && s.Account.AccessVersion == s.AccessVersion
                         && s.Account.Generation == s.LinkGeneration && !s.Revoked
                         && s.Issuer == issuer && s.Product == product && s.ClientId == client
                         && s.ProviderSubject != null && s.ProviderSid != null && s.SecurityRevision > 0

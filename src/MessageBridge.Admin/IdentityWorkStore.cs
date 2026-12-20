@@ -385,6 +385,7 @@ internal sealed class IdentityWorkStore(MessageBridgeDbContext db, CatalogSettin
         var now = clock.GetUtcNow();
         await using var tx = await IdentityLock.BeginAsync(db, settings.Scope, ct);
         db.ChangeTracker.Clear();
+        await new InvitationService(db, settings, config, clock).ExpireAsync(now, ct);
         var timeout = now.AddMinutes(-Math.Clamp(config.GetValue("Admin:IdleMinutes", 30), 1, 240));
         foreach (var session in await db.Set<OperatorSession>().Where(s => s.Account.Scope == settings.Scope
                      && s.IdentityLinkId != null && !s.Revoked && (s.Expires <= now || s.ProviderExpires <= now || s.LastSeen <= timeout))
@@ -415,8 +416,9 @@ internal sealed class IdentityWorkStore(MessageBridgeDbContext db, CatalogSettin
 
     private Task<bool> LinkCurrentAsync(IdentitySignalWork work, CancellationToken ct) =>
         db.Set<OperatorIdentityLink>().AnyAsync(l => l.Id == work.LinkId && l.Generation == work.Generation && l.State == "provisioning"
-            && db.Set<OperatorAccount>().Any(a => a.Id == l.AccountId && a.Scope == work.Scope && a.Enabled
-                && a.Generation == work.Generation), ct);
+            && l.Scope == work.Scope && l.Issuer == work.Issuer && l.Product == work.Product && l.Subject == work.Subject
+            && db.Set<OperatorAccount>().Any(a => a.Id == l.AccountId && a.Scope == work.Scope
+                && (a.Enabled && a.Role == "Admin" || a.Role == "TemplateManager") && a.Generation == work.Generation), ct);
 
     private static DateTimeOffset RetryAt(DateTimeOffset now, int attempts) =>
         now.AddSeconds(Math.Min(600, Math.Pow(2, Math.Min(attempts, 10))));

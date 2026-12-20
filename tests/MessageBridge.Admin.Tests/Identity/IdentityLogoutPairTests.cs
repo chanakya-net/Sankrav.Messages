@@ -96,7 +96,7 @@ public sealed class IdentityLogoutPairTests
 
     private static async Task AddLinkAsync(ReconciliationFixture fixture, string subject, string alias)
     {
-        var account = new OperatorAccount { Scope = fixture.Settings.Scope, Login = alias };
+        var account = new OperatorAccount { Role = "Admin", Scope = fixture.Settings.Scope, Login = alias };
         fixture.Db.Add(account);
         fixture.Db.Add(new OperatorIdentityLink
         {
