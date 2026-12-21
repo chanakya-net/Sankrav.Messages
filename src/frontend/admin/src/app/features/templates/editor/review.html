@@ -7,9 +7,10 @@
         {{ r.stop || r.status }}{{ stale() ? ', Stale' : '' }}
       </span>
       <span>{{ r.category }} {{ r.reason }}</span>
+      @if (r.eligible !== undefined) { <small>{{ r.eligible && !stale() ? 'Eligible for publication' : 'Not ready for publication' }}</small> }
       <small>Last sync {{ time(r.observed) }}</small>
     </div>
-    <small>{{ r.providerName }}, edit {{ r.version }}</small>
+    <small>@if (r.providerName) { {{ r.providerName }} · } Edit {{ r.version }}</small>
   </div>
   @if (r.reason?.includes('error_subcode 2388293') && !r.reason?.includes('Too many variables')) {
     <p class="mb-warn-box">Too many variables for this body. Add fixed words or remove variables in a corrected revision.</p>
@@ -24,7 +25,7 @@
   }
   @if (refreshRequired()) {
     <p class="mb-warn-box" role="status">Review details may be out of date.</p>
-    <button type="button" (click)="refreshReview()">Refresh review details</button>
+    <button type="button" [disabled]="session.dirty()" (click)="refreshReview()">Refresh review details</button>
   }
   @if (r.status === 'Draft' && detail().issues.length && !session.dirty()) {
     <div class="mb-warn-box" role="status">
@@ -35,14 +36,17 @@
     </div>
   }
   <div class="actions">
-    <button type="button" id="copy" (click)="duplicate.emit()">{{ rejected ? 'Create corrected revision' : 'New revision or locale' }}</button>
-    @if (!r.stop && !(rejected && !r.providerId)) {
+    @if (session.can('Author')) {
+      <button type="button" id="copy" (click)="duplicate.emit()">{{ rejected ? 'Create corrected revision' : 'New revision or locale' }}</button>
+    }
+    @let canSync = r.canSync ?? !(rejected && !r.providerId);
+    @if (session.can('Review') && !r.stop && (r.status === 'Draft' || canSync)) {
       @if (r.status === 'Draft') {
-        @if (session.account()?.testRecipient && !session.account()?.providerWrites) {
-          <small>Enable template creation in the MetaTest configuration to submit this draft.</small>
+        @if (!session.account()?.simulation && !session.account()?.providerWrites) {
+          <small>Provider submissions are disabled for this workspace.</small>
         } @else {
-          <button type="button" class="primary" id="submit" [disabled]="!!detail().issues.length || session.dirty()"
-            (click)="change('submit')">Submit for review</button>
+          <button type="button" class="primary" id="submit" [disabled]="!!detail().issues.length || session.dirty() || busy()"
+            (click)="change('submit')">{{ session.account()?.simulation ? 'Submit for review' : 'Submit for Meta review' }}</button>
         }
       } @else {
         <button type="button" id="sync" [disabled]="busy() || wait() > 0" (click)="change('sync')">Refresh status</button>

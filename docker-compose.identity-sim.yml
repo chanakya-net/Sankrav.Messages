@@ -2,6 +2,10 @@
 services:
   admin:
     environment:
+      OperatorIdentity__CredentialReferences__Invitations: identity--product-invitation--messages-sim-web-local
+      OperatorAccess__LocalInbox: "true"
+      OperatorAccess__IssuanceEnabled: ${OPERATOR_INVITATIONS:-false}
+      OperatorAccess__RedemptionEnabled: ${OPERATOR_REDEMPTION:-false}
       Database__PrepareFrequentQueries: "true"
       OperatorIdentity__ReportApplication: "true"
       ASPNETCORE_URLS: "https://+:8443;https://+:5187"

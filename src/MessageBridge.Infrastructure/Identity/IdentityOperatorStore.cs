@@ -9,6 +9,7 @@ public sealed record IdentityLogin(
     string Issuer, string Product, string ClientId, string Subject, string Sid, long Revision,
     DateTimeOffset AuthTime, string[] Methods, Guid? AttemptId = null)
 {
+    public VerifiedOffer? Invitation { get; init; }
     public override string ToString() => nameof(IdentityLogin);
 }
 
@@ -18,7 +19,7 @@ public sealed record OperatorSessionAccess(OperatorSession Session, bool Gap);
 
 public sealed record IdentityAdmission(string Outcome, Guid? SessionId = null, Guid? RequestId = null);
 
-public sealed class IdentityOperatorStore(
+public sealed partial class IdentityOperatorStore(
     MessageBridgeDbContext db, CatalogSettings settings, IConfiguration configuration, TimeProvider? clock = null)
 {
     private string Scope => settings.Scope;
@@ -31,15 +32,21 @@ public sealed class IdentityOperatorStore(
     {
         ArgumentNullException.ThrowIfNull(login);
         ArgumentNullException.ThrowIfNull(status);
-        if (!MatchesDeployment(login) || !ValidLogin(login, status, now) || lifetime <= TimeSpan.Zero)
+        if (login.Invitation != null || !MatchesDeployment(login) || !ValidLogin(login, status, now) || lifetime <= TimeSpan.Zero)
         {
             return new("denied");
         }
         await using var tx = await IdentityLock.BeginAsync(db, Scope, ct);
         db.ChangeTracker.Clear();
-        if (!await ClaimCompletionAsync(login.AttemptId, now, ct))
+        now = clock?.GetUtcNow() ?? now;
+        var attempt = await FindCompletionAsync(login.AttemptId, now, ct);
+        if (!OrdinaryAttempt(login.AttemptId, attempt) || !ValidLogin(login, status, now))
         {
             return new("denied");
+        }
+        if (attempt != null)
+        {
+            attempt.Expires = now;
         }
         var link = await FindLinkAsync(login.Subject, ct);
         if (link == null)
@@ -50,6 +57,10 @@ public sealed class IdentityOperatorStore(
             return new("pending", RequestId: request);
         }
         var account = await db.Set<OperatorAccount>().SingleAsync(a => a.Id == link.AccountId && a.Scope == Scope, ct);
+        if (link.Product != Product)
+        {
+            return new("denied");
+        }
         if (await CanRequestReapprovalAsync(account, link, ct))
         {
             var request = await EnrollAsync(login, now, ct);
@@ -57,14 +68,14 @@ public sealed class IdentityOperatorStore(
             await tx.CommitAsync(ct);
             return new("pending", RequestId: request);
         }
-        if (!account.Enabled || account.Generation != link.Generation || link.State is "disabled" or "disconnected")
+        if (!Eligible(account, attempt) || !account.Enabled || account.Generation != link.Generation
+            || link.State is "disabled" or "disconnected")
         {
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return new("denied");
         }
-        if (await GapAsync(ct)
-            || !await SubjectPermitsAsync(login.Subject, login.Revision, login.Sid, login.AuthTime, status.ContactVersion, ct))
+        if (!await PermittedAsync(login, status, ct))
         {
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
@@ -77,9 +88,7 @@ public sealed class IdentityOperatorStore(
             await tx.CommitAsync(ct);
             return new("provisioning");
         }
-        var session = NewSession(account, link, login, status, now, lifetime);
-        db.Add(session);
-        db.Add(new AuditEntry { Scope = Scope, Actor = account.Login, OperatorId = account.Id, Action = "Identity sign-in", At = now });
+        var session = SignIn(account, link, login, status, now, lifetime);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return new("approved", session.Id);
@@ -100,7 +109,8 @@ public sealed class IdentityOperatorStore(
         db.ChangeTracker.Clear();
         var session = await db.Set<OperatorSession>().Include(s => s.Account)
             .SingleOrDefaultAsync(s => s.Id == sessionId && s.Account.Scope == Scope, ct);
-        if (session is null || session.Revoked || session.ProviderSid == null || session.ProviderSubject == null)
+        if (session is null || session.Revoked || session.ProviderSid == null || session.ProviderSubject == null
+            || !CurrentMembership(session))
         {
             return false;
         }
@@ -140,10 +150,11 @@ public sealed class IdentityOperatorStore(
             return true;
         }
         return !await db.Set<IdentityStream>().AsNoTracking()
-            .AnyAsync(s => s.Scope == Scope && s.Issuer == Issuer && s.Product == Product && !s.Uncertain, ct);
+            .AnyAsync(s => s.Scope == Scope && s.Issuer == Issuer && s.Product == Product && !s.Uncertain && !s.Quarantined, ct);
     }
 
-    public async Task<bool> ValidateForCommitAsync(Guid sessionId, DateTimeOffset now, TimeSpan idle, CancellationToken ct)
+    public async Task<bool> ValidateForCommitAsync(
+        Guid sessionId, DateTimeOffset now, TimeSpan idle, CancellationToken ct, string? expectedRole = null)
     {
         if (db.Database.IsRelational())
         {
@@ -156,6 +167,7 @@ public sealed class IdentityOperatorStore(
         now = clock?.GetUtcNow() ?? now;
         var access = await ReadAccessAsync(sessionId, now, idle, ct);
         return access is { Gap: false, Session.StatusVerifiedAt: { } verified }
+            && (expectedRole == null || access.Session.Account.Role == expectedRole)
             && verified > now.AddSeconds(-300) && verified <= now;
     }
 
@@ -199,7 +211,8 @@ public sealed class IdentityOperatorStore(
     }
 
     private bool MatchesDeployment(IdentityLogin login) =>
-        Issuer.Length > 0 && login.Issuer == Issuer && login.Product == Product && login.ClientId == Client;
+        Issuer.Length > 0 && Product.Length > 0 && Client.Length > 0
+        && login.Issuer == Issuer && login.Product == Product && login.ClientId == Client;
 
     private static bool ValidLogin(IdentityLogin login, IdentityStatus status, DateTimeOffset now) =>
         login.Subject is { Length: > 0 and <= 128 } && login.Sid is { Length: > 0 and <= 128 }
@@ -231,29 +244,39 @@ public sealed class IdentityOperatorStore(
             && t.Product == Product && t.Sid == sid && (t.SubjectKey == "" || t.SubjectKey == subject), ct);
 
     private async Task<bool> CanRequestReapprovalAsync(OperatorAccount account, OperatorIdentityLink link, CancellationToken ct) =>
+        // A held legacy account may only request a decision after the deployment operator disabled and re-enabled it.
         account.Enabled && account.Generation > link.Generation && link.State == "disabled"
+        && (account.Role == "Admin" || account.Role == null && account.Changed != null
+            && await db.Set<AuditEntry>().AnyAsync(h => h.Scope == Scope && h.OperatorId == account.Id
+                && h.Action == "Identity operator enabled for new approval" && h.At == account.Changed, ct))
         && !await db.Set<OperatorIdentityLink>().AnyAsync(other => other.Scope == Scope && other.AccountId == account.Id
             && other.Id != link.Id && other.State != "disabled" && other.State != "disconnected", ct);
 
-    private async Task<bool> ClaimCompletionAsync(Guid? attemptId, DateTimeOffset now, CancellationToken ct)
-    {
-        if (!attemptId.HasValue)
-        {
-            return true;
-        }
-        var attempt = await db.Set<IdentityAttempt>().SingleOrDefaultAsync(a => a.Id == attemptId.Value && a.Scope == Scope
-            && a.Purpose == "login" && a.Completed != null && a.ProtectedPayload == null && a.Expires > now, ct);
-        if (attempt == null)
-        {
-            return false;
-        }
-        attempt.Expires = now;
-        return true;
-    }
+    private static bool OrdinaryAttempt(Guid? id, IdentityAttempt? attempt) =>
+        id == null || attempt is { InvitationId: null, InvitationVersion: null };
+
+    private static bool CurrentMembership(OperatorSession session) =>
+        session.Account.Enabled && KnownRole(session.Account) && session.Account.AccessVersion == session.AccessVersion;
+
+    private static bool KnownRole(OperatorAccount account) =>
+        account.Role is "Admin" or "TemplateManager" && account.AccessVersion > 0;
+
+    private static bool Eligible(OperatorAccount account, IdentityAttempt? attempt) =>
+        KnownRole(account)
+        && (account.Role != "TemplateManager" || attempt != null)
+        && (account.EligibleAfter == null || attempt?.Created > account.EligibleAfter);
+
+    private async Task<bool> PermittedAsync(IdentityLogin login, IdentityStatus status, CancellationToken ct) =>
+        !await GapAsync(ct)
+        && await SubjectPermitsAsync(login.Subject, login.Revision, login.Sid, login.AuthTime, status.ContactVersion, ct);
+
+    private Task<IdentityAttempt?> FindCompletionAsync(Guid? attemptId, DateTimeOffset now, CancellationToken ct) =>
+        attemptId is not Guid id ? Task.FromResult<IdentityAttempt?>(null)
+            : db.Set<IdentityAttempt>().SingleOrDefaultAsync(a => a.Id == id && a.Scope == Scope
+                && a.Purpose == "login" && a.Completed != null && a.ProtectedPayload == null && a.Expires > now, ct);
 
     private Task<OperatorIdentityLink?> FindLinkAsync(string subject, CancellationToken ct) =>
-        db.Set<OperatorIdentityLink>().SingleOrDefaultAsync(l => l.Scope == Scope && l.Issuer == Issuer
-            && l.Product == Product && l.Subject == subject, ct);
+        db.Set<OperatorIdentityLink>().SingleOrDefaultAsync(l => l.Scope == Scope && l.Issuer == Issuer && l.Subject == subject, ct);
 
     private async Task<Guid> EnrollAsync(IdentityLogin login, DateTimeOffset now, CancellationToken ct)
     {
@@ -302,11 +325,14 @@ public sealed class IdentityOperatorStore(
         }
     }
 
-    private static OperatorSession NewSession(
+    private OperatorSession SignIn(
         OperatorAccount account, OperatorIdentityLink link, IdentityLogin login, IdentityStatus status,
-        DateTimeOffset now, TimeSpan lifetime) => new()
+        DateTimeOffset now, TimeSpan lifetime)
+    {
+        var session = new OperatorSession
         {
             Account = account,
+            AccessVersion = account.AccessVersion,
             Issued = now,
             LastSeen = now,
             Expires = now.Add(lifetime),
@@ -324,4 +350,8 @@ public sealed class IdentityOperatorStore(
             ProviderExpires = status.Expires,
             AuthenticationMethods = login.Methods
         };
+        db.Add(session);
+        db.Add(new AuditEntry { Scope = Scope, Actor = account.Login, OperatorId = account.Id, Action = "Identity sign-in", At = now });
+        return session;
+    }
 }

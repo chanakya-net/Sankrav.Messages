@@ -56,12 +56,14 @@ export interface Revision extends Summary {
   key: string;
   draft: Draft;
   version: number;
-  category: string;
+  category?: string;
+  eligible?: boolean;
+  canSync?: boolean;
   reason: string | null;
   observed: string | null;
   nextSync: string | null;
-  providerName: string;
-  providerId: string | null;
+  providerName?: string;
+  providerId?: string | null;
   sampleType: string | null;
 }
 
@@ -84,27 +86,29 @@ export interface Grant {
 
 export interface Product {
   applicationId: string;
+  enabled?: boolean;
   current: number | null;
-  waiting: number;
-  grant: Grant | null;
-  previous: Draft | null;
+  eligible?: boolean;
+  waiting?: number;
+  grant?: Grant | null;
+  previous?: Draft | null;
 }
 
 export interface Impact {
   asOf: string;
   rows: Product[];
-  usage: { applicationId: string; state: string; count: number }[];
+  usage?: { applicationId: string; state: string; count: number }[];
 }
 
 export interface Entry {
   action: string;
   actor: string;
   at: string;
-  applicationId: string;
-  reason: string;
-  before: string;
-  after: string;
-  version: number;
+  applicationId?: string;
+  reason?: string;
+  before?: string;
+  after?: string;
+  version: number | null;
 }
 
 export interface Issue {

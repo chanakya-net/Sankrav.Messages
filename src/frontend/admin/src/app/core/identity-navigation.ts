@@ -1,5 +1,5 @@
 const tabKey = 'mb.identity.tab';
-const pages = new Set(['/overview', '/applications', '/templates', '/usage', '/budgets', '/exceptions']);
+const pages = new Set(['/overview', '/applications', '/templates', '/usage', '/budgets', '/exceptions', '/people']);
 
 export function returnPage(path = location.pathname): string {
   return pages.has(path) ? path : '/templates';
@@ -44,6 +44,35 @@ export function portalPage(origin: string | undefined, path: '/Account/Security'
   try {
     const url = new URL(origin);
     return url.protocol === 'https:' && !url.username && !url.password ? new URL(path, url.origin).href : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface Completion {
+  outcome: 'authenticated' | 'pending' | 'denied' | 'provisioning' | 'retry';
+  returnPage: string;
+  reference?: string;
+}
+
+export function completionNotice(result: Completion): string {
+  if (result.outcome === 'provisioning') return 'Finishing account setup. Sign in again shortly to continue.';
+  if (result.returnPage === '/join') {
+    if (result.outcome === 'retry') return 'Sign-in is temporarily unavailable. Reopen the invitation email to try again.';
+    return 'Messaging access could not be granted. Reopen your latest invitation email or ask for a replacement.';
+  }
+  if (result.outcome === 'pending') return 'Admin approval required. Ask the deployment administrator to verify request '
+    + (result.reference ?? '(reference unavailable)') + ', then sign in again.';
+  if (result.outcome === 'denied') return 'This Sankrav Account cannot access Sankrav Messages.';
+  return 'Sign-in could not be completed. Continue with Sankrav Account again.';
+}
+
+export function mailpitLink(inbox: string | null | undefined): string | null {
+  if (!inbox) return null;
+  try {
+    const url = new URL(inbox);
+    const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    return local && ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
   } catch {
     return null;
   }

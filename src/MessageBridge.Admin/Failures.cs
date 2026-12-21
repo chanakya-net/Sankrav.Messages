@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MessageBridge.Application.Templates;
 using MessageBridge.Infrastructure.Catalog;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -8,6 +9,14 @@ namespace MessageBridge.Admin;
 
 internal static class Failures
 {
+    private static object? ManagerDetails(CatalogError error) => (error.Status, error.Details) switch
+    {
+        (400, List<Issue> issues) => issues.Select(i => new { i.Field, i.Message, i.BlocksSave }),
+        (409, Guid revision) => revision,
+        (429, DateTimeOffset retry) => retry,
+        _ => null
+    };
+
     internal static async Task RunAsync(HttpContext c, RequestDelegate next)
     {
         try
@@ -21,7 +30,9 @@ internal static class Failures
         }
         catch (CatalogError error)
         {
-            await Results.Json(new { error = error.Message, details = error.Details }, statusCode: error.Status).ExecuteAsync(c);
+            var details = c.Items[typeof(OperatorSession)] is OperatorSession { Account.Role: "TemplateManager" }
+                ? ManagerDetails(error) : error.Details;
+            await Results.Json(new { error = error.Message, details }, statusCode: error.Status).ExecuteAsync(c);
         }
         catch (Exception e) when (c.Request.Path == "/v1/provider-templates" && c.User.Identity?.IsAuthenticated == true &&
             e is JsonException or InvalidOperationException or KeyNotFoundException)

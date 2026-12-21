@@ -32,6 +32,8 @@ internal static class Hosting
         builder.Services.AddScoped<Infrastructure.Governance.Accounts>();
         builder.Services.AddScoped<Infrastructure.Governance.ContactPolicy>();
         builder.Services.AddScoped<OperatorAccess>();
+        builder.Services.AddScoped<Infrastructure.Identity.InvitationService>();
+        builder.Services.AddHostedService<InvitationMailWorker>();
         builder.Services.AddScoped<ProductBootstrap>();
         builder.Services.AddScoped<DeliveryApi>();
         ReportServices.Register(builder, settings);
@@ -95,7 +97,8 @@ internal static class Hosting
         app.MapGet("/health/ready", async (MessageBridgeDbContext db) =>
             await db.Database.CanConnectAsync() && !(await db.Database.GetPendingMigrationsAsync()).Any()
                 ? Results.Ok() : Results.StatusCode(503));
-        foreach (var route in new[] { "/", "/templates", "/sign-in", "/overview", "/applications", "/usage", "/budgets", "/exceptions" })
+        foreach (var route in new[] { "/", "/templates", "/sign-in", "/overview", "/applications", "/usage", "/budgets", "/exceptions",
+            "/join", "/people" })
         {
             app.MapGet(route, () => Results.File(Path.Combine(app.Environment.WebRootPath, "index.html"), "text/html"));
         }

@@ -2,14 +2,14 @@
 
 MessageBridge.Admin is the only relying party. Product endpoints, webhook signatures, recipient encryption,
 the RabbitMQ publisher, dispatch and reporting workers do not authenticate with operator sessions.
-Deployment staff verify named operators. Approval is an independent decision within the exact
+Deployment staff verify named Admins. Admin approval is an independent decision within the exact
 `environment:sender-mode:WABA` scope. A contact match, shared alias or membership of another product
 cannot authorize anyone. Stop a rollout if the approval owner or independent recovery operator is missing.
 
 ## Package and migration boundary
 
-Use SDK 11.0.101. The local read-only feed in `eng/identity-feed` carries the three 1.1.0-preview.4
-artifacts built from Sankrav.Identity `a91849fb221994b13a7010a6f1091c83ece0cb4f`. NuGet.Config maps
+Use SDK 11.0.101. The local read-only feed in `eng/identity-feed` carries the three 1.1.0-preview.6
+artifacts from the shared invitation release of Sankrav.Identity. NuGet.Config maps
 `Sankrav.Identity.*` to this source. Check the approved hashes before restoring. An offline copy
 means untrusted builds need no private registry token. Review any change to the feed and its manifest
 against the independent release record. Never overwrite a published version. For the next version, build
@@ -54,7 +54,7 @@ The Identity Worker and Admin share an internal network. Host port 5187 maps to 
 The Worker uses the internal Admin listener on 5187. Browser requests to the receiver paths return 404.
 
 In the Identity repository use a fresh synthetic project. The setup command creates a constrained CA.
-The handoff script issues a product-specific leaf and writes only four scoped credentials plus TLS
+The handoff script issues a product-specific leaf and writes five scoped credentials plus TLS
 files under a new operator-private directory. Do not place it inside either build context.
 
 ```sh
@@ -80,7 +80,11 @@ Confirm the simulated sender and exact scope before testing. Use only test ident
 Enroll an authenticator in the account portal before the first login. A failed MFA requirement returns
 the enrollment instruction and cannot grant access.
 
-## Independent approval
+## Independent approval for Admins
+
+The commands here apply to Admins. For an existing deployment first follow the
+[role cutover procedure](operator-roles.md). Invited Template Managers sign in from the private link.
+They never need a deployment command or an approval reference.
 
 1. Start sign-in from the dashboard. After valid MFA and online status, an unknown subject gets a ten-minute
    opaque request. There is no session or link signal yet. Use `identity-pending` on the private deployment host.

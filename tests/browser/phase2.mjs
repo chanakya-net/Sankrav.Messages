@@ -109,6 +109,8 @@ try {
   await button('Next').click()
   await button('Save draft').click()
   await p.getByText(/Draft saved/).waitFor()
+  // Saving is acknowledged before the editor finishes its proof-protected detail reads.
+  await p.waitForURL(url => url.searchParams.has('revision'))
   const revisionPath = '/v1/template-revisions/' + new URL(p.url()).searchParams.get('revision')
   for (const evidence of ['(HTTP 429)', '(HTTP 400) code 80007']) {
     await p.route(

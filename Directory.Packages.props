@@ -6,9 +6,9 @@
   </PropertyGroup>
 
   <ItemGroup Label="Common Dependencies">
-    <PackageVersion Include="Sankrav.Identity.AspNetCore" Version="[1.1.0-preview.4]" />
-    <PackageVersion Include="Sankrav.Identity.Client" Version="[1.1.0-preview.4]" />
-    <PackageVersion Include="Sankrav.Identity.Contracts" Version="[1.1.0-preview.4]" />
+    <PackageVersion Include="Sankrav.Identity.AspNetCore" Version="[1.1.0-preview.6]" />
+    <PackageVersion Include="Sankrav.Identity.Client" Version="[1.1.0-preview.6]" />
+    <PackageVersion Include="Sankrav.Identity.Contracts" Version="[1.1.0-preview.6]" />
     <PackageVersion Include="Azure.Storage.Blobs" Version="12.29.2" />
     <PackageVersion Include="Azure.Identity" Version="1.21.0" />
     <PackageVersion Include="ErrorOr" Version="2.1.1" />

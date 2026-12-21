@@ -21,11 +21,16 @@ internal sealed class MigratedDatabaseScenario : IAsyncDisposable
     public MessageBridgeDbContext DbContext { get; }
 
     public static async Task<MigratedDatabaseScenario> CreateAsync(
-        IntegrationEnvironmentFixture fixture)
+        IntegrationEnvironmentFixture fixture, string? migration = null)
     {
-        var (dbContext, databaseName) = await fixture.CreateMigratedDatabaseAsync();
+        var (dbContext, databaseName) = await fixture.CreateMigratedDatabaseAsync(migration);
         return new MigratedDatabaseScenario(fixture, dbContext, databaseName);
     }
+
+    // Older cutover tests seed through the worker before rewinding to the historical dispatch schema.
+    // Keep the role-aware migration out of that rewind. Its revocations must never be dropped.
+    internal static Task<MigratedDatabaseScenario> BeforeOperatorAccessAsync(IntegrationEnvironmentFixture fixture) =>
+        CreateAsync(fixture, "20261220021422_IdentityLogoutRetentionIndex");
 
     public async ValueTask DisposeAsync()
     {

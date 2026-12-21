@@ -41,7 +41,7 @@ public sealed class PolicyCatalogTests
     [InlineData("GET", "/v1/template-revisions/aaaaaaaa-bbbb-cccc-dddd-000000000001/history", "FreshProof")]
     [InlineData("POST", "/v1/statements/42/release", "FreshProof")]
     public void Concrete_operation_resolves_to_expected_policy(string method, string target, string kind) =>
-        OperationPolicyCatalog.Resolve(method, target)?.ToString().ShouldBe(kind);
+        OperationPolicyCatalog.Resolve(method, target)?.Kind.ToString().ShouldBe(kind);
 
     [Theory]
     [InlineData("GET", "/v1/messages/not-a-guid")]

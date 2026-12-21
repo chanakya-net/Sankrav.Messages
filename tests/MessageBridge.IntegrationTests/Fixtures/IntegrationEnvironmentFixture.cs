@@ -53,6 +53,19 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
         return (projector, reader);
     }
 
+    internal async Task<string> RunOperatorScriptAsync(string database, string script, params string[] variables)
+    {
+        var path = $"/tmp/{script}";
+        await _postgres!.CopyAsync(await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, script)), path);
+        var result = await _postgres.ExecAsync(["psql", "-XqAt", "-U", PostgreSqlUsername, "-d", database, "-v", "ON_ERROR_STOP=1",
+            .. variables.SelectMany(value => new[] { "-v", value }), "-f", path]);
+        if (result.ExitCode != 0)
+        {
+            throw new InvalidOperationException(result.Stderr);
+        }
+        return result.Stdout.Trim();
+    }
+
     private RabbitMqContainer? _rabbitMq;
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1031",
@@ -132,7 +145,7 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
     /// applies the production EF Core migrations to it. Never uses EnsureCreated:
     /// production schema ownership stays with the migrations.
     /// </summary>
-    public async Task<(MessageBridgeDbContext DbContext, string DatabaseName)> CreateMigratedDatabaseAsync()
+    public async Task<(MessageBridgeDbContext DbContext, string DatabaseName)> CreateMigratedDatabaseAsync(string? migration = null)
     {
         var (connectionString, databaseName) = await CreateDatabaseAsync();
 
@@ -145,7 +158,7 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
         try
         {
             dbContext = new MessageBridgeDbContext(options);
-            await dbContext.Database.MigrateAsync();
+            await dbContext.Database.MigrateAsync(migration);
         }
         catch
         {

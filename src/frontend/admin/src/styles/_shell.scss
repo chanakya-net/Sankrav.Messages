@@ -314,7 +314,12 @@ button.mb-nav-item.primary::before {
   color: var(--sk-ink-2);
   font-size: 0.8125rem;
   font-weight: 600;
-  max-width: 13rem;
+  max-width: 19rem;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

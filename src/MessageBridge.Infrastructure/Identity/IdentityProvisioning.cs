@@ -1,4 +1,3 @@
-using MessageBridge.Contracts.V2;
 using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -110,11 +109,13 @@ public sealed class IdentityProvisioning(
         ValidateDecision(decision, alias);
         await using var tx = await IdentityLock.BeginAsync(db, Scope, ct);
         db.ChangeTracker.Clear();
-        var request = await PendingRequestAsync(reference, decision.Now, ct);
+        var request = await PendingRequestAsync(reference, clock.GetUtcNow(), ct);
+        await CheckAliasAsync(alias, ct);
         var previous = await db.Set<OperatorIdentityLink>().SingleOrDefaultAsync(l => l.Scope == Scope
             && l.Issuer == request.Issuer && l.Subject == request.Subject, ct);
         var account = await db.Set<OperatorAccount>().SingleOrDefaultAsync(a => a.Scope == Scope && a.Login == alias, ct);
-        if (previous != null && (account == null || previous.AccountId != account.Id || previous.State != "disabled"
+        if (account?.Role == "TemplateManager" || previous != null && (account == null || previous.AccountId != account.Id
+            || previous.State != "disabled"
             || !account.Enabled || account.Generation <= previous.Generation || previous.Product != request.Product))
         {
             throw new InvalidOperationException("The identity already has a different or ineligible scoped mapping.");
@@ -153,12 +154,32 @@ public sealed class IdentityProvisioning(
                 Generation = account.Generation
             });
         }
+        account.Role = "Admin";
+        account.AccessVersion++;
+        account.Created ??= decision.Now;
+        account.Changed = decision.Now;
+        account.Creator ??= decision.Actor;
         request.State = "approved";
         request.Decided = decision.Now;
         request.AccountId = account.Id;
         Audit(decision, "Identity approval", reference, account.Id);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+    }
+
+    private async Task CheckAliasAsync(string alias, CancellationToken ct)
+    {
+        var invite = await db.Set<OperatorInvitation>().SingleOrDefaultAsync(i => i.Scope == Scope
+            && i.Alias == alias && i.State == "Open", ct);
+        if (invite != null)
+        {
+            var now = clock.GetUtcNow();
+            if (invite.Expires > now)
+            {
+                throw new InvalidOperationException("The alias is reserved by an invitation.");
+            }
+            InvitationService.Close(db, invite, "Expired", now);
+        }
     }
 
     private async Task DenyAsync(Guid reference, ProvisioningDecision decision, CancellationToken ct)
@@ -253,7 +274,8 @@ public sealed class IdentityProvisioning(
         ValidateDecision(decision, alias);
         await using var tx = await IdentityLock.BeginAsync(db, Scope, ct);
         db.ChangeTracker.Clear();
-        var account = await db.Set<OperatorAccount>().SingleOrDefaultAsync(a => a.Scope == Scope && a.Login == alias, ct)
+        var account = await db.Set<OperatorAccount>().SingleOrDefaultAsync(a => a.Scope == Scope
+            && a.Login == alias && a.Role != "TemplateManager", ct)
             ?? throw new InvalidOperationException("Unknown operator.");
         if (account.Enabled || await db.Set<OperatorIdentityLink>().AnyAsync(l => l.Scope == Scope && l.AccountId == account.Id
             && l.State != "disabled" && l.State != "disconnected", ct))
@@ -261,6 +283,8 @@ public sealed class IdentityProvisioning(
             throw new InvalidOperationException("The operator is already enabled or still mapped.");
         }
         account.Generation++;
+        account.AccessVersion++;
+        account.Changed = decision.Now;
         account.Enabled = true;
         Audit(decision, "Identity operator enabled for new approval", account.Id, account.Id);
         await db.SaveChangesAsync(ct);
@@ -272,11 +296,15 @@ public sealed class IdentityProvisioning(
         ValidateDecision(decision, alias);
         await using var tx = await IdentityLock.BeginAsync(db, Scope, ct);
         db.ChangeTracker.Clear();
-        var account = await db.Set<OperatorAccount>().SingleOrDefaultAsync(a => a.Scope == Scope && a.Login == alias, ct)
+        var account = await db.Set<OperatorAccount>().SingleOrDefaultAsync(a => a.Scope == Scope
+            && a.Login == alias && a.Role != "TemplateManager", ct)
             ?? throw new InvalidOperationException("Unknown operator.");
         if (account.Enabled)
         {
             account.Enabled = false;
+            account.AccessVersion++;
+            account.Changed = decision.Now;
+            await InvitationService.CancelIssuedAsync(db, account.Id, Scope, decision.Now, ct);
             account.Generation++;
             foreach (var link in await db.Set<OperatorIdentityLink>()
                          .Where(l => l.Scope == Scope && l.AccountId == account.Id).ToListAsync(ct))
@@ -306,13 +334,10 @@ public sealed class IdentityProvisioning(
         }
     }
 
-    private static bool Named(string alias) => UtilityWire.ValidApp(alias) && alias is not ("local-admin" or "provider" or "system");
-
     private static void ValidateDecision(ProvisioningDecision decision, string? alias = null)
     {
-        if (!Named(decision.Actor) || (alias is not null && (!Named(alias) || alias == decision.Actor))
-            || decision.Reason.Trim().Length is < 4 or > 120 || decision.Reason.Any(char.IsControl)
-            || decision.Reason.Contains('@', StringComparison.Ordinal) || decision.Reason.Contains("://", StringComparison.Ordinal))
+        if (!InvitationService.Named(decision.Actor) || (alias is not null && (!InvitationService.Named(alias) || alias == decision.Actor))
+            || !InvitationService.Safe(decision.Reason))
         {
             throw new ArgumentException("Use a named independent administrator and a bounded non-sensitive reason.");
         }

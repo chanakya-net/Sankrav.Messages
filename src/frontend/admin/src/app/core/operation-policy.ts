@@ -2,6 +2,7 @@
 // preparation of a one-use proof before a sensitive browser request.
 const proofPaths: Readonly<Record<string, readonly RegExp[]>> = {
   GET: [
+    /^\/v1\/team$/,
     /^\/v1\/template-revisions\/[^/]+(?:\/(?:impact|history))?$/,
     /^\/v1\/applications\/[^/]+\/(?:budget|ledger)$/,
     /^\/v1\/statements$/,
@@ -11,6 +12,8 @@ const proofPaths: Readonly<Record<string, readonly RegExp[]>> = {
     /^\/v1\/audit$/,
   ],
   POST: [
+    /^\/v1\/team\/invitations(?:\/[^/]+\/(?:replace|revoke))?$/,
+    /^\/v1\/team\/managers\/[^/]+\/(?:restore|disable)$/,
     /^\/v1\/template-imports$/,
     /^\/v1\/template-revisions\/[^/]+\/(?:submit|disable|retire)$/,
     /^\/v1\/applications\/[^/]+\/(?:register|adjustments|review\/[^/]+)$/,

@@ -1,5 +1,9 @@
 # Operations Guide
 
+## Operating the dashboard
+
+Follow the [operator role cutover](operator-roles.md) before upgrading the Admin host. Keep dashboard ingress closed during migration. Only role-aware hosts may serve restricted accounts.
+
 Use the [governance runbook](phase-4.md) for opt-outs, frozen accounts, hold review, adjustments and route isolation.
 
 The [Phase 3 runbook](phase-3.md) covers delivery history, signed callbacks, status publication and controlled test recovery.

@@ -13,6 +13,7 @@ internal static class Management
     internal static void Map(RouteGroupBuilder api)
     {
         ReportApi.Map(api);
+        TeamApi.Map(api);
         api.MapGet("/applications", ApplicationsAsync);
         api.MapPost("/applications/{app}/register", async (string app, Reason input, TemplateCatalog repo, HttpContext c) =>
         {
@@ -35,9 +36,29 @@ internal static class Management
             close.ReleaseAsync(id, c.User.Identity!.Name!, input.ReasonText));
     }
 
-    private static async Task<object> AuditAsync(TemplateCatalog repo, Accounts accounts, CatalogSettings settings,
+    internal static async Task<object> AuditAsync(TemplateCatalog repo, Accounts accounts, CatalogSettings settings,
         MessageBridgeDbContext db) => new
         {
+            Access = await db.Set<Infrastructure.Identity.AccessEvent>().AsNoTracking().Where(e => e.Scope == settings.Scope)
+                .OrderByDescending(e => e.At).ThenBy(e => e.Id).Take(100)
+                .Select(e => new
+                {
+                    e.Actor,
+                    e.ActorId,
+                    e.TargetId,
+                    TargetAlias = db.Set<OperatorAccount>().Where(a => a.Scope == settings.Scope && a.Id == e.TargetId)
+                        .Select(a => a.Login).FirstOrDefault() ??
+                        db.Set<Infrastructure.Identity.OperatorInvitation>().Where(i => i.Scope == settings.Scope && i.Id == e.InvitationId)
+                            .Select(i => i.Alias).FirstOrDefault(),
+                    e.InvitationId,
+                    e.Role,
+                    e.At,
+                    e.Previous,
+                    e.State,
+                    e.Reason,
+                    e.OperationId
+                })
+                .ToListAsync(),
             History = await repo.History.OrderByDescending(x => x.At).Take(100).ToListAsync(),
             Contacts = await accounts.ContactHistoryAsync(),
             Paused = await repo.Revisions.Where(r => r.Stop != null || r.Status == "Paused")

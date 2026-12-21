@@ -871,6 +871,13 @@ dialog::backdrop {
   padding: clamp(1.25rem, 3vw, 2rem);
 }
 
+.login a,
+.mb-warn-box a {
+  color: var(--sk-primary-ink);
+  font-weight: 600;
+  text-underline-offset: 0.15em;
+}
+
 .login__lead {
   color: var(--sk-muted);
   font-size: 0.875rem;

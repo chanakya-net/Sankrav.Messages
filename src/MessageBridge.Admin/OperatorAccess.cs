@@ -1,3 +1,4 @@
+using MessageBridge.Application;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using MessageBridge.Contracts.V2;
@@ -72,15 +73,13 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, CatalogSettings 
             at <= now.AddSeconds(-federation.Freshness) || at > now)
         {
             var status = await federation.CheckAsync(session.ProviderSubject!, session.ProviderSid!, ct);
-            if (!await store.ApplyStatusAsync(id, status, Clock.GetUtcNow(), ct))
+            if (!await store.ApplyStatusAsync(id, status, Clock.GetUtcNow(), ct) ||
+                await store.ReadAsync(id, Clock.GetUtcNow(), federation.Idle, ct) is not { } refreshed)
             {
+                c.Response.Cookies.Delete(Cookie, Options);
                 return null;
             }
-            session = await store.ReadAsync(id, Clock.GetUtcNow(), federation.Idle, ct);
-            if (session == null)
-            {
-                return null;
-            }
+            session = refreshed;
         }
         c.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, session.Account.Login),
             new Claim(ClaimTypes.NameIdentifier, session.Id.ToString())], "SankravIdentity"));
@@ -112,6 +111,10 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, CatalogSettings 
         await tx.CommitAsync(ct);
     }
 
+    // Logout needs the old handle even after revocation. Invitation admission only excludes live sessions.
+    internal async Task<bool> HasActiveSessionAsync(HttpContext c) =>
+        Handle(c) is Guid id && await store.ReadAsync(id, Clock.GetUtcNow(), federation.Idle, c.RequestAborted) != null;
+
     internal async Task<Guid?> AttachForLogoutAsync(HttpContext c)
     {
         var id = Handle(c);
@@ -141,7 +144,8 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, CatalogSettings 
 
     internal async Task DeniedAsync(HttpContext context, string? actor = null)
     {
-        if (context.Request.Path.StartsWithSegments("/v1/messages") || context.Request.Path.StartsWithSegments("/v1/usage") ||
+        if (context.Request.Path.StartsWithSegments("/v1/team") ||
+            context.Request.Path.StartsWithSegments("/v1/messages") || context.Request.Path.StartsWithSegments("/v1/usage") ||
             context.Request.Path.StartsWithSegments("/v1/statements") || context.Request.Path.StartsWithSegments("/v1/audit") ||
             context.Request.Path.StartsWithSegments("/v1/applications") ||
             context.Request.Path.StartsWithSegments("/v1/deliveries") || context.Request.Path.StartsWithSegments("/v1/identity"))
@@ -153,15 +157,53 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, CatalogSettings 
         }
     }
 
-    internal object Info(OperatorSession s, string? csrf) => new
+    internal async Task RejectAsync(OperatorAccount actor, OperationPolicyCatalog.Entry policy, CancellationToken ct)
+    {
+        db.Add(new AccessEvent
+        {
+            Scope = settings.Scope,
+            ActorId = actor.Id,
+            Actor = actor.Login,
+            Role = actor.Role,
+            At = Clock.GetUtcNow(),
+            State = "Denied",
+            Reason = policy.Method + " " + policy.Pattern
+        });
+        Audit(actor.Login, "Denied " + policy.Capability);
+        await db.SaveChangesAsync(ct);
+        throw new CatalogError(403, "PermissionDenied");
+    }
+
+    internal object Info(OperatorSession s, string? csrf) => s.Account.Role == "Admin" ? new
     {
         s.Account.Login,
+        s.Account.Role,
+        s.AccessVersion,
+        Capabilities = OperatorPermissions.Names(s.Account.Role),
         SessionId = s.Id,
         AccountPortal = federation.Issuer,
         settings.Environment,
         settings.Scope,
         TestRecipient = TestMessages.Enabled(settings, config) ? "••••" + settings.Sender.AllowedTestRecipient[^4..] : null,
         TestMedia = MediaVariants.Where(v => UtilityWire.ValidId(config["Admin:TestFiles:" + v])).ToArray(),
+        settings.ProviderWrites,
+        settings.Locales,
+        settings.Simulation,
+        settings.MaxBytes,
+        settings.FreshMinutes,
+        Expires = s.ProviderExpires < s.Expires ? s.ProviderExpires : s.Expires,
+        IdleExpires = s.LastSeen.Add(federation.Idle),
+        csrf
+    } : new
+    {
+        s.Account.Login,
+        s.Account.Role,
+        s.AccessVersion,
+        Capabilities = OperatorPermissions.Names(s.Account.Role),
+        SessionId = s.Id,
+        AccountPortal = federation.Issuer,
+        settings.Environment,
+        settings.Scope,
         settings.ProviderWrites,
         settings.Locales,
         settings.Simulation,

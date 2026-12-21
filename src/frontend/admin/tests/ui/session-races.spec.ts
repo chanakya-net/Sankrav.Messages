@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { expect, session, test } from './fixtures';
 
 test('an abandoned completion token is removed on ordinary navigation', async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem('mb.identity.tab', 'obsolete-secret'));
@@ -21,7 +21,7 @@ test('an authorization URL on an unapproved origin is rejected before leaving th
 
 test('verification loss closes a pending irreversible confirmation and refuses the send', async ({ page }) => {
   const meta = {
-    login: 'operator', sessionId: 'fixture-session', expires: 'later', scope: 'metatest:MetaTest:12345',
+    ...session, login: 'operator', sessionId: 'fixture-session', expires: 'later', scope: 'metatest:MetaTest:12345',
     locales: ['en-IN'], simulation: false, testRecipient: '••••0123', csrf: 'fixture-token',
     freshMinutes: 60, maxBytes: 1024, accountPortal: 'https://accounts.test',
   };

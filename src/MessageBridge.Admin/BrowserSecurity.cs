@@ -12,7 +12,8 @@ internal static partial class BrowserSecurity
     {
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-            context.Request.Path.StartsWithSegments("/auth/identity/start")
+            context.Request.Path.StartsWithSegments("/auth/identity/start") ||
+            context.Request.Path.StartsWithSegments("/auth/identity/invitation")
                 ? RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                     _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 30, QueueLimit = 0 })
                 : RateLimitPartition.GetNoLimiter("unlimited"));
@@ -51,6 +52,8 @@ internal static partial class BrowserSecurity
             }
             await Failures.RunAsync(context, next);
         });
+        app.Use(InvitationStart.BindAsync);
+        app.Use(AccessRoutes.RequirePermissionAsync);
     }
 
     internal static bool IsHashedBundle(PathString path) =>

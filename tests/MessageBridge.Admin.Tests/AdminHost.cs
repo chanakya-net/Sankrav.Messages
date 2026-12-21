@@ -31,12 +31,16 @@ internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher?
         builder.UseSetting("Utility:Bindings:retail:ManifestKeyVariable", _name);
         builder.UseSetting("Utility:Bindings:retail:RegistrationKeyVariable", _name + "_files");
         builder.UseSetting("Admin:KeyDirectory", Path.Combine(Path.GetTempPath(), _name));
+        builder.UseSetting("OperatorAccess:LocalInbox", "true");
+        builder.UseSetting("OperatorAccess:IssuanceEnabled", "true");
+        builder.UseSetting("OperatorAccess:RedemptionEnabled", "true");
         builder.UseSetting("OperatorIdentity:Issuer", FederatedTestProtocol.Issuer);
         builder.UseSetting("OperatorIdentity:Product", FederatedTestProtocol.Product);
         builder.UseSetting("OperatorIdentity:ClientId", FederatedTestProtocol.Client);
         builder.UseSetting("OperatorIdentity:PublicOrigin", FederatedTestProtocol.Origin);
         builder.UseSetting("OperatorIdentity:LogoutReturnPath", "/auth/logout-callback");
         builder.UseSetting("OperatorIdentity:CredentialReferences:Redemption", "identity--code-redemption--messages-sim-web-local");
+        builder.UseSetting("OperatorIdentity:CredentialReferences:Invitations", "identity--product-invitation--messages-sim-web-local");
         builder.UseSetting("OperatorIdentity:CredentialReferences:Status", "identity--status-query--messages-sim");
         builder.UseSetting("OperatorIdentity:CredentialReferences:Signals", "identity--product-signal--messages-sim");
         builder.UseSetting("OperatorIdentity:CredentialReferences:Delivery", "identity--event-delivery--messages-sim");
@@ -46,6 +50,11 @@ internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher?
             {
                 services.AddSingleton(ReportClock);
             }
+            services.Remove(services.Single(x => x.ServiceType == typeof(IHostedService)
+                && x.ImplementationType == typeof(InvitationMailWorker)));
+            services.RemoveAll<IInvitationClient>();
+            services.AddSingleton<TestInvitationClient>();
+            services.AddSingleton<IInvitationClient>(sp => sp.GetRequiredService<TestInvitationClient>());
             services.RemoveAll<IIdentityProtocolClient>();
             services.RemoveAll<IProductIdentityClient>();
             services.RemoveAll<IIdentityCredentialSource>();
@@ -116,7 +125,7 @@ internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher?
         });
         foreach (var login in new[] { "alpha", "beta", "disabled" })
         {
-            var account = new OperatorAccount { Scope = settings.Scope, Login = login, Enabled = login != "disabled" };
+            var account = new OperatorAccount { Role = "Admin", Scope = settings.Scope, Login = login, Enabled = login != "disabled" };
             db.Add(account);
             var subject = FederatedTestProtocol.Subject(login);
             db.Add(new OperatorIdentityLink

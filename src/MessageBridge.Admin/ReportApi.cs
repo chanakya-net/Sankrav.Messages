@@ -20,6 +20,8 @@ internal sealed partial class ReportApi(MessageBridgeDbContext db, CatalogSettin
 
     internal static void Map(RouteGroupBuilder api)
     {
+        api.MapGet("/summaries/{area}", (ReportApi service, HttpContext c, string area, [AsParameters] SummaryQuery query) =>
+            service.SummaryAsync(c, area, query));
         api.MapGet("/messages", (ReportApi service, HttpContext c, [AsParameters] Selection query) =>
             service.ReadAsync(c, query, "list"));
         api.MapGet("/usage", (ReportApi service, HttpContext c, [AsParameters] Selection query) =>

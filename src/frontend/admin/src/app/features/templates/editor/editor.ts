@@ -4,8 +4,9 @@ import { TestMessage } from '../test-message';
 import { JsonPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, linkedSignal, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { time } from '../../../shared/time';
 import { Dialog } from '../../../shared/dialog';
-import { fields, preview, title } from '../draft';
+import { editorDraft, fields, preview, title, unavailableSuggestions } from '../draft';
 import { variants, type EditorData } from '../models';
 import { Publication } from '../publication/publication';
 import { CatalogFacade } from '../store/catalog.facade';
@@ -29,13 +30,15 @@ export class Editor {
   readonly session = this.catalog.session;
   private readonly dialog = inject(Dialog);
   private readonly destroy = inject(DestroyRef);
-  readonly draft = linkedSignal(() => structuredClone(this.data().draft));
+  readonly draft = linkedSignal(() => editorDraft(this.data()));
+  readonly unavailableSuggestions = unavailableSuggestions;
   readonly variants = variants;
   readonly formats: Record<string, string> = {
     Text: 'Text only', Image: 'Image', Attachment: 'PDF attachment', SecureLink: 'Secure link',
   };
   readonly language = languageName;
   readonly title = title;
+  readonly time = time;
   readonly writer = inject(DraftWriter);
   readonly editTick = signal(0);
   readonly issues = linkedSignal(() => this.data().saved?.issues.map(issue => issue.message).join(' ') ?? '');

@@ -75,6 +75,10 @@ export class Api {
     return this.send<T>('/auth/identity/start', 'POST', this.requestData(body, false, '', anonymousCsrf));
   }
 
+  startInvitation(tabDigest: string, handoff: string, csrf: string): Promise<{ navigationUrl: string }> {
+    return this.send('/auth/identity/invitation', 'POST', this.requestData({ tabDigest, handoff }, false, '', csrf));
+  }
+
   private async send<T>(path: string, method: string,
     prepared: { headers: Record<string, string>; body: unknown }, cancel?: Observable<void>): Promise<T> {
     const epoch = this.epoch();

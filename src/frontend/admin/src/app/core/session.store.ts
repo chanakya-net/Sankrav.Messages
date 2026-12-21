@@ -1,12 +1,16 @@
 import { computed, inject } from '@angular/core';
 import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
 import { Api, Failure, RequestCancelled, requiresReauthentication } from './api';
+import { can, valid, requiresLogin, denied, sessionProblem } from './access';
 import { portalPage } from './identity-navigation';
 import { Dialog } from '../shared/dialog';
 import type { Issue } from '../features/templates/models';
 
 export interface Session {
   login: string;
+  role: 'Admin' | 'TemplateManager';
+  accessVersion: number;
+  capabilities: string[];
   sessionId?: string;
   accountPortal?: string;
   expires: string;
@@ -19,6 +23,12 @@ export interface Session {
   freshMinutes: number;
   maxBytes: number;
   csrf: string;
+}
+
+interface Bootstrap {
+  csrf: string;
+  environment: string;
+  accountPortal?: string;
 }
 
 interface State {
@@ -35,12 +45,15 @@ interface State {
   unavailable: boolean;
   proofRequired: boolean;
   retryLogout: boolean;
+  denied: boolean;
   epoch: number;
+  generation: number;
 }
 
 const initial: State = {
   account: null, environment: '', enrollmentPortal: null, error: '', retry: false, issues: [], notice: '', activity: '',
-  dirty: false, pending: false, unavailable: false, proofRequired: false, retryLogout: false, epoch: 0,
+  dirty: false, pending: false, unavailable: false, proofRequired: false, retryLogout: false, denied: false, epoch: 0,
+  generation: 0,
 };
 
 export const SessionStore = signalStore(
@@ -50,15 +63,19 @@ export const SessionStore = signalStore(
     label: computed(() => account()?.scope.split(':').filter(Boolean).join(' · ') ?? environment()),
   })),
   withMethods((store, api = inject(Api), dialog = inject(Dialog)) => ({
+    can(capability: string) {
+      return can(store.account(), capability);
+    },
     reset(retryLogout = false) {
       api.reset();
       // The sign-out endpoint validates the signed-in token even when retrying a failed request.
       if (!retryLogout) api.csrf = '';
       dialog.close();
-      patchState(store, { ...initial, epoch: store.epoch() + 1 });
+      // Reset remounts protected views. A temporary suspension only cancels requests via epoch.
+      patchState(store, { ...initial, epoch: store.epoch() + 1, generation: store.generation() + 1 });
     },
     clear() {
-      patchState(store, { error: '', issues: [], retry: false, notice: '', proofRequired: false });
+      patchState(store, { denied: false, error: '', issues: [], retry: false, notice: '', proofRequired: false });
     },
     setNotice(notice: string) {
       patchState(store, { notice });
@@ -68,12 +85,13 @@ export const SessionStore = signalStore(
     },
     async login(notice = '') {
       const epoch = store.epoch();
-      const data = await api.request<{ csrf: string; environment: string; accountPortal?: string }>('/auth/start');
+      const data = await api.request<Bootstrap>('/auth/start');
       if (store.epoch() !== epoch) return;
       api.csrf = data.csrf;
       patchState(store, { environment: data.environment, notice, enrollmentPortal: portalPage(data.accountPortal, '/Account/Security') });
     },
     authorize({ csrf, ...account }: Session) {
+      if (!valid(account)) throw new Failure('Account disabled', 403);
       api.csrf = csrf;
       patchState(store, { account, unavailable: false });
     },
@@ -88,10 +106,34 @@ export const SessionStore = signalStore(
         retry: true, proofRequired: false });
     },
   })),
+  withMethods((store, api = inject(Api)) => ({
+    async refreshDenied() {
+      store.reset();
+      const epoch = store.epoch();
+      try {
+        const session = await api.request<Session>('/v1/session', 'GET', undefined, true);
+        if (store.epoch() !== epoch) return;
+        store.authorize(session);
+        patchState(store, { denied: true });
+      } catch (error) {
+        if (store.epoch() !== epoch) return;
+        if (error instanceof Failure && [401, 403].includes(error.status)) {
+          try {
+            await store.login('Sign in to check your access.');
+          } catch (cause) {
+            if (store.epoch() === epoch) patchState(store, sessionProblem(cause));
+          }
+        } else {
+          patchState(store, { error: 'Access could not be verified.', retry: true });
+        }
+      }
+    },
+  })),
   withMethods(store => ({
     async report(error: unknown) {
       if (error instanceof RequestCancelled) return;
       if (error instanceof Failure && store.account()) {
+        if (denied(error)) return store.refreshDenied();
         if (error.unavailable) {
           store.suspendAccess();
           return;
@@ -113,12 +155,7 @@ export const SessionStore = signalStore(
           }
         }
       }
-      const failure = error instanceof Failure ? error : null;
-      patchState(store, {
-        error: error instanceof Error ? error.message : 'Request failed. Try again.',
-        retry: canRetry(failure?.status),
-        issues: Array.isArray(failure?.details) ? failure.details : [], notice: '', proofRequired: false,
-      });
+      patchState(store, sessionProblem(error));
     },
   })),
   withMethods(store => ({
@@ -138,21 +175,10 @@ export const SessionStore = signalStore(
     activityWarning(activity: string) {
       patchState(store, { activity });
     },
-    beginLogout() {
+    signOutState(pending: boolean) {
       store.reset(true);
-      patchState(store, { retryLogout: true, pending: true, notice: 'Ending this session…' });
-    },
-    logoutFailed() {
-      store.reset(true);
-      patchState(store, { retryLogout: true, notice: 'Sign-out could not be confirmed.' });
+      patchState(store, { retryLogout: true, pending,
+        notice: pending ? 'Ending this session…' : 'Sign-out could not be confirmed.' });
     },
   })),
 );
-
-function canRetry(status?: number): boolean {
-  return !status || [409, 429].includes(status) || status >= 500;
-}
-
-function requiresLogin(error: Failure): boolean {
-  return error.status === 401 || (error.status === 403 && error.message === 'Account disabled');
-}

@@ -111,6 +111,15 @@ internal sealed class IdentityEventEffects(MessageBridgeDbContext db, IdentityPa
                 subject.StateRevision = revision;
             }
         }
+        if (subject.State != "active")
+        {
+            var creator = await db.Set<OperatorIdentityLink>().Where(l => l.Scope == partition.Scope && l.Issuer == partition.Issuer
+                && l.Product == partition.Product && l.Subject == subject.Subject).Select(l => (Guid?)l.AccountId).SingleOrDefaultAsync(ct);
+            if (creator.HasValue)
+            {
+                await InvitationService.CancelIssuedAsync(db, creator.Value, partition.Scope, now, ct);
+            }
+        }
         foreach (var session in await SessionsAsync(subject.Subject, ct))
         {
             if (subject.State != "active" || session.SecurityRevision < subject.RevisionFloor)

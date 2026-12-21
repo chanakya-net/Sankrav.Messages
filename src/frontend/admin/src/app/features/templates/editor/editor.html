@@ -4,7 +4,7 @@
 @let wizard = !saved && !data().copy && !data().provider;
 @let step = steps.current();
 @let review = step === steps.titles.length - 1;
-@let locked = r && (r.status !== 'Draft' || !!r.stop);
+@let locked = !session.can('Author') || r && (r.status !== 'Draft' || !!r.stop);
 <div class="stack" [attr.inert]="session.pending() ? '' : null">
   @if (writer.conflict(); as current) {
     <details open>
@@ -30,7 +30,7 @@
   </div>
   <h1>{{ r ? title(r) : data().copy ? 'New revision or locale' : data().provider ? 'Map existing template' : 'New utility template' }}</h1>
   @if (saved) { <mb-review id="review" [detail]="saved" (duplicate)="copy()" /> }
-  @if (saved && session.account()?.testRecipient) { <mb-test-message [saved]="saved" /> }
+  @if (saved && session.can('Test') && session.account()?.testRecipient) { <mb-test-message [saved]="saved" /> }
   <div class="split">
     <form ngNoForm id="edit" class="panel stack" (submit)="$event.preventDefault(); !locked && (wizard && !review ? steps.move(1, heading) : save())">
       <div class="row">
@@ -134,6 +134,9 @@
           }
           <mb-buttons class="stack" [buttons]="d.buttons" (changed)="changed()" />
           <h3>Proposed applications</h3>
+          @if (!locked && unavailableSuggestions(data()); as removed) {
+            <small class="mb-warn-box" role="status">Saving will remove unavailable applications from suggestions ({{ removed }}).</small>
+          }
           <small>Select the apps that should use this template. Access must be granted separately.</small>
           <div class="actions">
             @for (app of data().apps; track app) {
@@ -209,5 +212,31 @@
       <div id="issues" role="status">{{ issues() }}</div>
     </aside>
   </div>
-  @if (saved) { <mb-publication [saved]="saved" /> }
+  @if (saved && session.can('Publication')) {
+    <mb-publication [saved]="saved" />
+  } @else if (saved) {
+    <section class="panel stack">
+      <h2>Published versions</h2>
+      <p class="muted">Only Admins can publish approved revisions to applications.</p>
+      @for (row of saved.impact.rows; track row.applicationId) {
+        <div class="row">
+          <strong>{{ row.applicationId }}</strong>
+          @if (row.enabled === false) { <span class="pill warn">Paused</span> }
+          <span>{{ row.current ? 'v' + row.current : 'Unpublished' }}</span>
+          @if (row.eligible !== undefined) {
+            <small>Selected revision {{ row.eligible ? 'is compatible' : 'is incompatible' }}</small>
+          }
+        </div>
+      } @empty { <p class="muted">No applications.</p> }
+    </section>
+    <section class="panel stack">
+      <h2>Change history</h2>
+      @for (entry of saved.history; track $index) {
+        <div class="row">
+          <strong>{{ entry.action }} @if (entry.version !== null) { · edit {{ entry.version }} }</strong>
+          <small>{{ entry.actor }} · {{ time(entry.at) }}</small>
+        </div>
+      } @empty { <p class="muted">No changes recorded.</p> }
+    </section>
+  }
 </div>

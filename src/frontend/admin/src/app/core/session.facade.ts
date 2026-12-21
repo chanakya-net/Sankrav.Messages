@@ -1,16 +1,14 @@
 import { DestroyRef, inject, Injectable } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { fromEvent, interval, merge } from 'rxjs';
+import { requiresLogin, sameAccount } from './access';
+import { captureHandoff, invitationError, takeHandoff } from './invitation';
 import { Api, Failure } from './api';
-import { authorizationUrl, clearAttempt, consumeAttempt, newAttempt, returnPage } from './identity-navigation';
+import {
+  authorizationUrl, clearAttempt, type Completion, completionNotice, consumeAttempt, newAttempt, returnPage,
+} from './identity-navigation';
 import { SessionStore, type Session } from './session.store';
 import { Dialog } from '../shared/dialog';
-
-interface Completion {
-  outcome: 'authenticated' | 'pending' | 'denied' | 'provisioning' | 'retry';
-  returnPage: string;
-  reference?: string;
-}
 
 @Injectable({ providedIn: 'root' })
 export class SessionFacade {
@@ -22,10 +20,11 @@ export class SessionFacade {
 
   constructor() {
     this.channel.onmessage = e => {
+      takeHandoff();
       clearAttempt();
       if (e.data === 'signout-pending') {
         history.replaceState(history.state, '', '/sign-in?logout=1');
-        this.state.logoutFailed();
+        this.state.signOutState(false);
       } else {
         const signedOut = e.data === 'signed-out' || e.data === 'signed-out-pending';
         if (signedOut) history.replaceState(history.state, '', '/sign-in');
@@ -37,6 +36,13 @@ export class SessionFacade {
       .pipe(takeUntilDestroyed()).subscribe(event => void this.activity(event));
     merge(interval(30000), fromEvent(document, 'visibilitychange'))
       .pipe(takeUntilDestroyed()).subscribe(() => void this.verify());
+  }
+
+  receiveInvitation(): void {
+    if (location.pathname !== '/join' || !location.hash) return;
+    captureHandoff();
+    if (this.state.account() || this.state.retryLogout()) takeHandoff();
+    else this.start();
   }
 
   start(signedOut = false, pendingLogout = false): void {
@@ -55,7 +61,7 @@ export class SessionFacade {
     const query = new URLSearchParams(location.search);
     if (location.pathname === '/sign-in' && query.get('logout') === '1') {
       clearAttempt();
-      this.state.logoutFailed();
+      this.state.signOutState(false);
       return;
     }
     if (location.pathname === '/sign-in' && query.get('complete') === '1') {
@@ -66,56 +72,57 @@ export class SessionFacade {
     if (location.pathname === '/sign-in' && query.has('error')) {
       clearAttempt();
       history.replaceState(history.state, '', '/sign-in');
-      await this.state.login(query.get('error') === 'mfa_enrollment'
+      const message = query.get('error') === 'mfa_enrollment'
         ? 'Enroll an authenticator in Sankrav Account before signing in to Sankrav Messages.'
-        : 'Sign-in could not be completed. Continue again.');
+        : 'Sign-in could not be completed. Continue again.';
+      await this.state.login(message + ' If you were joining, reopen your invitation email.');
       return;
     }
     clearAttempt();
-    await this.restore();
+    await this.restore(takeHandoff());
   }
 
-  private async restore(): Promise<void> {
+  private async restore(handoff?: string): Promise<void> {
     const epoch = this.state.epoch();
     try {
       const session = await this.api.request<Session>('/v1/session', 'GET', undefined, true);
       if (epoch !== this.state.epoch()) return;
       this.lastActivity = -Infinity;
       this.state.authorize(session);
+      clearAttempt();
+      takeHandoff();
     } catch (error) {
-      if (error instanceof Failure && error.status === 401) await this.state.login();
-      else throw error;
+      if (epoch !== this.state.epoch()) return;
+      if (!(error instanceof Failure && requiresLogin(error))) throw error;
+      if (handoff) await this.beginSignIn(false, handoff);
+      else await this.state.login();
     }
   }
 
   signIn(forceFresh = false): void {
-    void this.state.run(async () => {
-      const epoch = this.state.epoch();
-      const attempt = await newAttempt();
-      try {
-        if (this.state.epoch() !== epoch) {
-          attempt.cancel();
-          return;
-        }
-        const bootstrap = await this.api.request<{ csrf: string; accountPortal: string }>('/auth/start', 'GET', undefined, true);
-        if (this.state.epoch() !== epoch) {
-          attempt.cancel();
-          return;
-        }
-        const result = await this.api.startIdentity<{ navigationUrl: string }>(
+    void this.state.run(() => this.beginSignIn(forceFresh));
+  }
+
+  private async beginSignIn(forceFresh: boolean, handoff?: string): Promise<void> {
+    const epoch = this.state.epoch();
+    const attempt = await newAttempt();
+    try {
+      if (this.state.epoch() !== epoch) return attempt.cancel();
+      const bootstrap = await this.api.request<{ csrf: string; accountPortal: string }>('/auth/start', 'GET', undefined, true);
+      if (this.state.epoch() !== epoch) return attempt.cancel();
+      const result = handoff
+        ? await this.api.startInvitation(attempt.digest, handoff, bootstrap.csrf)
+        : await this.api.startIdentity<{ navigationUrl: string }>(
           { tabDigest: attempt.digest, returnPage: returnPage(), forceFresh }, bootstrap.csrf);
-        if (this.state.epoch() !== epoch) {
-          attempt.cancel();
-          return;
-        }
-        const target = authorizationUrl(result.navigationUrl, bootstrap.accountPortal);
-        // Keep the dirty flag until pagehide so a cancelled navigation leaves the editor intact.
-        location.assign(target);
-      } catch (error) {
-        attempt.cancel();
-        throw error;
-      }
-    });
+      if (this.state.epoch() !== epoch) return attempt.cancel();
+      const target = authorizationUrl(result.navigationUrl, bootstrap.accountPortal);
+      // Keep the dirty flag until pagehide so a cancelled navigation leaves the editor intact.
+      location.assign(target);
+    } catch (error) {
+      attempt.cancel();
+      if (handoff) throw invitationError(error);
+      throw error;
+    }
   }
 
   async reauthenticate(): Promise<void> {
@@ -142,15 +149,7 @@ export class SessionFacade {
       if (epoch === this.state.epoch()) this.channel.postMessage('changed');
       return;
     }
-    await this.state.login(this.completionNotice(result));
-  }
-
-  private completionNotice(result: Completion): string {
-    if (result.outcome === 'pending') return 'Operator approval required. Ask the deployment administrator to verify request '
-      + (result.reference ?? '(reference unavailable)') + ', then sign in again.';
-    if (result.outcome === 'provisioning') return 'Access is being prepared. Sign in again when this process is complete.';
-    if (result.outcome === 'denied') return 'This Sankrav Account cannot access Sankrav Messages.';
-    return 'Sign-in could not be completed. Continue with Sankrav Account again.';
+    await this.state.login(completionNotice(result));
   }
 
   async signOut(): Promise<void> {
@@ -159,9 +158,10 @@ export class SessionFacade {
     const description = 'End the shared Sankrav session on this device across connected products?'
       + (this.state.dirty() ? ' Unsaved edits will be lost.' : '');
     if (!retry && !await this.dialog.ask('Sign out on this device?', description, ['Stay', 'Sign out'])) return;
+    takeHandoff();
     clearAttempt();
     history.replaceState(history.state, '', '/sign-in?logout=1');
-    this.state.beginLogout();
+    this.state.signOutState(true);
     this.channel.postMessage('signout-pending');
     const epoch = this.state.epoch();
     try {
@@ -172,7 +172,7 @@ export class SessionFacade {
       history.replaceState(history.state, '', '/sign-in');
       this.start(true, result.pending);
     } catch {
-      if (this.state.epoch() === epoch) this.state.logoutFailed();
+      if (this.state.epoch() === epoch) this.state.signOutState(false);
     }
   }
 
@@ -181,19 +181,14 @@ export class SessionFacade {
     this.api.csrf = token.csrf;
   }
 
-  retryVerification(): void {
-    void this.verify();
-  }
-
-  private async verify(): Promise<void> {
+  async verify(): Promise<void> {
     const account = this.state.account();
     if (!account || document.hidden) return;
     const epoch = this.state.epoch();
     try {
       const current = await this.api.request<Session>('/v1/session', 'GET', undefined, true);
       if (epoch !== this.state.epoch()) return;
-      if (current.login !== account.login || current.scope !== account.scope
-        || (current.sessionId ?? current.expires) !== (account.sessionId ?? account.expires)) this.start();
+      if (!sameAccount(current, account)) this.start();
       else {
         if (this.state.unavailable()) this.state.clear();
         this.state.authorize(current);

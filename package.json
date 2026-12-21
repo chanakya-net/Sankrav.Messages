@@ -6,6 +6,7 @@
     "build": "cd src/frontend/admin && bun run build",
     "test": "cd src/frontend/admin && bun run test",
     "test:browser": "node tests/browser/phase2.mjs && node tests/browser/phase5.mjs",
+    "test:operator-access": "node tests/browser/operator-access.mjs",
     "test:ui": "cd src/frontend/admin && bun run test:ui"
   },
   "devDependencies": {

@@ -54,7 +54,7 @@ internal sealed class ReconciliationFixture(bool reportApplication = false) : IA
         var account = await Db.Set<OperatorAccount>().SingleOrDefaultAsync(a => a.Scope == Settings.Scope);
         if (account == null)
         {
-            account = new OperatorAccount { Scope = Settings.Scope, Login = "named-user" };
+            account = new OperatorAccount { Role = "Admin", Scope = Settings.Scope, Login = "named-user" };
             Db.Add(account);
             Db.Add(new OperatorIdentityLink
             {
@@ -73,6 +73,7 @@ internal sealed class ReconciliationFixture(bool reportApplication = false) : IA
         var session = new OperatorSession
         {
             Account = account,
+            AccessVersion = account.AccessVersion,
             IdentityLinkId = link.Id,
             LinkGeneration = 1,
             Issuer = Issuer,
