@@ -305,7 +305,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Validate build image contracts
         run: |
-          docker compose config --quiet
+          docker compose -f src/docker/docker-compose.yml config --quiet
           bash .github/scripts/tests/metatest-compose.test.sh
           bash .github/scripts/tests/validation-image-jobs-contract.test.sh
           bash .github/scripts/tests/trivy-policy.test.sh
