@@ -34,11 +34,11 @@ jobs:
       - name: Restore for formatting
         run: |
           sh eng/verify-identity-feed.sh
-          dotnet restore MessageBridge.sln
+          dotnet restore src/backend/MessageBridge.sln
       - name: Verify analyzer enforcement
         run: bash scripts/quality/test-analyzer.sh
       - name: Validate formatting
-        run: dotnet format MessageBridge.sln --verify-no-changes --no-restore
+        run: dotnet format src/backend/MessageBridge.sln --verify-no-changes --no-restore
 
   build:
     name: Build
@@ -55,9 +55,9 @@ jobs:
       - name: Restore for build
         run: |
           sh eng/verify-identity-feed.sh
-          dotnet restore MessageBridge.sln
+          dotnet restore src/backend/MessageBridge.sln
       - name: Build solution
-        run: dotnet build MessageBridge.sln -c "$BUILD_CONFIGURATION" --no-restore
+        run: dotnet build src/backend/MessageBridge.sln -c "$BUILD_CONFIGURATION" --no-restore
 
   unit-tests:
     name: Unit tests
@@ -79,22 +79,22 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.4.5
-      - run: bun install --frozen-lockfile --ignore-scripts
-      - run: bun run build
+      - run: cd src/frontend && bun install --frozen-lockfile --ignore-scripts
+      - run: cd src/frontend && bun run build
       - name: Restore unit tests
         run: |
           sh eng/verify-identity-feed.sh
-          dotnet restore MessageBridge.UnitTests.slnf
+          dotnet restore src/backend/MessageBridge.UnitTests.slnf
       - name: Build unit tests
-        run: dotnet build MessageBridge.UnitTests.slnf -c "$BUILD_CONFIGURATION" --no-restore
+        run: dotnet build src/backend/MessageBridge.UnitTests.slnf -c "$BUILD_CONFIGURATION" --no-restore
       - name: Restore coverage report tool
         run: dotnet tool restore --tool-manifest .config/dotnet-tools.json
       - name: Validate coverage tooling
         run: bash eng/verify-coverage.sh --self-test
       - name: Run unit tests with coverage
         run: >-
-          dotnet test MessageBridge.UnitTests.slnf -c "$BUILD_CONFIGURATION" --no-restore --no-build
-          --settings tests/coverlet.runsettings --collect:"XPlat Code Coverage"
+          dotnet test src/backend/MessageBridge.UnitTests.slnf -c "$BUILD_CONFIGURATION" --no-restore --no-build
+          --settings src/backend/tests/coverlet.runsettings --collect:"XPlat Code Coverage"
           --results-directory artifacts/test-results/unit --logger "trx;LogFilePrefix=unit"
           --logger "console;verbosity=minimal"
       - name: Generate unit coverage report
@@ -140,17 +140,17 @@ jobs:
       - name: Restore integration tests
         run: |
           sh eng/verify-identity-feed.sh
-          dotnet restore tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj
+          dotnet restore src/backend/tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj
       - name: Build integration tests
         run: >-
-          dotnet build tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj
+          dotnet build src/backend/tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj
           -c "$BUILD_CONFIGURATION" --no-restore
       - name: Restore coverage report tool
         run: dotnet tool restore --tool-manifest .config/dotnet-tools.json
       - name: Run integration tests with coverage
         run: >-
-          dotnet test tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj
-          -c "$BUILD_CONFIGURATION" --no-restore --no-build --settings tests/coverlet.runsettings
+          dotnet test src/backend/tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj
+          -c "$BUILD_CONFIGURATION" --no-restore --no-build --settings src/backend/tests/coverlet.runsettings
           --collect:"XPlat Code Coverage" --results-directory artifacts/test-results/integration
           --logger "trx;LogFilePrefix=integration" --logger "console;verbosity=minimal"
       - name: Generate integration coverage report
@@ -189,7 +189,7 @@ jobs:
       - name: Setup Buf
         uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1.50.0
       - name: Lint protobuf contracts
-        run: buf lint
+        run: cd src/backend && buf lint
       - name: Fetch base branch for comparison
         if: inputs.base-ref != ''
         env:
@@ -200,9 +200,11 @@ jobs:
         env:
           BASE_REF: ${{ inputs.base-ref }}
         run: |
-          module_path="src/MessageBridge.Contracts/protos"
-          if grep -Eq '\.proto$' < <(git ls-tree -r --name-only "origin/$BASE_REF" -- "$module_path"); then
-            buf breaking --against ".git#branch=origin/$BASE_REF"
+          module_path="src/backend/src/MessageBridge.Contracts/protos"
+          base_module="$module_path"
+          if ! git cat-file -e "origin/$BASE_REF:$base_module" 2>/dev/null; then base_module="src/MessageBridge.Contracts/protos"; fi
+          if grep -Eq '\.proto$' < <(git ls-tree -r --name-only "origin/$BASE_REF" -- "$base_module"); then
+            buf breaking "$module_path" --against ".git#branch=origin/$BASE_REF,subdir=$base_module"
           else
             echo "No protobuf contracts found on $BASE_REF; skipping breaking-change comparison."
           fi
@@ -222,10 +224,10 @@ jobs:
       - name: Restore for sample build
         run: |
           sh eng/verify-identity-feed.sh
-          dotnet restore MessageBridge.sln
+          dotnet restore src/backend/MessageBridge.sln
       - name: Build sample project
         run: >-
-          dotnet build samples/MessageBridge.SampleClient/MessageBridge.SampleClient.csproj
+          dotnet build src/backend/samples/MessageBridge.SampleClient/MessageBridge.SampleClient.csproj
           -c "$BUILD_CONFIGURATION" --no-restore
 
   package-generation:
@@ -243,12 +245,12 @@ jobs:
       - name: Restore for packing
         run: |
           sh eng/verify-identity-feed.sh
-          dotnet restore MessageBridge.sln
+          dotnet restore src/backend/MessageBridge.sln
       - name: Pack NuGet packages
         run: |
-          dotnet pack src/MessageBridge.Contracts/MessageBridge.Contracts.csproj -c "$BUILD_CONFIGURATION" --no-restore -o artifacts/packages
-          dotnet pack src/MessageBridge.Publisher/MessageBridge.Publisher.csproj -c "$BUILD_CONFIGURATION" --no-restore -o artifacts/packages
-          dotnet pack src/MessageBridge.Publisher.EntityFrameworkCore/MessageBridge.Publisher.EntityFrameworkCore.csproj -c "$BUILD_CONFIGURATION" --no-restore -o artifacts/packages
+          dotnet pack src/backend/src/MessageBridge.Contracts/MessageBridge.Contracts.csproj -c "$BUILD_CONFIGURATION" --no-restore -o artifacts/packages
+          dotnet pack src/backend/src/MessageBridge.Publisher/MessageBridge.Publisher.csproj -c "$BUILD_CONFIGURATION" --no-restore -o artifacts/packages
+          dotnet pack src/backend/src/MessageBridge.Publisher.EntityFrameworkCore/MessageBridge.Publisher.EntityFrameworkCore.csproj -c "$BUILD_CONFIGURATION" --no-restore -o artifacts/packages
 
   quality:
     name: Architecture and frontend rules
@@ -264,13 +266,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.4.5
-      - run: bun install --frozen-lockfile --ignore-scripts
-      - run: node --test scripts/quality/*.test.mjs
-      - run: bun run lint
-      - run: bun run test
-      - run: bun run build
-      - run: bun x playwright install --with-deps chromium
-      - run: bun run test:ui
+      - run: cd src/frontend && bun install --frozen-lockfile --ignore-scripts
+      - run: cd src/frontend && node --test quality/*.test.mjs
+      - run: cd src/frontend && bun run lint
+      - run: cd src/frontend && bun run test
+      - run: cd src/frontend && bun run build
+      - run: cd src/frontend && bun x playwright install --with-deps chromium
+      - run: cd src/frontend && bun run test:ui
 
   coverage:
     name: Combined coverage
@@ -303,7 +305,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Validate build image contracts
         run: |
-          docker compose config --quiet
+          docker compose -f src/docker/docker-compose.yml config --quiet
           bash .github/scripts/tests/metatest-compose.test.sh
           bash .github/scripts/tests/validation-image-jobs-contract.test.sh
           bash .github/scripts/tests/trivy-policy.test.sh
@@ -325,7 +327,7 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
-          file: src/MessageBridge.Worker/Dockerfile
+          file: src/backend/src/MessageBridge.Worker/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: false
           cache-from: type=gha,scope=worker
@@ -334,7 +336,7 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
-          file: src/MessageBridge.Worker/Dockerfile
+          file: src/backend/src/MessageBridge.Worker/Dockerfile
           platforms: linux/amd64
           load: true
           tags: messagebridge-worker:validation
@@ -396,7 +398,7 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
-          file: src/MessageBridge.Webhooks/Dockerfile
+          file: src/backend/src/MessageBridge.Webhooks/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: false
           cache-from: type=gha,scope=webhooks
@@ -405,7 +407,7 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
-          file: src/MessageBridge.Admin/Dockerfile
+          file: src/backend/src/MessageBridge.Admin/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: false
           cache-from: type=gha,scope=admin
@@ -414,7 +416,7 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
-          file: src/MessageBridge.Admin/Dockerfile
+          file: src/backend/src/MessageBridge.Admin/Dockerfile
           platforms: linux/amd64
           load: true
           tags: messagebridge-admin:validation
@@ -480,7 +482,7 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
-          file: src/MessageBridge.Worker/Dockerfile.migrate
+          file: src/backend/src/MessageBridge.Worker/Dockerfile.migrate
           platforms: linux/amd64,linux/arm64
           push: false
           cache-from: type=gha,scope=migrate
@@ -489,7 +491,7 @@ jobs:
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
-          file: src/MessageBridge.Worker/Dockerfile.migrate
+          file: src/backend/src/MessageBridge.Worker/Dockerfile.migrate
           platforms: linux/amd64
           load: true
           tags: messagebridge-migrate:validation

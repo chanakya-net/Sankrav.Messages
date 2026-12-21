@@ -1,0 +1,48 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../../../scripts/db/operator-inventory.sql" Link="operator-inventory.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../../scripts/db/operator-map-admin.sql" Link="operator-map-admin.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../../../scripts/db/report-permissions.sql" Link="report-permissions.sql" CopyToOutputDirectory="PreserveNewest" />
+    <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="MassTransit" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="RabbitMQ.Client" />
+    <PackageReference Include="SSH.NET" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="Testcontainers" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Testcontainers.RabbitMq" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MessageBridge.Application\MessageBridge.Application.csproj" />
+    <ProjectReference Include="..\..\src\MessageBridge.Contracts\MessageBridge.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\MessageBridge.Domain\MessageBridge.Domain.csproj" />
+    <ProjectReference Include="..\..\src\MessageBridge.Infrastructure\MessageBridge.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\MessageBridge.Publisher\MessageBridge.Publisher.csproj" />
+    <ProjectReference Include="..\..\src\MessageBridge.Publisher.EntityFrameworkCore\MessageBridge.Publisher.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../src/MessageBridge.Admin/MessageBridge.Admin.csproj" />
+    <ProjectReference Include="../../src/MessageBridge.Webhooks/MessageBridge.Webhooks.csproj" />
+    <ProjectReference Include="..\..\src\MessageBridge.Worker\MessageBridge.Worker.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <EmbeddedResource Include="../../../../scripts/db/phase4-outbox.sql" LogicalName="phase4-outbox.sql" />
+    <EmbeddedResource Include="../MessageBridge.Infrastructure.Tests/Utility/invoice.pdf" LogicalName="invoice.pdf" />
+  </ItemGroup>
+
+</Project>

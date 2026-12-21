@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-mkdir -p artifacts
-probe="$(mktemp -d artifacts/quality-probe.XXXXXXXX)"
+mkdir -p src/backend/artifacts
+probe="$(mktemp -d src/backend/artifacts/quality-probe.XXXXXXXX)"
 trap 'rm -rf "$probe"' EXIT
 cat >"$probe/Probe.csproj" <<'XML'
 <Project Sdk="Microsoft.NET.Sdk">

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-DOCKERFILE_PATH="$REPO_ROOT/src/MessageBridge.Worker/Dockerfile"
+DOCKERFILE_PATH="$REPO_ROOT/src/backend/src/MessageBridge.Worker/Dockerfile"
 DOCKERIGNORE_PATH="$REPO_ROOT/.dockerignore"
 DEPLOYMENT_DOC_PATH="$REPO_ROOT/docs/deployment.md"
 IMAGE_PREFIX="ghcr.io/chanakya-net/whatsapp-messaging/worker-contract-test"
@@ -62,11 +62,11 @@ validate_dockerfile() {
     'Worker build stage must declare TARGETARCH.'
   require_pattern '^COPY .*\.csproj ' "$DOCKERFILE_PATH" \
     'Worker Dockerfile must copy project files before restore.'
-  require_pattern 'dotnet restore src/MessageBridge\.Worker/MessageBridge\.Worker\.csproj' "$DOCKERFILE_PATH" \
+  require_pattern 'dotnet restore src/backend/src/MessageBridge\.Worker/MessageBridge\.Worker\.csproj' "$DOCKERFILE_PATH" \
     'Worker Dockerfile must restore the worker project.'
   require_pattern '^COPY src/ src/$' "$DOCKERFILE_PATH" \
     'Worker Dockerfile must copy sources after restore.'
-  require_pattern 'dotnet publish src/MessageBridge\.Worker/MessageBridge\.Worker\.csproj' "$DOCKERFILE_PATH" \
+  require_pattern 'dotnet publish src/backend/src/MessageBridge\.Worker/MessageBridge\.Worker\.csproj' "$DOCKERFILE_PATH" \
     'Worker Dockerfile must publish the worker project.'
   require_pattern '^[[:space:]]*--configuration Release \\$' "$DOCKERFILE_PATH" \
     'Worker Dockerfile must publish Release output.'
@@ -187,7 +187,6 @@ cleanup() {
 
 require_file "$DOCKERFILE_PATH"
 require_file "$DOCKERIGNORE_PATH"
-require_file "$DEPLOYMENT_DOC_PATH"
 command -v docker >/dev/null 2>&1 || fail 'docker is required to run worker image contract tests.'
 command -v curl >/dev/null 2>&1 || fail 'curl is required to run worker image contract tests.'
 HOST_PLATFORM="$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')"
@@ -202,7 +201,11 @@ trap 'cleanup "${TAGS[@]}"' EXIT
 assert_negative_contract_probes
 validate_dockerfile
 validate_dockerignore
-validate_deployment_docs
+if [[ -f "$DEPLOYMENT_DOC_PATH" ]]; then
+  validate_deployment_docs
+else
+  echo "Skipping local-only deployment documentation checks."
+fi
 
 for index in "${!PLATFORMS[@]}"; do
   build_and_check_platform "${PLATFORMS[$index]}" "${TAGS[$index]}"

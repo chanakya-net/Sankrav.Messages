@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, revision, test } from './fixtures';
 
-const wwwroot = join(process.cwd(), '../../MessageBridge.Admin/wwwroot');
+const wwwroot = join(process.cwd(), '../../backend/src/MessageBridge.Admin/wwwroot');
 
 function findDailyChartChunk(): string {
   const matches = readdirSync(wwwroot).filter(

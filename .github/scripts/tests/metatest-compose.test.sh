@@ -5,7 +5,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/eng"
 cp eng/configure-metatest.sh "$scratch/eng"
-cp docker-compose{,.metatest}.yml "$scratch/"
+cp src/docker/docker-compose{,.metatest}.yml "$scratch/"
 cd "$scratch"
 if docker compose -f docker-compose.metatest.yml config --quiet 2>/dev/null; then
   echo 'Missing MetaTest credentials must fail closed.' >&2

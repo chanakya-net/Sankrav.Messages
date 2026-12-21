@@ -116,9 +116,9 @@ assert_contains "$scan_block" "exit-code: [\"']?1[\"']?" \
   'Pre-publication scan must block fixable policy findings.'
 assert_absent "$scan_block" 'packages: write' 'Scan job must not receive package write permission.'
 
-assert_publish_job publish-worker worker src/MessageBridge.Worker/Dockerfile \
+assert_publish_job publish-worker worker src/backend/src/MessageBridge.Worker/Dockerfile \
   ghcr.io/chanakya-net/whatsapp-messaging/worker
-assert_publish_job publish-migrate migrate src/MessageBridge.Worker/Dockerfile.migrate \
+assert_publish_job publish-migrate migrate src/backend/src/MessageBridge.Worker/Dockerfile.migrate \
   ghcr.io/chanakya-net/whatsapp-messaging/migrate
 
 verify_block="$(job_block verify)"

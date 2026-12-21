@@ -180,11 +180,11 @@ for workflow in "$REPO_ROOT"/.github/workflows/*.{yml,yaml}; do
   fi
 done
 assert_existing_jobs_preserved
-assert_image_job worker-image worker src/MessageBridge.Worker/Dockerfile \
+assert_image_job worker-image worker src/backend/src/MessageBridge.Worker/Dockerfile \
   worker-image-contract.test.sh
-assert_image_job migration-image migrate src/MessageBridge.Worker/Dockerfile.migrate \
+assert_image_job migration-image migrate src/backend/src/MessageBridge.Worker/Dockerfile.migrate \
   migration-image-contract.test.sh
-assert_image_job admin-image admin src/MessageBridge.Admin/Dockerfile \
+assert_image_job admin-image admin src/backend/src/MessageBridge.Admin/Dockerfile \
   admin-image-contract.test.sh
 assert_trivy_policy admin-image admin
 assert_trivy_policy worker-image worker

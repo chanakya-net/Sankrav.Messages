@@ -49,9 +49,9 @@ mkdir -p "$UNIT_OUTPUT_DIR" "$INTEGRATION_OUTPUT_DIR"
 
 echo "Running unit tests with coverage..."
 dotnet test \
-  MessageBridge.UnitTests.slnf \
+  src/backend/MessageBridge.UnitTests.slnf \
   --configuration Release \
-  --settings tests/coverlet.runsettings \
+  --settings src/backend/tests/coverlet.runsettings \
   --collect:"XPlat Code Coverage" \
   --results-directory "$UNIT_OUTPUT_DIR" \
   --logger "console;verbosity=minimal"
@@ -74,9 +74,9 @@ fi
 
 echo "Running integration tests with coverage..."
 DOTNET_ENVIRONMENT=Test dotnet test \
-  tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj \
+  src/backend/tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj \
   --configuration Release \
-  --settings tests/coverlet.runsettings \
+  --settings src/backend/tests/coverlet.runsettings \
   --collect:"XPlat Code Coverage" \
   --results-directory "$INTEGRATION_OUTPUT_DIR" \
   --logger "console;verbosity=minimal"
