@@ -37,7 +37,7 @@ def validate(project):
 
 
 if __name__ == "__main__":
-    source = Path(__file__).resolve().parents[2] / "src"
+    source = Path(__file__).resolve().parents[2] / "src/backend/src"
     failures = [message for project in source.glob("**/*.csproj") if "obj" not in project.parts for message in validate(project)]
     if failures:
         raise SystemExit("\n".join(failures))

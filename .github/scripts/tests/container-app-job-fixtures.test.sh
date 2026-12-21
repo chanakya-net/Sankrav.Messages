@@ -9,7 +9,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 FIXTURE_DIR="$REPO_ROOT/.github/scripts/tests/fixtures/container-app-jobs"
 MODULE_MAIN="$REPO_ROOT/.tofu/modules/worker-workload/main.tf"
-WORKER_SOURCE_DIR="$REPO_ROOT/src/MessageBridge.Worker"
+WORKER_SOURCE_DIR="$REPO_ROOT/src/backend/src/MessageBridge.Worker"
 JOB_NAME="mig-messagebridge-dev-cin-042"
 RESOURCE_GROUP="rg-messagebridge-dev-centralindia-042"
 BASELINE_REVISION="ca-messagebridge-dev-cin-042--baseline"

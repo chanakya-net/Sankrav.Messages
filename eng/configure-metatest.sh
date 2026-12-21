@@ -34,4 +34,4 @@ MB_META_BROKER_PASSWORD=$(openssl rand -hex 24)
 MB_META_DIGEST=$(openssl rand -hex 32)
 MB_META_ROUTE=$(openssl rand -base64 32)
 ENV
-echo 'Configuration saved. Start with docker compose --env-file .env.metatest -f docker-compose.metatest.yml up --build -d --wait'
+echo 'Configuration saved. Start with docker compose --env-file .env.metatest -f src/docker/docker-compose.metatest.yml up --build -d --wait'

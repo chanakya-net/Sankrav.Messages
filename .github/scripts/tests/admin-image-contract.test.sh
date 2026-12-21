@@ -10,7 +10,7 @@ cleanup() {
   docker image rm "$migration_image" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-docker buildx build --load -f src/MessageBridge.Worker/Dockerfile.migrate -t "$migration_image" .
+docker buildx build --load -f src/backend/src/MessageBridge.Worker/Dockerfile.migrate -t "$migration_image" .
 POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 export POSTGRES_PASSWORD Database__Password="$POSTGRES_PASSWORD"
 db=$(docker run -d --network none -e POSTGRES_PASSWORD \

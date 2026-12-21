@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-DOCKERFILE_PATH="$REPO_ROOT/src/MessageBridge.Worker/Dockerfile.migrate"
+DOCKERFILE_PATH="$REPO_ROOT/src/backend/src/MessageBridge.Worker/Dockerfile.migrate"
 IMAGE_PREFIX="ghcr.io/chanakya-net/whatsapp-messaging/migrate-contract-test"
 PLATFORMS=(linux/amd64 linux/arm64)
 

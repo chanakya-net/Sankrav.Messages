@@ -3,7 +3,7 @@
     {
       "name": "application-only",
       "event": "push",
-      "paths": ["src/MessageBridge.Worker/Program.cs"],
+      "paths": ["src/backend/src/MessageBridge.Worker/Program.cs"],
       "expected": {"application": "true", "infrastructure": "false", "shared": "false", "dev": "false", "prod": "false", "layers": "application"}
     },
     {
@@ -15,7 +15,7 @@
     {
       "name": "combined",
       "event": "push",
-      "paths": ["src/MessageBridge.Worker/Program.cs", ".tofu/envs/prod/worker.tf"],
+      "paths": ["src/backend/src/MessageBridge.Worker/Program.cs", ".tofu/envs/prod/worker.tf"],
       "expected": {"application": "true", "infrastructure": "true", "shared": "false", "dev": "false", "prod": "true", "layers": "application,prod"}
     },
     {

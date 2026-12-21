@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, revision, session, test } from './fixtures';
 
-const wwwroot = join(process.cwd(), '../../MessageBridge.Admin/wwwroot');
+const wwwroot = join(process.cwd(), '../../backend/src/MessageBridge.Admin/wwwroot');
 
 function findChunk(marker: string): string {
   const matches: string[] = [];

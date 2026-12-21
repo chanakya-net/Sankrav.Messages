@@ -41,7 +41,7 @@ docs/
 
 **/node_modules/
 
-src/MessageBridge.Admin/wwwroot/
+src/backend/src/MessageBridge.Admin/wwwroot/
 **/.angular/
 **/dist/
 **/.ui-audit/

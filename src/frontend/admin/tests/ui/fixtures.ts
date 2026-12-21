@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { test as base, expect, type Page, type Route, type TestInfo } from '@playwright/test';
 
-const root = join(process.cwd(), '../../MessageBridge.Admin/wwwroot');
+const root = join(process.cwd(), '../../backend/src/MessageBridge.Admin/wwwroot');
 const policy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 export const id = 'aaaaaaaa-bbbb-cccc-dddd-000000000001';
 export const path = '/v1/template-revisions/' + id;

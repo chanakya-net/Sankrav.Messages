@@ -32,7 +32,7 @@ def assert_case(name: str, expected_code: int, expected_text: str) -> str:
 
 
 def main() -> int:
-    runsettings = ROOT.parent.parent / "tests" / "coverlet.runsettings"
+    runsettings = ROOT.parent.parent / "src" / "backend" / "tests" / "coverlet.runsettings"
     exclusion_value = ET.parse(runsettings).findtext(
         ".//DataCollector[@friendlyName='XPlat code coverage']/Configuration/Exclude"
     )

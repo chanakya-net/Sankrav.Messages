@@ -1,295 +1,89 @@
-# MessageBridge
+# Sankrav Messages
 
-The [Phase 3 runbook](docs/phase-3.md) covers delivery history, signed callbacks, status publication and controlled test recovery.
+Sankrav Messages is a messaging service for products that need to send WhatsApp messages and email confirmations. It provides a typed publisher for product applications, a queued delivery worker, and an operator dashboard for managing templates, delivery and access. Products choose their recipients and supply their messages or links.
 
-The [Phase 2 guide](docs/phase-2.md) covers the private local operator dashboard, shared utility templates, typed publisher, attachment registry, product links and rollback. See [local verification](docs/phase-2-verification.md) before enabling any test assets.
+## Features
 
-WhatsApp and email confirmation messaging service built with .NET 11, RabbitMQ, and PostgreSQL.
+- **Messaging integration:** typed .NET publisher and versioned Protobuf contracts, with direct RabbitMQ publishing or an EF Core outbox for transactional delivery.
+- **WhatsApp templates and delivery:** manage utility templates and product access, submit messages, inspect delivery history and process provider callbacks.
+- **Reliability:** retries, idempotency, recovery tools, health checks and observability.
+- **Operations:** dashboard reporting, application and budget controls, and delivery monitoring.
+- **Operator access:** sign-in and MFA through Sankrav Identity, with locally controlled Admin and Template Manager permissions and invitations.
 
-## Quick Start
+WhatsApp delivery supports disabled, simulated and allowlisted MetaTest modes; MetaLive remains locked. Email delivery is simulated. The local simulation does not send real WhatsApp messages.
 
-### Prerequisites
+## Dependencies
 
-- **.NET 11 SDK (11.0.101 or a later 11.0.1xx patch)** (required)
-- **Git** (required)
-- **Node.js 24.15+ (24.x) and Bun 1.4.5** for the [Angular Admin client](src/frontend/admin/README.md) and Admin host tests
-- **Docker & Docker Compose** (optional, for local application development; integration tests use Testcontainers)
+- [Sankrav Identity](https://github.com/chanakya-net/Sankrav.Identity) provides the shared Sankrav Account, authentication, MFA and invitation services. Sankrav Messages maintains its own product access and operator roles. The Admin host uses the pinned Identity SDK packages in `eng/identity-feed`; run `sh eng/verify-identity-feed.sh` before restoring.
+- **PostgreSQL** stores application state, delivery records and the outbox. **RabbitMQ** transports messages to the worker.
+- **Meta WhatsApp Cloud API** and an approved test sender are required for real MetaTest delivery. MetaTest setup requires the appropriate provider credentials and an isolated test environment.
+- Development requires the **.NET 11 SDK** pinned in `global.json`, **Node.js 24.15+ (24.x)**, **Bun 1.4.5**, and **Docker with Compose**. Integration tests use Testcontainers. Buf is used for Protobuf checks.
 
-### Running Tests
+## Run locally
 
-**Unit tests** use the compiled dashboard for the Admin host tests. Run from the repository root.
-
-```bash
-bun install --frozen-lockfile --ignore-scripts
-bun run build
-dotnet test MessageBridge.UnitTests.slnf -c Release
-```
-
-**Integration tests** (Testcontainers-backed, ~35–50 seconds, requires Docker):
-
-```bash
-dotnet test tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj -c Release
-```
-
-### Build and quality checks
-
-Pull requests and pushes to main run read-only validation. CI builds the solution, samples, packages
-and container images, tests the code, measures coverage and scans images. It publishes no releases
-and deploys to no environments. Historical infrastructure and runbooks remain for reference.
-
-See [**Testing Guide**](docs/testing.md) for complete instructions, coverage validation, single-test filters, and CI behavior.
-
-### Local Development Setup
-
-Configure the isolated Sankrav Account issuer, exact named HTTPS origin, trust and package restore using
-[Identity federation](docs/federation.md). From the repository root, start the Angular dashboard,
-Admin API, PostgreSQL, migrations, RabbitMQ and worker together.
+The dashboard uses a separate local Sankrav Identity instance, a named HTTPS origin and scoped credentials. In the Sankrav Identity checkout, prepare the simulation first:
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.identity-sim.yml up
+export IDENTITY_PROJECT=identity-simulation
+export OPERATOR_IDENTITY_DIRECTORY="$HOME/.local/share/sankrav-messages-simulation/identity"
+bash scripts/dev/setup-local-https.sh
+docker compose -p "$IDENTITY_PROJECT" -f docker-compose.yml -f docker-compose.messages.yml --profile https up -d --build --wait
+python3 scripts/dev/prepare-messaging.py "$IDENTITY_PROJECT" sim "$OPERATOR_IDENTITY_DIRECTORY"
 ```
 
-Open [Templates](https://messages.sankrav.test:5187/templates) and select **Continue with Sankrav Account**.
-Admin accounts require independent approval. An approved Admin can invite Template Managers from
-**People and access** by email. In local simulation, open [Mailpit](http://127.0.0.1:8125) for the
-single invitation email and its verification code. Invitation acceptance, MFA and both automatic Identity receipts complete
-manager access. See the [role cutover and invitation runbook](docs/operator-roles.md) before upgrading.
+With the same environment variables, from the Sankrav Messages repository root:
 
-Use `docker compose -f docker-compose.yml -f docker-compose.identity-sim.yml up --build -d --wait` to rebuild after source changes and wait for readiness in the background.
-The migration job exits successfully. The four long-running services stay healthy.
-The Admin API simulates template operations and the worker keeps WhatsApp dispatch disabled.
-See [local development](docs/local-development.md) for operator access, ports and shutdown.
+```sh
+sh eng/verify-identity-feed.sh
+docker compose -f src/docker/docker-compose.yml -f src/docker/docker-compose.identity-sim.yml up --build -d --wait
+```
 
-For a separate real test sender, see [MetaTest setup and Send Test Message](docs/metatest.md).
-The simulation stack stays isolated from MetaTest.
+Configure local name resolution for `accounts.sankrav.test` and `messages.sankrav.test` to reach the local Identity and Sankrav Messages hosts, and trust the constrained CA created by Identity in the test browser. Enroll MFA for the synthetic account. Open [the local dashboard](https://messages.sankrav.test:5187/templates) and sign in with a synthetic Sankrav Account. The migration job should complete successfully; the Admin, worker, PostgreSQL and RabbitMQ services remain running. A first sign-in creates a pending request. An independent deployment administrator must verify the person and approve the request for the exact scope; access opens after sign-in and the Identity link and history-protection receipts are committed. From the Sankrav Messages root, inspect and approve with:
 
-## Architecture Overview
+```sh
+# Use the pending request, verified alias, exact scope, deployment actor and reason.
+docker compose -f src/docker/docker-compose.yml -f src/docker/docker-compose.identity-sim.yml exec -T admin dotnet MessageBridge.Admin.dll identity-pending
+docker compose -f src/docker/docker-compose.yml -f src/docker/docker-compose.identity-sim.yml exec -T admin dotnet MessageBridge.Admin.dll identity-approve "$REQUEST" "$ALIAS" "$SCOPE" "$DEPLOYER" "$REASON"
+docker compose -f src/docker/docker-compose.yml -f src/docker/docker-compose.identity-sim.yml exec -T admin dotnet MessageBridge.Admin.dll identity-work
+```
+
+For the default simulation the scope is `local:Simulated:` when no WABA is configured. Sign in again after approval. PostgreSQL listens on loopback port 5436, RabbitMQ on 5672 (management on 15672), the worker on 5280 and Admin on 5187. Local defaults are `dev`/`dev` for PostgreSQL and `bridge`/`bridge-local` for RabbitMQ. These defaults are for local development only. Copy `.env.example` to a private `.env` and pass `--env-file .env` before the `-f` arguments to override them. To stop while retaining volumes:
+
+```sh
+docker compose -f src/docker/docker-compose.yml -f src/docker/docker-compose.identity-sim.yml down
+```
+
+For an isolated real-message MetaTest setup, run `./eng/configure-metatest.sh` from the repository root and provide the test WABA and phone-number IDs, verified consenting recipient, and a suitably scoped temporary Meta token. In the Identity checkout, use `python3 scripts/dev/prepare-messaging.py "$IDENTITY_PROJECT" metatest "$OPERATOR_IDENTITY_DIRECTORY"` with a different private output directory for MetaTest. Configure the separate `messages-metatest-web-local` registration and its trusted `messages-meta.sankrav.test` origin. Simulation approval does not carry over. Start with `docker compose --env-file .env.metatest -f src/docker/docker-compose.metatest.yml -f src/docker/docker-compose.identity-metatest.yml up --build -d --wait`. The dashboard is at `https://messages-meta.sankrav.test:5188/templates`. Sending a test is an explicit action and can deliver a real message.
+
+## Build and test
+
+From the repository root:
+
+```sh
+sh eng/verify-identity-feed.sh
+(cd src/frontend && bun install --frozen-lockfile --ignore-scripts && bun run build)
+dotnet restore src/backend/MessageBridge.sln
+dotnet build src/backend/MessageBridge.sln -c Release --no-restore
+dotnet test src/backend/MessageBridge.UnitTests.slnf -c Release
+```
+
+The frontend build supplies the static assets used by the Admin tests. For the frontend checks and Docker-backed integration tests:
+
+```sh
+(cd src/frontend && node --test quality/*.test.mjs && bun run lint && bun run test && bun run test:ui)
+DOTNET_ENVIRONMENT=Test dotnet test src/backend/tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj -c Release
+(cd src/backend && buf lint)
+```
+
+The browser suite uses mocked API responses and requires Playwright Chromium; install it with `(cd src/frontend && bun x playwright install chromium)`. Integration tests start isolated PostgreSQL and RabbitMQ containers and require Docker. For coverage and architecture checks run `bash eng/verify-coverage.sh`, `python3 scripts/quality/dependencies.py`, `python3 -B scripts/quality/test_dependencies.py` and `bash scripts/quality/test-analyzer.sh`.
+
+## Repository layout
 
 ```text
-┌─────────────────────────────────────────────────────┐
-│  Application Code                                   │
-│  └─ IMessageBridgePublisher (DI)                    │
-└─────────────────────────────────────────────────────┘
-           │
-    ┌──────▼──────┐
-    │  Publisher  │  (DI registration, routing key setup)
-    └──────┬──────┘
-           │
-    ┌──────▼──────────────────────────┐
-    │  Transport Layer                │
-    │  ├─ Direct Mode                 │
-    │  │  └─ MassTransit/AMQP         │
-    │  └─ Outbox Mode                 │
-    │     ├─ Database Outbox Table    │
-    │     └─ Async Dispatcher         │
-    └──────┬──────────────────────────┘
-           │
-    ┌──────▼──────────────────────────┐
-    │  RabbitMQ                       │
-    │  ├─ Endpoint exchanges           │
-    │  ├─ WhatsApp Queue              │
-    │  └─ Email Confirmation Queue    │
-    └──────────────────────────────────┘
-           │
-    ┌──────▼──────────────────────────┐
-    │  Worker Service                 │
-    │  ├─ Message Handlers            │
-    │  ├─ Health Checks               │
-    │  └─ Observability               │
-    └──────────────────────────────────┘
+src/backend/   .NET solution, projects, tests, sample and Buf configuration
+src/frontend/  Angular workspace, frontend tooling and browser tests
+src/docker/    Local Compose configurations
+eng/           Build, identity feed and deployment tooling
 ```
 
-## Documentation
-
-- **[Testing Guide](docs/testing.md)** — Unit tests, integration tests, Testcontainers, coverage validation, CI behavior
-- **[Local Development](docs/local-development.md)** — Docker Compose setup for application development, service verification
-- **[Identity Federation](docs/federation.md)** — Sankrav Account registration, operator approval and recovery
-- **[Message Contracts](docs/contracts.md)** — Protobuf definitions, versioning, breaking-change checks
-- **[Publisher Guide](docs/publisher.md)** — Direct & outbox modes, registration, usage examples
-- **[Sample Client](samples/MessageBridge.SampleClient/README.md)** — Complete working example (direct & outbox)
-- **[Operations](docs/operations.md)** — Health checks, retries, error queues, idempotency, cleanup
-- **[Archived deployment notes](docs/deployment.md)** — Container configuration, CloudAMQP setup, secrets, production decisions
-
-## Publishing Messages
-
-### Direct Mode
-
-Register a MassTransit RabbitMQ bus with publisher confirmations and start it before publishing. Use the same prefix as the worker.
-
-```csharp
-services.AddMessageBridgePublisher(opts =>
-{
-    opts.DefaultTenantId = "local-test";
-    opts.EnvironmentPrefix = "local";
-    opts.ExchangeName = "messagebridge.commands";
-    opts.WhatsAppRoutingKey = "whatsapp.send";
-    opts.EmailRoutingKey = "email.confirmation";
-});
-
-var publisher = serviceProvider.GetRequiredService<IMessageBridgePublisher>();
-
-await publisher.PublishWhatsAppMessageAsync(new SendWhatsAppMessageRequest
-{
-    TenantId = "local-test",
-    PhoneNumber = "+1234567890",
-    TemplateId = "hello_world",
-    LanguageCode = "en-US"
-});
-```
-
-### Outbox Mode
-
-For durable intent, register the publisher above plus the product context and outbox services.
-
-```csharp
-services.AddDbContextFactory<AppDbContext>(opts => opts.UseNpgsql(...));
-services.AddMessageBridgeOutboxPublisher<AppDbContext>(opts =>
-{
-    opts.BatchSize = 100;
-    opts.Concurrency = 4;
-    opts.PollIntervalMilliseconds = 500;
-    opts.MaxRetryAttempts = 3;
-    opts.RetryDelayMilliseconds = 50;
-    opts.RetryBackoffMultiplier = 2.0;
-    opts.CleanupEnabled = true;
-    opts.CleanupRetentionHours = 24;
-    opts.CleanupBatchSize = 500;
-});
-```
-
-Messages are written to the outbox table atomically with your business transaction, then dispatched asynchronously by a background worker.
-
-## Key Features
-
-- **Typed API** — request DTOs validated before publish
-- **Multi-tenant** — tenant ID required on every publish call
-- **RabbitMQ** — direct and EF outbox paths share typed command routing
-- **Protobuf contracts** — versioned, breaking-change detected at build time
-- **Built-in retries** — exponential backoff with configurable limits
-- **Idempotency** — reuse the same business message ID across retries
-- **Observable** — structured logging, distributed tracing, health endpoints
-
-### Provider delivery status
-
-WhatsApp supports Disabled, Simulated and allowlisted MetaTest modes. MetaLive remains locked. Email stays simulated. See [Phase 1 verification](docs/phase-1.md) for provider evidence, rollback and retention.
-
-## Important Security Notes
-
-⚠️ **Credentials & Secrets**
-
-- **Never commit credentials** to version control (`.gitignore` protects `.env` files)
-- **Local development** uses placeholder credentials (`bridge/bridge-local` for RabbitMQ, `dev/dev` for PostgreSQL)
-- **CloudAMQP credentials** → use a secrets provider (e.g. Azure Key Vault, Kubernetes Secrets, environment variables)
-- **Credential rotation** → update secrets in your provider; running instances must restart to pick up new values
-- **No credential logging** — the framework never logs connection strings, tokens, or sensitive payload data
-
-The [deployment notes](docs/deployment.md) describe the previous production configuration.
-
-## Project Structure
-
-```text
-├── src/
-│   ├── MessageBridge.Contracts/          # Protobuf definitions
-│   ├── MessageBridge.Domain/             # Business logic (dependency-free)
-│   ├── MessageBridge.Application/        # Use cases & handlers
-│   ├── MessageBridge.Infrastructure/     # RabbitMQ, PostgreSQL, outbox
-│   ├── MessageBridge.Publisher/          # Public NuGet package
-│   └── MessageBridge.Worker/             # Hosted Worker Service
-├── samples/
-│   └── MessageBridge.SampleClient/       # Example usage (direct & outbox)
-├── tests/
-│   ├── MessageBridge.*.Tests/            # Unit tests per module
-│   └── MessageBridge.IntegrationTests/   # End-to-end tests
-├── docs/                                 # Developer & operations guides
-├── docker-compose.yml                    # Local dev services
-├── MessageBridge.sln                     # Solution file
-└── README.md                             # This file
-```
-
-## Building & Testing
-
-### Build
-
-```bash
-dotnet build MessageBridge.sln
-```
-
-### Run All Tests
-
-```bash
-dotnet test MessageBridge.sln
-```
-
-### Run Tests by Category
-
-```bash
-# Unit tests only
-dotnet test tests/MessageBridge.Domain.Tests/MessageBridge.Domain.Tests.csproj --filter Category=Unit --logger "console;verbosity=detailed"
-
-# Integration tests only (requires a running Docker daemon; Testcontainers starts its own services)
-dotnet test tests/MessageBridge.IntegrationTests/MessageBridge.IntegrationTests.csproj
-```
-
-### Run the Sample Client
-
-```bash
-dotnet run --project samples/MessageBridge.SampleClient/MessageBridge.SampleClient.csproj
-```
-
-### Documentation Validation
-
-```bash
-markdownlint README.md docs/*.md samples/MessageBridge.SampleClient/README.md
-lychee README.md docs/*.md samples/MessageBridge.SampleClient/README.md
-```
-
-Use the markdown and link checks above before publishing doc-only changes.
-
-## Commands Reference
-
-| Command | Purpose |
-| --- | --- |
-| `docker compose -f docker-compose.yml -f docker-compose.identity-sim.yml up --build -d --wait` | Start the local stack |
-| `docker compose down` | Stop services |
-| `docker compose ps` | Check service status & health |
-| `dotnet build MessageBridge.sln` | Compile all projects |
-| `dotnet test MessageBridge.sln` | Run all tests |
-| `dotnet publish src/MessageBridge.Worker -c Release` | Build worker for deployment |
-| `buf lint` | Check protobuf contract syntax |
-| `buf breaking --against '.git#branch=main'` | Detect breaking contract changes |
-
-## Troubleshooting
-
-**Build fails with "project not found"**
-→ Ensure Docker Compose is running: `docker compose ps`
-
-**RabbitMQ management UI unreachable**
-→ Check container: `docker compose logs rabbitmq`
-
-**PostgreSQL connection timeout**
-→ Wait 10–15 seconds for health check, then retry. Check logs: `docker compose logs postgres`
-
-**Tests fail with "address already in use"**
-→ Ports 5436, 5672, 15672, 5280 in use. Run `lsof -i :5436` (macOS/Linux) or `netstat -ano | findstr :5436` (Windows)
-
-## Contributing
-
-- Follow [Clean Architecture](https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html)
-- Keep modules focused & dependency-free where possible
-- Always write tests before implementation (red → green → refactor)
-- Verify contract changes: `buf breaking --against '.git#branch=main'`
-
-## Package Distribution
-
-**MessageBridge.Publisher** is published to a private NuGet feed. See [Deployment](docs/deployment.md) for feed configuration.
-
-## Next Steps
-
-- [Set up local development](docs/local-development.md)
-- [Review message contracts](docs/contracts.md)
-- [Run the sample client](samples/MessageBridge.SampleClient/README.md)
-- [Deploy to production](docs/deployment.md)
-
-## License
-
-See [LICENSE](LICENSE) file.
+See the [sample client](src/backend/samples/MessageBridge.SampleClient/README.md) for publisher examples.
