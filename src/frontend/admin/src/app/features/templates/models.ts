@@ -14,7 +14,44 @@ export interface Button {
   limit: number;
 }
 
+export type Category = 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
+
+export interface Authentication {
+  libraryTemplateName?: string | null;
+  fixedPurpose?: string | null;
+  copyButtonText?: string | null;
+  otpType?: 'COPY_CODE' | 'ONE_TAP' | 'ZERO_TAP';
+  supportedApps?: { packageName: string; signatureHash: string }[];
+  autofillText?: string | null;
+  zeroTapTermsAccepted?: boolean;
+  deliverySeconds?: number | null;
+  securityRecommendation: boolean;
+  expirationMinutes: number | null;
+}
+
+export function otpAction(otp: Authentication): string {
+  if (otp.otpType === 'ZERO_TAP') return 'Zero-tap autofill';
+  if (otp.otpType === 'ONE_TAP') return otp.autofillText?.trim() || 'Autofill';
+  return otp.copyButtonText?.trim() || 'Copy code';
+}
+
+export interface LibraryItem {
+  name: string;
+  category: 'AUTHENTICATION' | 'UTILITY';
+  topic: string;
+  useCase: string;
+  industries: string[];
+  header: string;
+  body: string;
+  footer: string;
+  buttons: { type: string; label: string }[];
+  draft: Draft | null;
+}
+
 export interface Draft {
+  libraryProof?: string | null;
+  category: Category;
+  authentication?: Authentication | null;
   key: string;
   name: string;
   purpose: string;
@@ -31,6 +68,8 @@ export interface Draft {
 }
 
 export interface Provider {
+  category?: Category;
+  authentication?: Authentication | null;
   id: string;
   language: string;
   name: string;
@@ -117,6 +156,7 @@ export interface Issue {
 }
 
 export interface Detail {
+  advice?: string | null;
   revision: Revision;
   issues: Issue[];
   operation: Operation | null;
@@ -131,6 +171,7 @@ export interface Catalog {
     key: string;
     locale: string;
     variant: string;
+    category: Category;
     number: number;
     state: string;
     active: Record<string, number>;
@@ -143,8 +184,9 @@ export interface EditorData {
   draft: Draft;
   apps: string[];
   copy?: boolean;
+  library?: string;
   provider?: Provider;
-  saved?: Detail & { revisions: Summary[]; impact: Impact; history: Entry[] };
+  saved?: Detail & { revisions: Summary[]; impact: Impact };
 }
 
 export const variants = ['Text', 'Attachment', 'Image', 'SecureLink'];

@@ -36,9 +36,10 @@ public sealed partial class Accounts
         var prices = await db.Set<WhatsAppDispatch>().CountAsync(d => d.Scope == settings.Scope && d.ApplicationId == app &&
             d.State == "Blocked" && d.Reason == "PricingUnavailable");
         var rates = settings.Rules.Rates.Where(r => r.Start <= now && now < r.End && r.FreshUntil > now)
-            .Select(r => new { r.Prefix, r.Version, Price = Authorization.Quote(r) })
+            .Select(r => new { r.Category, r.Prefix, r.Version, Price = Authorization.Quote(r) })
             .Select(r => new
             {
+                r.Category,
                 r.Prefix,
                 r.Version,
                 r.Price,

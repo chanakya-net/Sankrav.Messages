@@ -1,71 +1,89 @@
 @let pageData = state.page();
-@switch (pageData.kind) {
-  @case ('loading') {
-    @if (session.pending()) { <p class="muted" role="status">Loading templates…</p> }
-  }
-  @case ('list') {
-    <section class="stack" [attr.inert]="session.pending() ? '' : null">
+@if (state.list(); as list) {
+    <section class="stack harbour-catalog"
+      [attr.aria-hidden]="pageData.kind === 'list' ? null : 'true'" [attr.inert]="session.pending() || pageData.kind !== 'list' ? '' : null">
       <div class="mb-page-header">
-        <div class="mb-page-header__copy">
-          <h1>Templates</h1>
-          <p class="mb-page-header__meta">WhatsApp utility revisions, Meta approval state, and product grants</p>
-        </div>
         <div class="actions">
+          <h1>Templates</h1>
+          <span class="muted">{{ list.catalog.rows.length }}{{ list.catalog.more ? '+' : '' }} {{ list.catalog.rows.length === 1 ? 'template' : 'templates' }}</span>
+        </div>
+        <div class="actions catalog-actions">
           @if (session.can('Provider')) {
-            <button type="button" id="import" (click)="catalog.inventory()">
+            <button brnButton type="button" id="import" aria-label="Import from Meta" class="ghost" (click)="catalog.inventory()">
               <svg lucideDownload [size]="15" aria-hidden="true" />
-              <span>Import from Meta</span>
+              <span>Import<span class="wide"> from Meta</span></span>
             </button>
           }
           @if (session.can('Author')) {
-            <button type="button" id="new" class="primary" (click)="catalog.create()">+ New utility template</button>
+            <button brnButton type="button" id="library" aria-label="Browse Meta library" (click)="session.clear(); state.show({ kind: 'library', otp: false })">
+              <svg lucideBookOpen [size]="15" aria-hidden="true" />
+              <span><span class="wide">Browse Meta </span>library</span>
+            </button>
+            <button brnButton type="button" id="new" class="primary" (click)="catalog.create()">
+              <svg lucidePlus [size]="15" aria-hidden="true" /> New template
+            </button>
           }
         </div>
       </div>
-
-      @if (session.can('Test') && session.account()?.testRecipient) { <mb-test-message /> }
-
-      <form #filtersForm class="mb-toolbar" (submit)="$event.preventDefault(); apply(filtersForm)">
-        <div class="mb-toolbar__row">
-          <label class="mb-toolbar__field">Search<input name="search" placeholder="Key or name" [value]="pageData.query['search'] ?? ''"></label>
-          @for (filter of filters(); track filter.key) {
-            <label class="mb-toolbar__field"><span class="capitalize">{{ filter.key }}</span>
-              <select [name]="filter.key">
-                <option value="">All</option>
-                @for (item of filter.values; track item) {
-                  <option [value]="item" [selected]="pageData.query[filter.key] === item">{{ item }}</option>
-                }
-              </select>
-            </label>
-          }
-          <div class="mb-toolbar__actions">
-            <button type="button" class="ghost" (click)="filtersForm.reset(); catalog.list({}, true)">Clear filters</button>
-            <button type="submit" class="primary"><svg lucideSearch [size]="15" aria-hidden="true" /> Apply filters</button>
+      <div class="panel panel--flush catalog-sheet">
+        <form #filtersForm (submit)="$event.preventDefault(); apply(filtersForm)">
+          <div class="catalog-bar">
+            <div class="catalog-states" role="group" aria-label="Filter by status">
+              @for (status of statuses; track status) {
+                <button brnButton type="button" [attr.aria-pressed]="(list.query['status'] || '') === status"
+                  (click)="apply(filtersForm, status)">{{ status === 'Pending' ? 'In review' : status || 'All' }}</button>
+              }
+            </div>
+            <div class="catalog-tools">
+              <button brnButton type="button" [attr.aria-expanded]="expanded()" (click)="expanded.set(!expanded())">
+                <svg lucideListFilter [size]="15" aria-hidden="true" /> Filters{{ hasFilters() ? ' •' : '' }}
+              </button>
+              <label class="catalog-search"><span class="sr-only">Search</span>
+                <input type="search" name="search" placeholder="Search templates" [value]="list.query['search'] || ''">
+                <button type="submit" aria-label="Search templates"><svg lucideSearch [size]="16" aria-hidden="true" /></button>
+              </label>
+            </div>
           </div>
-        </div>
-      </form>
-
-      <div class="panel stack">
-        @if (pageData.catalog.rows.length) {
+          <div class="catalog-options" [hidden]="!expanded()">
+            @for (filter of filters(); track filter.key) {
+              <label><span class="capitalize">{{ filter.key }}</span>
+                <select [name]="filter.key" [value]="list.query[filter.key] || ''">
+                  <option value="">All</option>
+                  @for (item of filter.values; track item) {
+                    <option [value]="item" [selected]="list.query[filter.key] === item">{{ item }}</option>
+                  }
+                </select>
+              </label>
+            }
+            <div class="actions">
+              <button type="button" class="ghost" (click)="filtersForm.reset(); catalog.list({}, true)">Clear filters</button>
+              <button type="submit" class="primary">Apply filters</button>
+            </div>
+          </div>
+        </form>
+        @if (list.catalog.rows.length) {
           <div class="mb-table-wrap">
             <table>
               <thead>
                 <tr>
                   <th>Template</th>
-                  <th>Locale and variant</th>
-                  <th>Latest revision</th>
-                  <th>Active by application</th>
+                  <th>Category</th>
+                  <th>Format</th>
+                  <th>Status</th>
+                  <th>Applications</th>
                   <th>Last sync</th>
+                  @if (canTest(session.account())) { <th><span class="sr-only">Actions</span></th> }
                 </tr>
               </thead>
               <tbody>
-                @for (row of pageData.catalog.rows; track row.id) {
+                @for (row of list.catalog.rows; track row.id) {
                   <tr>
                     <td>
                       <button type="button" #link class="link" [attr.data-id]="row.id"
                         (click)="state.remember(row.id); catalog.open(row.id)">{{ row.name }}</button>
-                      <br><small>{{ row.key }}</small>
+                      <small>{{ row.key }}</small>
                     </td>
+                    <td data-label="Category" class="category">{{ row.category[0] }}{{ row.category.slice(1).toLowerCase() }}</td>
                     <td data-label="Format">{{ row.locale }} ({{ row.variant }})</td>
                     <td data-label="Latest" class="sk-num">
                       <span>v{{ row.number }} </span>
@@ -74,13 +92,22 @@
                         [class.good]="row.state === 'Approved'"
                         [class.bad]="row.state === 'Rejected' || row.state === 'Disabled'"
                         [class.warn]="row.state === 'Paused' || row.state === 'Pending'"
-                      >{{ row.state }}</span>
+                      >{{ row.state === 'Pending' ? 'In review' : row.state }}</span>
                     </td>
                     <td data-label="Active">{{ active(row.active) }}</td>
                     <td data-label="Sync">
                       <small>{{ time(row.observed) }}</small>
                       @if (row.stale) { <span class="pill warn">Stale</span> }
                     </td>
+                    @if (canTest(session.account())) {
+                      <td class="catalog-test">
+                        @if (row.active['metatest']) {
+                          <button brnButton type="button" [attr.aria-label]="'Test ' + row.name" (click)="testRevision.emit(row.id)">
+                            <svg lucideSend [size]="14" aria-hidden="true" /> Test
+                          </button>
+                        }
+                      </td>
+                    }
                   </tr>
                 }
               </tbody>
@@ -89,7 +116,7 @@
         } @else {
           <div class="mb-empty-state">
             {{ hasFilters() ? 'No matching templates. Clear filters to see all.'
-              : 'No templates yet. Create a utility template.' }}
+              : 'No templates yet. Create a template.' }}
           </div>
         }
       </div>
@@ -97,11 +124,18 @@
       <div class="mb-pagination">
         <span>Page {{ state.offset() / 25 + 1 }}</span>
         <div class="actions">
-          <button type="button" [disabled]="!state.offset()" (click)="page(-25)">Previous</button>
-          <button type="button" [disabled]="!pageData.catalog.more" (click)="page(25)">Next</button>
+          <button type="button" aria-label="Previous page" [disabled]="!state.offset()" (click)="page(-25)">Previous</button>
+          <button type="button" aria-label="Next page" [disabled]="!list.catalog.more" (click)="page(25)">Next</button>
         </div>
       </div>
     </section>
+}
+@switch (pageData.kind) {
+  @case ('loading') {
+    @if (session.pending()) { <p class="muted" role="status">Loading templates…</p> }
+  }
+  @case ('library') {
+    <mb-library [otp]="pageData.otp" />
   }
   @case ('import') {
     <section class="panel stack" [attr.inert]="session.pending() ? '' : null">
@@ -118,9 +152,14 @@
         @for (item of results; track item.id) {
           <div class="mb-ledger-item">
             <div>
+              <small>{{ item.category }}</small>
+              @if (item.category === 'AUTHENTICATION' && !item.authentication) {
+                <small>This authentication format is unsupported. Use a copy-code template.</small>
+              } @else {
               <button type="button" [attr.data-pick]="$index" (click)="catalog.create(item)">
                 Map {{ item.name }} ({{ item.language }})
               </button>
+              }
             </div>
             <pre>{{ item.components | json }}</pre>
           </div>
@@ -129,6 +168,17 @@
     </section>
   }
   @case ('editor') {
-    @for (data of [pageData.data]; track data) { <mb-editor [data]="data" /> }
+    @for (data of [pageData.data]; track data) {
+      @if (data.saved || data.copy || data.provider) {
+        <mb-editor [data]="data" />
+      } @else {
+        <dialog #wizard class="composer" aria-label="New template" (cancel)="dismiss($event)">
+          @if (!session.unavailable()) {
+            <ng-container [ngTemplateOutlet]="feedback()" />
+          }
+          <mb-editor [data]="data" />
+        </dialog>
+      }
+    }
   }
 }

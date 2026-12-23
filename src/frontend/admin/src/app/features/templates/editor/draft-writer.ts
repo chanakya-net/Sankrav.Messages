@@ -4,6 +4,10 @@ import { sampleData } from '../draft';
 import type { Detail, Draft, EditorData, Issue } from '../models';
 import { base, CatalogFacade } from '../store/catalog.facade';
 
+export function issueSummary(data: EditorData): string {
+  return data.saved?.issues.map(issue => issue.message).join(' ') ?? '';
+}
+
 @Injectable()
 export class DraftWriter {
   private readonly catalog = inject(CatalogFacade);
@@ -11,11 +15,12 @@ export class DraftWriter {
   readonly conflict = signal<Detail | null>(null);
   private readonly destroy = inject(DestroyRef);
 
-  async validate(data: EditorData, draft: Draft, file?: File): Promise<void> {
-    const result = await this.catalog.api.request<{ issues: Issue[] }>('/v1/template-preview', 'POST', draft);
-    const savedSample = data.saved?.revision.sampleType && !file;
+  async validate(data: EditorData, draft: Draft, file?: File): Promise<string | null> {
+    const result = await this.catalog.api.request<{ issues: Issue[]; advice?: string }>('/v1/template-preview', 'POST', draft);
+    const savedSample = data.saved?.revision.sampleType || file || data.provider;
     const issues = result.issues.filter(issue => issue.field !== 'sample' || !savedSample);
     if (issues.length) throw new Failure('Check these fields before submission.', 422, issues);
+    return result.advice ?? null;
   }
 
   private async attachment(data: EditorData, draft: Draft, file?: File) {

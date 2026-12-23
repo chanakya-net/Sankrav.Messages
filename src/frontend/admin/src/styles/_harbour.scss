@@ -1,0 +1,180 @@
+.mb-app-shell {
+  --sk-radius-md: .55rem;
+  --sk-touch-min: 2.45rem;
+}
+
+.mb-app-shell button {
+  font-family: var(--sk-font-body);
+  font-size: .92rem;
+}
+
+.mb-app-shell button:not(.primary, .danger, .link, .ghost, .mb-profile, .mb-nav-item),
+.mb-app-shell :is(input, select, textarea):not(:focus, [aria-invalid='true']) {
+  border-color: var(--sk-border-strong);
+}
+
+.mb-app-shell h1 { font-size: clamp(1.5rem, 2vw, 1.85rem); }
+.mb-page-header { align-items: center; }
+.catalog-actions { gap: .55rem; }
+.catalog-actions button { white-space: nowrap; }
+.catalog-actions button span:first-letter { text-transform: uppercase; }
+.catalog-sheet { border-radius: .85rem; }
+.catalog-sheet .mb-table-wrap { border: none; border-radius: 0; }
+.catalog-bar, .catalog-tools, .catalog-states, .catalog-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem;
+}
+.catalog-bar {
+  padding: 1rem;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--sk-border);
+}
+.catalog-options:not([hidden]) {
+  padding: 1rem;
+  align-items: end;
+  border-bottom: 1px solid var(--sk-border);
+}
+.catalog-options[hidden] { display: none; }
+.catalog-options label { flex: 1 1 8rem; min-width: 0; }
+.catalog-states {
+  border-radius: .6rem;
+  background: var(--sk-surface-2);
+  gap: .12rem;
+  padding: .2rem;
+}
+.catalog-states button {
+  border: 0;
+  color: var(--sk-muted);
+  font-size: .87rem;
+  background: transparent;
+  min-height: 2rem;
+  border-radius: .4rem;
+  padding: .4rem .65rem;
+  white-space: nowrap;
+}
+.catalog-states button[aria-pressed='true'], .catalog-states button:hover:not(:disabled) {
+  color: var(--sk-ink);
+  background: var(--sk-surface);
+  box-shadow: var(--sk-shadow-xs);
+}
+.catalog-search { display: block; position: relative; width: 17rem; }
+.catalog-search input { background: var(--sk-bg); padding-inline-start: 2.5rem; }
+.catalog-search button {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: transparent;
+  border: 0;
+  padding: 0 .75rem;
+  color: var(--sk-muted);
+}
+.catalog-sheet th { font-family: var(--sk-font-body); font-size: .85rem; }
+.catalog-sheet td { vertical-align: middle; font-size: .93rem; }
+.catalog-sheet td:first-child { overflow-wrap: anywhere; }
+.catalog-test { text-align: right; }
+.catalog-test button { min-height: 2rem; padding: .35rem .65rem; white-space: nowrap; }
+.catalog-sheet td:first-child small { display: block; }
+.catalog-sheet button.link { color: var(--sk-ink); text-align: left; font-size: 1rem; }
+.catalog-sheet .pill { border: 0; gap: .3rem; white-space: nowrap; }
+.catalog-sheet .pill::before {
+  content: '';
+  width: .4rem;
+  height: .4rem;
+  background: currentcolor;
+  border-radius: 50%;
+}
+
+body:has(.composer[open]) { overflow: hidden; }
+dialog.composer {
+  width: min(68rem, calc(100vw - 2.5rem));
+  max-height: min(90dvh, 60rem);
+  padding: 0;
+  border: 0;
+  overscroll-behavior: contain;
+  scroll-padding-block: 1rem 5rem;
+}
+.composer::backdrop { backdrop-filter: blur(3px); }
+.composer mb-editor > .stack { gap: 0; }
+.composer-head { padding: .95rem 1.65rem; }
+.composer .composer-head h1 { font-size: 1.3rem; }
+.composer-head button { font-size: 1.15rem; }
+.composer-steps {
+  margin: 0;
+  padding: 1rem 1.65rem;
+  background: var(--sk-bg);
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-block: 1px solid var(--sk-border);
+}
+.composer-steps li {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  font-weight: 600;
+  font-size: .9rem;
+  color: var(--sk-muted);
+}
+.composer-steps span {
+  display: grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 50%;
+  background: var(--sk-surface-3);
+}
+.composer-steps :is(.done, [aria-current]) { color: var(--sk-primary-ink); }
+.composer-steps :is(.done, [aria-current]) span {
+  background: var(--sk-primary);
+  color: var(--sk-primary-fg);
+}
+.composer .split { padding: 1.6rem 1.65rem; gap: 2rem; min-height: 27rem; }
+.composer mb-editor > .stack > small { padding: .75rem 1.65rem 0; }
+.composer .panel { padding: 0; border: none; box-shadow: none; }
+.composer aside { top: 1.5rem; gap: .7rem; }
+.composer .phone { padding: 0; border-radius: .85rem; box-shadow: none; overflow: hidden; }
+.composer .phone__header { border-radius: 0; }
+.composer .phone__chat { min-height: 13rem; border-radius: 0; }
+.composer-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: 1rem 1.65rem;
+  background: var(--sk-surface);
+  border-top: 1px solid var(--sk-border);
+  justify-content: flex-end;
+}
+.composer-actions button:first-child { margin-right: auto; }
+.composer-actions button { min-width: 6rem; }
+.composer .alert { margin: 1rem; }
+.composer mb-editor { display: block; position: relative; }
+@media (max-width: 1130px) {
+  .catalog-tools { flex: 1 1 auto; flex-wrap: nowrap; }
+  .catalog-search { flex: 1 1 auto; min-width: 0; }
+  .catalog-sheet td, .catalog-sheet th { padding-inline: .6rem; }
+}
+@media (max-width: 740px) {
+  .catalog-sheet tbody tr { border: 0; border-bottom: 1px solid var(--sk-border); margin: 0; border-radius: 0; }
+  .catalog-sheet td { padding: .2rem 0; }
+  .catalog-test:not(:has(button)) { display: none; }
+  .catalog-sheet tbody tr:last-child { border-bottom: none; }
+  .catalog-bar { padding: .8rem; gap: .8rem; }
+  .catalog-states { width: 100%; justify-content: space-between; }
+  .catalog-states button { flex: auto; padding-inline: .3rem; font-size: .82rem; }
+  .catalog-options label { flex-basis: 40%; }
+  .catalog-actions { width: 100%; gap: .4rem; }
+  .catalog-actions button { flex: auto; padding-inline: .45rem; font-size: .87rem; gap: .3rem; }
+  .catalog-actions .wide { display: none; }
+  dialog.composer { width: calc(100vw - 1rem); max-width: none; max-height: 96dvh; }
+  .composer-head, .composer-steps, .composer-actions { padding: .75rem 1rem; }
+  .composer-steps li { flex-direction: column; font-size: .78rem; gap: .2rem; }
+  .composer .split { padding: 1rem; }
+  .composer-actions { gap: .4rem; }
+  .composer-actions button { min-width: 0; padding: .45rem .65rem; font-size: .86rem; }
+}
+@media (max-width: 370px) {
+  .catalog-actions button:not(.primary) svg { display: none; }
+  .catalog-states button { font-size: .75rem; padding-inline: .2rem; }
+  .composer-actions button { padding-inline: .35rem; }
+}

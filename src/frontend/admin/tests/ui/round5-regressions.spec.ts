@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, revision, session, test } from './fixtures';
+import { navigate, expect, revision, session, test } from './fixtures';
 
 const wwwroot = join(process.cwd(), '../../backend/src/MessageBridge.Admin/wwwroot');
 
@@ -54,7 +54,7 @@ test('skip link focuses main visibly below sticky topbar without pushing history
   });
   await expect(page).toHaveURL('/overview#section-note');
 
-  await page.getByRole('button', { name: 'Templates', exact: true }).click();
+  await navigate(page, 'Templates');
   await page.locator('#new').click();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await page.locator('#body').fill('Fragment draft text');
@@ -62,7 +62,7 @@ test('skip link focuses main visibly below sticky topbar without pushing history
   await page.evaluate(() => history.go(-2));
   await page.getByRole('dialog').getByRole('button', { name: 'Stay', exact: true }).click();
   await expect(page).toHaveURL('/templates');
-  await expect(page.getByRole('heading', { name: 'New utility template' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'New template' })).toBeVisible();
   await expect(page.locator('#body')).toHaveValue('Fragment draft text');
 
   await page.evaluate(() => history.go(-2));

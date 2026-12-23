@@ -23,6 +23,8 @@ message SendUtilityCommand {
   repeated ComponentValue body_parameters = 14;
   repeated ButtonValue buttons = 15;
   Document document = 16;
+  // Absent means UTILITY for existing publishers. Must match the approved revision.
+  string template_category = 17;
 }
 
 message ComponentValue {

@@ -53,9 +53,9 @@ export class TestMessage {
     if (!saved) return '';
     const r = saved.revision;
     const age = Date.now() - Date.parse(r.observed ?? '');
-    if (r.stop || r.status !== 'Approved' || r.category !== 'UTILITY' ||
+    if (r.stop || r.status !== 'Approved' || r.category !== r.draft.category ||
       !(age >= 0 && age < (this.session.account()?.freshMinutes ?? 0) * 60000)) {
-      return 'Refresh approval for this utility revision first.';
+      return 'Refresh approval for this category and revision first.';
     }
     if (!saved.impact.rows.some(row => row.applicationId === 'metatest' && row.grant?.current === r.id)) {
       return 'Publish this revision to metatest first.';
@@ -72,12 +72,14 @@ export class TestMessage {
     const epoch = this.session.epoch();
     const r = this.saved()?.revision;
     const content = r ? 'Use the saved synthetic examples shown in the preview.' : 'Use the standard Meta greeting.';
-    const message = 'Send one real WhatsApp message to verified number ' + recipient + ' using ' + this.label() + '? ' + content;
+    const consent = r?.draft.category === 'MARKETING' ? ' Confirm the recipient opted into marketing and has not opted out.' : '';
+    const message = 'Send one real WhatsApp message to verified number ' + recipient + ' using ' + this.label() + '? ' + content + consent;
     if (!await this.dialog.ask('Send test message?', message, ['Cancel', 'Send once'], this.destroy)) return;
     if (!this.session.active(epoch, !this.destroy.destroyed)) return;
     const requestId = crypto.randomUUID();
     const body = {
-      requestId, template: r ? 'utility' : 'hello_world', revision: r?.id ?? null, version: r?.version ?? 0, confirmed: true,
+      requestId,
+      template: r ? r.draft.category.toLowerCase() : 'hello_world', revision: r?.id ?? null, version: r?.version ?? 0, confirmed: true,
     };
     await this.session.run(async () => {
       const actor = this.session.account()?.sessionId;

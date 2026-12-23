@@ -66,7 +66,7 @@ export function totpCode(secret) {
 export async function signInWithIdentity(page, origin) {
   await page.getByRole('button', { name: 'Continue with Sankrav Account', exact: true }).click()
   await completeIdentity(page, origin, testCredentials())
-  await page.getByRole('button', { name: 'Overview', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Account menu', exact: true }).waitFor()
 }
 
 export function identityOrigin() {

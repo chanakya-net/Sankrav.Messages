@@ -1,8 +1,23 @@
 import type { Route } from '@playwright/test';
 import { expect, id, path, revision, test } from './fixtures';
 
+test('older MFA permits reading template details and still protects history', async ({ page }) => {
+  const targets: string[] = [];
+  await page.route('**/v1/session/proofs', route => {
+    targets.push(route.request().postDataJSON().target);
+    return route.fulfill({ status: 409, json: { error: 'ReauthenticationRequired' } });
+  });
+  await page.goto('/templates');
+  await page.locator('[data-id]').click();
+  await expect(page.locator('#revision')).toBeVisible();
+  expect(targets).toEqual([]);
+  await page.getByRole('button', { name: 'View history' }).click();
+  await expect(page.getByRole('button', { name: 'Verify with Sankrav Account' })).toBeVisible();
+  expect(targets).toEqual([path + '/history']);
+});
+
 for (const mode of ['new', 'copy', 'edit'] as const) {
-  test(`a committed ${mode} draft exits editing if proof is required to reopen it`, async ({ page }) => {
+  test(`a committed ${mode} draft exits editing if the online check requires verification after saving`, async ({ page }) => {
     let writes = 0;
     const detail = { revision: { ...revision, status: 'Draft' }, issues: [], operation: null };
     const write = (route: Route) => {
@@ -14,13 +29,10 @@ for (const mode of ['new', 'copy', 'edit'] as const) {
     };
     await page.route('**/v1/templates', write);
     await page.route('**/v1/templates/receipt/revisions', write);
-    await page.route('**' + path, route => route.request().method() === 'PUT' ? write(route) : route.fulfill({ json: detail }));
-    await page.route('**/v1/session/proofs', route => {
-      const proof = route.request().postDataJSON();
-      if (writes > 0 && proof.target === path) {
-        return route.fulfill({ status: 409, json: { error: 'ReauthenticationRequired' } });
-      }
-      return route.fulfill({ json: { grant: 'synthetic-proof', expires: 'later' } });
+    await page.route('**' + path, route => {
+      if (route.request().method() === 'PUT') return write(route);
+      if (writes > 0) return route.fulfill({ status: 409, json: { error: 'ReauthenticationRequired' } });
+      return route.fulfill({ json: detail });
     });
     await page.goto(mode === 'new' ? '/templates' : '/templates?revision=' + id);
     if (mode === 'new') {

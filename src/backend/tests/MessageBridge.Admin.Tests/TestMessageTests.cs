@@ -66,8 +66,30 @@ public sealed class TestMessageTests
         (await browser.PostAsJsonAsync(Endpoint, request)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 
-    [Fact]
-    public async Task Utility_send_pins_the_published_revision_and_uses_saved_examples()
+    private static void AssertMessage(Draft draft, SendUtilityCommand command)
+    {
+        command.TemplateCategory.ShouldBe(draft.Category);
+        command.BodyParameters[0].Value.ShouldBe(draft.BodyFields[0].Example);
+        if (draft.Category == "AUTHENTICATION")
+        {
+            (command.ExpiresAtUtc.Seconds - command.RequestedAtUtc.Seconds).ShouldBe(60);
+        }
+    }
+
+    private static Draft Example(string category) => category == "AUTHENTICATION"
+        ? new Draft("login", "Login", "On sign-in", "en-US", "Text", "", "{{1}}", "", false, [],
+            [new("1", "Text", 15, "123456")], [], [])
+        {
+            Category = category,
+            Authentication = new(true, 1)
+        }
+        : CatalogFixtures.Receipt with { Category = category };
+
+    [Theory]
+    [InlineData("utility", "UTILITY")]
+    [InlineData("authentication", "AUTHENTICATION")]
+    [InlineData("marketing", "MARKETING")]
+    public async Task Test_send_pins_category_and_revision_and_uses_saved_examples(string template, string category)
     {
         var publisher = new Capture();
         await using var host = new AdminHost(publisher);
@@ -75,7 +97,7 @@ public sealed class TestMessageTests
         await using var scope = host.Services.CreateAsyncScope();
         var catalog = scope.ServiceProvider.GetRequiredService<TemplateCatalog>();
         var settings = scope.ServiceProvider.GetRequiredService<CatalogSettings>();
-        var draft = CatalogFixtures.Receipt;
+        var draft = Example(category);
         var revision = new Revision
         {
             Scope = settings.Scope,
@@ -85,7 +107,7 @@ public sealed class TestMessageTests
             Variant = draft.Variant,
             ProviderId = "provider",
             Status = "Approved",
-            Category = "UTILITY",
+            Category = category,
             Observed = DateTimeOffset.UtcNow,
             Draft = draft
         };
@@ -94,7 +116,7 @@ public sealed class TestMessageTests
             db.Add(revision);
             return Task.CompletedTask;
         });
-        var request = new TestRequest(Guid.NewGuid(), "utility", revision.Id, 1, true);
+        var request = new TestRequest(Guid.NewGuid(), template, revision.Id, 1, true);
         (await browser.PostAsJsonAsync(Endpoint, request)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         await catalog.PublishAsync(TestMessages.Application, draft.Key, draft.Locale,
             new Decision(revision.Id, draft.Variant, 0, "Publish", "Synthetic test", null), "alpha");
@@ -105,7 +127,7 @@ public sealed class TestMessageTests
         command.TemplateRevision.ShouldBe(7);
         command.PhoneNumber.ShouldBe(Recipient);
         command.TenantId.ShouldBe("test-shop");
-        command.BodyParameters[0].Value.ShouldBe("Demo Store");
+        AssertMessage(draft, command);
         command.MessageId.ShouldBe(request.RequestId.ToString());
         UtilityWire.Valid(command, DateTimeOffset.UtcNow).ShouldBeTrue();
         await host.UpdateAsync(async db => (await db.Set<Revision>().SingleAsync()).Observed = DateTimeOffset.UtcNow.AddDays(-1));

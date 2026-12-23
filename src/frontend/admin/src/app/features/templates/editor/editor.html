@@ -14,60 +14,95 @@
       <button (click)="catalog.open(current.revision.id)">Discard edits and open saved version</button>
     </details>
   }
-  <div class="row">
-    <button id="back" class="link" (click)="back()">← Templates</button>
-    @if (saved) {
-      <label>Revision
-        <select #revision id="revision" (change)="switchRevision(revision)">
-          @for (item of saved.revisions; track item.id) {
-            <option [value]="item.id" [selected]="item.id === saved.revision.id">
-              {{ item.locale }} · {{ item.variant }} · v{{ item.number }} · {{ item.stop || item.status }}
-            </option>
-          }
-        </select>
-      </label>
-    }
-  </div>
-  <h1>{{ r ? title(r) : data().copy ? 'New revision or locale' : data().provider ? 'Map existing template' : 'New utility template' }}</h1>
+  @if (wizard) {
+    <header class="composer-head row">
+      <h1>New template</h1>
+      <button id="back" class="ghost" type="button" aria-label="Close wizard" (click)="back()">✕</button>
+    </header>
+    <ol class="composer-steps">
+      @for (label of ['Details', 'Message', 'Settings', 'Review']; track label) {
+        <li [class.done]="$index < step" [attr.aria-current]="$index === step ? 'step' : null">
+          <span>{{ $index < step ? '✓' : $index + 1 }}</span>{{ label }}
+        </li>
+      }
+    </ol>
+  } @else {
+    <div class="row">
+      <button id="back" class="link" (click)="back()">← Templates</button>
+      @if (saved) {
+        <label>Revision
+          <select #revision id="revision" (change)="switchRevision(revision)">
+            @for (item of saved.revisions; track item.id) {
+              <option [value]="item.id" [selected]="item.id === saved.revision.id">
+                {{ item.locale }} · {{ item.variant }} · v{{ item.number }} · {{ item.stop || item.status }}
+              </option>
+            }
+          </select>
+        </label>
+      }
+    </div>
+    <h1>{{ r ? title(r) : data().copy ? 'New revision or locale' : data().provider ? 'Map existing template' : 'New template' }}</h1>
+  }
+  @if (data().library) {
+    <small>From the Meta library · {{ data().library }} · {{ d.authentication ? 'Preset wording' : 'Editable copy' }}</small>
+  }
   @if (saved) { <mb-review id="review" [detail]="saved" (duplicate)="copy()" /> }
   @if (saved && session.can('Test') && session.account()?.testRecipient) { <mb-test-message [saved]="saved" /> }
   <div class="split">
     <form ngNoForm id="edit" class="panel stack" (submit)="$event.preventDefault(); !locked && (wizard && !review ? steps.move(1, heading) : save())">
       <div class="row">
         <h2 #heading tabindex="-1">
-          @if (wizard) { <small class="editor-step">Step {{ step + 1 }} of {{ steps.titles.length }}</small> }
+          @if (wizard) { <small class="sr-only editor-step">Step {{ step + 1 }} of {{ steps.titles.length }}</small> }
           {{ wizard ? steps.titles[step] : 'Template details' }}
         </h2>
         <button #jump type="button" class="link" (click)="panel.focus()">Jump to preview ↓</button>
       </div>
       <fieldset class="stack" [class.editor-group]="wizard" [disabled]="!!locked" (input)="changed()">
         <fieldset class="stack editor-group" data-step="0" [hidden]="wizard && step !== 0" [disabled]="wizard && step !== 0">
+          <mb-editor-field field="category" label="Message category">
+            Choose the reason for sending. Each template ID uses one category across all its languages and revisions.
+            <select id="category" aria-describedby="category-help category-note" [ngModel]="d.category"
+              (ngModelChange)="categoryChanged($event)" [disabled]="!!r || !!data().copy || !!data().provider || !!data().library">
+              <option value="UTILITY">Utility — service updates</option>
+              <option value="AUTHENTICATION">Authentication — one-time passwords (OTP)</option>
+              <option value="MARKETING">Marketing — offers and announcements</option>
+            </select>
+          </mb-editor-field>
+          <small id="category-note">
+            @switch (d.category) {
+              @case ('AUTHENTICATION') { Choose a standard code or include what the code is for. Your app issues and verifies each code. }
+              @case ('MARKETING') { For people who opted in to promotions. Include a way to opt out and respect their choice. }
+              @default { Use for a specific order, account or service update. Choose Marketing if you include an offer. }
+            }
+          </small>
           <div class="grid">
             <mb-editor-field field="key" label="Template ID">
               Apps use this ID to find the template across languages and versions. Use lowercase letters with single
               underscores between words, up to 64 characters. You can’t change it after saving.
-              <input id="key" aria-describedby="key-help" placeholder="payment_receipt" maxlength="64"
+              <input id="key" aria-describedby="key-help" [placeholder]="d.authentication ? 'login_code' : d.category === 'MARKETING' ? 'summer_sale' : 'payment_receipt'" maxlength="64"
                 [(ngModel)]="d.key" [disabled]="!!r || !!data().copy">
             </mb-editor-field>
             <mb-editor-field field="name" label="Display name">
               Give your team a name they’ll recognise in the template list. Customers won’t see it in the message.
-              <input id="name" aria-describedby="name-help" placeholder="Payment receipt" maxlength="100" [(ngModel)]="d.name">
+              <input id="name" aria-describedby="name-help" [placeholder]="d.authentication ? 'Login code' : d.category === 'MARKETING' ? 'Summer sale' : 'Payment receipt'" maxlength="100" [(ngModel)]="d.name">
             </mb-editor-field>
           </div>
           <mb-editor-field field="purpose" label="Who sends this message and when?">
             Name the business and describe the customer action that triggers this message.
             You’ll write the actual WhatsApp message in the Message section.
-            <input id="purpose" aria-describedby="purpose-help" placeholder="Demo Store confirms a payment."
+            <input id="purpose" aria-describedby="purpose-help" [placeholder]="d.authentication ? 'A customer requests a login code.' :
+                d.category === 'MARKETING' ? 'Demo Store announces a sale to subscribers.' : 'Demo Store confirms a payment.'"
               maxlength="240" [(ngModel)]="d.purpose">
           </mb-editor-field>
           <div class="grid">
             <mb-editor-field field="locale" label="Message language">
               Choose the language you’ll write in. This won’t translate your text.
               WhatsApp language code: {{ d.locale.replace('-', '_') }}.
-              <select id="locale" aria-describedby="locale-help" [(ngModel)]="d.locale" [disabled]="!!r">
+              <select id="locale" aria-describedby="locale-help" [(ngModel)]="d.locale" [disabled]="!!r || !!d.libraryProof">
                 @for (locale of session.account()?.locales; track locale) { <option [value]="locale">{{ language(locale) }}</option> }
               </select>
             </mb-editor-field>
+            @if (!d.authentication) {
             <mb-editor-field field="variant" label="Message format">
               Choose text for a simple update, PDF for a document or image for a photo. A secure link needs one
               website button so customers can open the document online.
@@ -75,9 +110,27 @@
                 @for (variant of variants; track variant) { <option [value]="variant">{{ formats[variant] }}</option> }
               </select>
             </mb-editor-field>
+            } @else {
+              @if (d.libraryProof) {
+                <div class="stack"><strong>OTP format</strong><span>{{ d.authentication.libraryTemplateName }}</span></div>
+              } @else {
+                <mb-editor-field field="otpFormat" label="OTP format">
+                  Choose a standard code or include a purpose such as vehicle pickup or estimate approval.
+                  <select id="otpFormat" aria-describedby="otpFormat-help" [disabled]="!!data().provider || !!data().library"
+                    [ngModel]="d.authentication.libraryTemplateName || 'copy'"
+                    (ngModelChange)="draft.set(otpDraft(d, $event !== 'copy')); changed()">
+                    <option value="copy">Standard verification code</option>
+                    <option value="verify_otp_usecase">Code with purpose (Meta library)</option>
+                  </select>
+                </mb-editor-field>
+              }
+            }
           </div>
         </fieldset>
         <fieldset class="stack editor-group" data-step="1" [hidden]="wizard && step !== 1" [disabled]="wizard && step !== 1">
+          @if (d.authentication) {
+            <mb-otp class="stack" [draft]="d" (changed)="changed()" />
+          } @else {
           <mb-editor-field field="style" label="How to mark changing details">
             Variables let your app fill in details like a payment amount for each customer.
             Use a name or number for each detail. Numbered variables start at 1 and follow the order in the message.
@@ -108,11 +161,16 @@
           }
           @let warning = locked || data().provider ? '' : view().warning;
           <mb-editor-field field="body" label="Message text">
-            Write the update customers will receive in up to 1,024 characters. Keep it specific to their transaction.
-            Leave out promotions and put links in buttons.
+            Write up to 1,024 characters. Put links in approved website buttons.
+            @if (d.category === 'MARKETING') {
+              Describe the offer clearly, including any conditions. Send verification codes separately using Authentication.
+            } @else {
+              Keep the update specific to the customer’s transaction. Leave out promotions.
+            }
             <textarea #body maxlength="1024" id="body" [(ngModel)]="d.body"
               [attr.aria-invalid]="!!warning" [attr.aria-describedby]="warning ? 'body-help body-warning' : 'body-help'"
-              [placeholder]="d.named ? 'We received your payment of {{amount}}. Thank you!' :
+              [placeholder]="d.category === 'MARKETING' ? 'Our summer sale starts Friday. Save 20% on all bags through Sunday.' :
+                d.named ? 'We received your payment of {{amount}}. Thank you!' :
                 'We received your payment of {{1}}. Thank you!'"></textarea>
           </mb-editor-field>
           @if (warning) { <small id="body-warning" class="mb-warn-box" role="status">{{ warning }}</small> }
@@ -123,16 +181,22 @@
           <mb-variables id="bodyFields" class="stack" [fields]="d.bodyFields" (changed)="changed()" />
           <mb-editor-field field="footer" label="Footer (optional)">
             Add a short note below the message. It stays the same for everyone, so leave out variables.
-            <input id="footer" aria-describedby="footer-help" placeholder="Keep this receipt for your records." maxlength="60"
+            <input id="footer" aria-describedby="footer-help" [placeholder]="d.category === 'MARKETING' ? 'Reply STOP to opt out.' : 'Keep this receipt for your records.'" maxlength="60"
               [(ngModel)]="d.footer">
           </mb-editor-field>
           <small>{{ 60 - d.footer.length }} footer characters remaining</small>
+          }
         </fieldset>
         <fieldset class="stack editor-group" data-step="2" [hidden]="wizard && step !== 2" [disabled]="wizard && step !== 2">
           @if (d.variant === 'SecureLink') {
             <small>For a secure link, add exactly one website button.</small>
           }
-          <mb-buttons class="stack" [buttons]="d.buttons" (changed)="changed()" />
+          @if (d.authentication; as otp) {
+            <h3>{{ otpAction(otp) }}</h3>
+            <small>WhatsApp uses the verification code for this action. Change delivery settings in the message section.</small>
+          } @else {
+            <mb-buttons class="stack" [buttons]="d.buttons" (changed)="changed()" />
+          }
           <h3>Proposed applications</h3>
           @if (!locked && unavailableSuggestions(data()); as removed) {
             <small class="mb-warn-box" role="status">Saving will remove unavailable applications from suggestions ({{ removed }}).</small>
@@ -148,24 +212,23 @@
         @if (wizard && review) {
           <div class="stack">
             <div><strong>{{ d.name || 'No display name' }}</strong> ({{ d.key || 'No template ID' }})</div>
-            <div>{{ d.purpose || 'No transaction purpose' }}</div>
-            <div>{{ language(d.locale) }} · {{ formats[d.variant] }} · {{ d.named ? 'Named' : 'Numbered' }} variables</div>
+            <div>{{ d.purpose || 'No message purpose' }}</div>
+            <div>{{ d.category }} · {{ language(d.locale) }} · {{ d.authentication?.libraryTemplateName || (d.authentication ? 'Standard code' : formats[d.variant]) }}
+              @if (d.authentication?.libraryTemplateName) {
+                · {{ d.authentication?.fixedPurpose || 'App supplies the message values' }}
+              }
+              @if (d.authentication; as otp) { · {{ otpAction(otp) }} · Delivery timeout {{ otp.deliverySeconds ?? 600 }} seconds }
+              @else { · {{ d.named ? 'Named' : 'Numbered' }} variables }
+            </div>
             <div>Proposed applications: {{ d.proposed.join(', ') || 'None' }}</div>
             <small>Check the phone preview before saving. Saving a draft does not submit it to Meta.</small>
           </div>
         }
       </fieldset>
-      @if (!locked) {
+      @if (!locked && !wizard) {
         <div class="actions">
-          @if (wizard && step > 0) {
-            <button type="button" (click)="steps.move(-1, heading)">Back</button>
-          }
-          @if (wizard && !review) {
-            <button type="submit" class="primary">Next</button>
-          } @else {
-            <button type="submit" class="primary" id="save">{{ data().provider ? 'Import mapping' : 'Save draft' }}</button>
-            <button type="button" id="validate" (click)="validate(panel)">Validate</button>
-          }
+          <button type="submit" class="primary" id="save">{{ data().provider ? 'Import mapping' : 'Save draft' }}</button>
+          <button type="button" id="validate" (click)="validate(panel)">Validate</button>
         </div>
       }
     </form>
@@ -194,7 +257,7 @@
             <strong>{{ view().media ? file?.name || r?.sampleType || d.variant : view().header }}</strong>
             {{ view().body || 'Your message will appear here.' }}
             <span class="bubble__meta">
-              <small>{{ d.footer }}</small>
+              <small>{{ view().footer }}</small>
               <span class="bubble__time" aria-hidden="true">
                 17:42
                 <svg class="bubble__ticks" width="14" height="10" viewBox="0 0 18 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -203,6 +266,10 @@
                 </svg>
               </span>
             </span>
+            @if (d.authentication; as otp) {
+              @if (otp.otpType === 'ZERO_TAP') { <small>Automatic on eligible Android devices</small> }
+              @else { <div class="bubble__action">{{ otpAction(otp) }}</div> }
+            }
             @for (button of d.buttons; track button) { <div class="bubble__action">{{ button.label || button.type }}</div> }
           </div>
         </div>
@@ -212,6 +279,20 @@
       <div id="issues" role="status">{{ issues() }}</div>
     </aside>
   </div>
+  @if (wizard && !locked) {
+    <footer class="actions composer-actions">
+      <button class="ghost" type="button" (click)="back()">Cancel</button>
+      @if (step > 0) {
+        <button type="button" (click)="steps.move(-1, heading)">Previous</button>
+      }
+      @if (review) {
+        <button type="button" id="validate" (click)="validate(panel)">Validate</button>
+        <button type="submit" form="edit" class="primary" id="save">Save draft</button>
+      } @else {
+        <button type="submit" form="edit" class="primary">Next</button>
+      }
+    </footer>
+  }
   @if (saved && session.can('Publication')) {
     <mb-publication [saved]="saved" />
   } @else if (saved) {
@@ -229,14 +310,6 @@
         </div>
       } @empty { <p class="muted">No applications.</p> }
     </section>
-    <section class="panel stack">
-      <h2>Change history</h2>
-      @for (entry of saved.history; track $index) {
-        <div class="row">
-          <strong>{{ entry.action }} @if (entry.version !== null) { · edit {{ entry.version }} }</strong>
-          <small>{{ entry.actor }} · {{ time(entry.at) }}</small>
-        </div>
-      } @empty { <p class="muted">No changes recorded.</p> }
-    </section>
   }
+  @if (saved) { <mb-revision-history [revision]="saved.revision" /> }
 </div>

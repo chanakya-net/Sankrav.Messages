@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, revision, test } from './fixtures';
+import { navigate, expect, revision, test } from './fixtures';
 
 const wwwroot = join(process.cwd(), '../../backend/src/MessageBridge.Admin/wwwroot');
 
@@ -58,7 +58,7 @@ test('finance preserves unsaved statement JSON and usage defers delivery review'
     deliveryRequests++;
     return route.fulfill({ json: { rows: [], issues: [], asOf: revision.observed, more: false } });
   });
-  await page.getByRole('button', { name: 'Usage and history' }).click();
+  await navigate(page, 'Usage and history');
   await expect(page.getByRole('heading', { name: 'Usage and history' })).toBeVisible();
   expect(deliveryRequests).toBe(0);
   await page.getByText('Delivery review and repair').click();
@@ -67,9 +67,9 @@ test('finance preserves unsaved statement JSON and usage defers delivery review'
 
 test('rejected Back preserves preceding history entry', async ({ page }) => {
   await page.goto('/applications');
-  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  await navigate(page, 'Overview');
   await expect(page).toHaveURL('/overview');
-  await page.getByRole('button', { name: 'Templates', exact: true }).click();
+  await navigate(page, 'Templates');
   await page.locator('#new').click();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await page.locator('#body').fill('Unsaved draft text');

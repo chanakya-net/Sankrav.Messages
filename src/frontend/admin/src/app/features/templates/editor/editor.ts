@@ -4,22 +4,24 @@ import { TestMessage } from '../test-message';
 import { JsonPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, linkedSignal, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { time } from '../../../shared/time';
+import { RevisionHistory } from './revision-history';
 import { Dialog } from '../../../shared/dialog';
-import { editorDraft, fields, preview, title, unavailableSuggestions } from '../draft';
-import { variants, type EditorData } from '../models';
+import { authenticationDraft, editorDraft, fields, title, unavailableSuggestions } from '../draft';
+import { otpAction, variants, type Category, type Draft, type EditorData } from '../models';
 import { Publication } from '../publication/publication';
 import { CatalogFacade } from '../store/catalog.facade';
 import { Buttons } from './buttons';
-import { DraftWriter } from './draft-writer';
+import { DraftWriter, issueSummary } from './draft-writer';
 import { EditorField, languageName } from './editor-field';
 import { Review } from './review';
+import { messagePreview } from '../message-preview';
+import { Otp } from './otp';
 import { Variables } from './variables';
 
 @Component({
   selector: 'mb-editor',
   providers: [DraftWriter],
-  imports: [EditorField, TestMessage, Buttons, FormsModule, JsonPipe, Variables, Review, Publication],
+  imports: [RevisionHistory, Otp, EditorField, TestMessage, Buttons, FormsModule, JsonPipe, Variables, Review, Publication],
   templateUrl: './editor.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -33,31 +35,50 @@ export class Editor {
   readonly draft = linkedSignal(() => editorDraft(this.data()));
   readonly unavailableSuggestions = unavailableSuggestions;
   readonly variants = variants;
+  readonly otpDraft = authenticationDraft;
+  readonly otpAction = otpAction;
   readonly formats: Record<string, string> = {
     Text: 'Text only', Image: 'Image', Attachment: 'PDF attachment', SecureLink: 'Secure link',
   };
   readonly language = languageName;
   readonly title = title;
-  readonly time = time;
   readonly writer = inject(DraftWriter);
   readonly editTick = signal(0);
-  readonly issues = linkedSignal(() => this.data().saved?.issues.map(issue => issue.message).join(' ') ?? '');
+  readonly issues = linkedSignal(() => issueSummary(this.data()));
   readonly view = computed(() => {
     this.editTick();
     const d = this.draft();
-    return {
-      media: ['Image', 'Attachment'].includes(d.variant),
-      header: preview(d.header, d.headerFields),
-      body: preview(d.body, d.bodyFields),
-      warning: bodyWarning(d.body, d.named),
-    };
+    return { ...messagePreview(d), warning: d.authentication ? '' : bodyWarning(d.body, d.named) };
   });
   file?: File;
+
+  private previousMessage?: { draft: Draft; file?: File };
+  private previousOtp?: Draft;
+
+  categoryChanged(category: Category): void {
+    const current = this.draft();
+    if (current.category === category) return;
+    if (category === 'AUTHENTICATION') {
+      this.previousMessage = { draft: current, file: this.file };
+      this.file = undefined;
+      const otp = authenticationDraft(current);
+      this.draft.set({ ...otp, authentication: this.previousOtp?.authentication ?? otp.authentication,
+        body: this.previousOtp?.body ?? otp.body, bodyFields: this.previousOtp?.bodyFields ?? otp.bodyFields });
+    } else if (current.category === 'AUTHENTICATION' && this.previousMessage) {
+      this.previousOtp = current;
+      this.file = this.previousMessage.file;
+      const { key, name, purpose, locale, proposed } = current;
+      this.draft.set({ ...this.previousMessage.draft, category, key, name, purpose, locale, proposed });
+    } else {
+      this.draft.set({ ...current, category });
+    }
+    this.changed();
+  }
 
   changed(): void {
     const draft = this.draft();
     draft.headerFields = fields(draft.header, draft.headerFields);
-    draft.bodyFields = fields(draft.body, draft.bodyFields);
+    if (!draft.authentication) draft.bodyFields = fields(draft.body, draft.bodyFields);
     this.editTick.set(this.editTick() + 1);
     this.session.dirtyState(true);
     this.issues.set('Unsaved changes. Save before submission.');
@@ -125,8 +146,8 @@ export class Editor {
 
   validate(panel: HTMLElement): void {
     void this.session.run(async () => {
-      await this.writer.validate(this.data(), this.draft(), this.file);
-      this.issues.set('Local checks passed. Meta reviews content after submission.');
+      const advice = await this.writer.validate(this.data(), this.draft(), this.file);
+      this.issues.set('Local checks passed. ' + (advice || 'Meta reviews content after submission.'));
       requestAnimationFrame(() => panel.focus());
     });
   }

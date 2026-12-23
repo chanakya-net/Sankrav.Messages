@@ -13,7 +13,7 @@ export interface Registry {
 }
 export interface Budget {
   period: Allocation | null; nextReset: string | null; pricingUnavailable: number;
-  rates: {prefix: string; price: string; version: string; remaining: number | null; insufficient: boolean}[];
+  rates: {category: string; prefix: string; price: string; version: string; remaining: number | null; insufficient: boolean}[];
   oldestReservations: {dispatchId: string; attempt: number; amount: string; created: string; period?: string}[];
 }
 export interface Entry {

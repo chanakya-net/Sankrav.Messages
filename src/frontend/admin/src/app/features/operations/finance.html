@@ -89,7 +89,7 @@
             @for (r of info.rates; track $index) {
               <div class="mb-list-row">
                 <div>
-                  <strong>{{ r.prefix }}</strong>&nbsp;<small>({{ r.version }})</small>
+                  <strong>{{ r.category }} · {{ r.prefix }}</strong>&nbsp;<small>({{ r.version }})</small>
                   <br><small class="sk-num">{{ money(r.price) }} per message</small>
                 </div>
                 <span class="pill" [class.bad]="r.insufficient" [class.good]="!r.insufficient && r.remaining !== null">

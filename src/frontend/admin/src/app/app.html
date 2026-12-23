@@ -4,65 +4,59 @@
   <div class="mb-app-shell">
     <header class="mb-topbar" #topbar>
       <div class="mb-topbar__inner">
-        <div class="mb-topbar__context">
-          <span class="mb-topbar__section">{{ sectionTitle() }}</span>
-          @if (state.label()) {
-            <span class="pill accent mb-scope-pill" [attr.title]="state.label()">{{ state.label() }}</span>
-          }
-        </div>
-        <div class="mb-topbar__brand-mobile">
-          <img
-            class="mb-brand-logo mb-brand-logo--mobile"
-            [src]="theme.isDark() ? '/brand/logo-on-dark.svg' : '/brand/logo.svg'"
-            alt="Sankrav Messages"
-          />
+        @if (compact().matches) {
+          <button class="mb-menu-toggle" type="button" popovertarget="workspace" aria-label="Open navigation">
+            <svg lucideMenu [size]="18" aria-hidden="true" />
+          </button>
+        }
+        <div class="mb-topbar__mobile-meta">
+          <span class="pill accent mb-scope-pill" [attr.title]="state.label()">
+            @let scope = account.scope.split(':');
+            @if (scope.length > 1 && scope[0].toLowerCase() === scope[1].toLowerCase()) {
+              {{ scope.slice(1).join(' · ') }}
+            } @else {
+              {{ state.label() || (account.simulation ? 'Simulation' : 'Live WABA') }}
+            }
+          </span>
         </div>
         <div class="mb-topbar__actions">
-          <span class="mb-account-chip">
-            <svg lucideUser [size]="14" aria-hidden="true" />
-            <span>{{ account.login }}</span>
-            <strong>{{ roleLabel }}</strong>
-          </span>
-          @if (portalPage(account.accountPortal, '/Account/Devices'); as portal) {
-            <a class="mb-topbar__link" [href]="portal" target="_blank" rel="noopener noreferrer">Sign out everywhere</a>
+          @if (compact().matches && canTest(account)) {
+            <button brnButton type="button" class="primary mb-send" (click)="navigate('test-send')">
+              <svg lucideSend [size]="15" aria-hidden="true" /> Test send
+            </button>
           }
           <mb-theme-toggle />
-          <button type="button" [disabled]="state.pending()" (click)="session.signOut()">
-            <svg lucideLogOut [size]="15" aria-hidden="true" />
-            <span>Sign out on this device</span>
+          <button class="mb-profile" type="button" popovertarget="account-actions" aria-label="Account menu">
+            <span class="mb-avatar">{{ account.login.slice(0, 2).toUpperCase() }}</span>
+            <span class="mb-login">{{ account.login }}</span>
+            <svg lucideChevronDown [size]="14" aria-hidden="true" />
           </button>
+          <div id="account-actions" class="mb-account" popover="auto" #profile>
+            <div class="actions">
+              <svg lucideUser [size]="16" aria-hidden="true" />
+              <strong>{{ roleLabel }}</strong>
+              @if (compact().matches) { <span>{{ account.login }}</span> }
+            </div>
+            @if (portalPage(account.accountPortal, '/Account/Devices'); as portal) {
+              <a [href]="portal" target="_blank" rel="noopener noreferrer">Sign out everywhere</a>
+            }
+            <button type="button" [disabled]="state.pending()" (click)="profile.hidePopover(); session.signOut()">
+              <svg lucideLogOut [size]="15" aria-hidden="true" /> Sign out on this device
+            </button>
+          </div>
         </div>
-      </div>
-      <div class="mb-topbar__mobile-meta">
-        <span
-          class="pill accent mb-scope-pill"
-          [attr.title]="state.label() || (account.simulation ? 'Simulation' : 'Live WABA')"
-        >{{ state.label() || (account.simulation ? 'Simulation' : 'Live WABA') }}</span>
-        <span class="mb-topbar__mobile-login">{{ account.login }}</span>
-        <strong>{{ roleLabel }}</strong>
       </div>
     </header>
-
-    <aside class="mb-sidebar" aria-label="Workspace navigation">
+    <aside #drawer id="workspace" class="mb-sidebar" [attr.popover]="compact().matches ? 'auto' : null" aria-label="Workspace navigation">
       <div class="mb-sidebar__brand">
-        <img
-          class="mb-brand-logo"
-          [src]="theme.isDark() ? '/brand/logo-on-dark.svg' : '/brand/logo.svg'"
-          alt="Sankrav Messages"
-        />
+        <img class="mb-brand-logo" src="/brand/logo-on-dark.svg" alt="Sankrav Messages" />
       </div>
-      <div class="mb-sidebar__workspace">
-        <div class="mb-sidebar__workspace-name" [attr.title]="state.label() || 'Sankrav Messages'">
-          {{ state.label() || 'Sankrav Messages' }}
-        </div>
-        <div class="mb-sidebar__workspace-sub" [attr.title]="account.scope || 'WhatsApp Business'">
-          {{ account.scope || 'WhatsApp Business' }}
-        </div>
-        <div class="mb-sidebar__workspace-meta sk-num">
-          <span>{{ account.simulation ? 'Simulation' : 'Live WABA' }}</span>
-          <span>{{ account.locales.length }} {{ account.locales.length === 1 ? 'locale' : 'locales' }}</span>
-        </div>
-      </div>
+      @if (!compact().matches && canTest(account)) {
+        <button brnButton type="button" class="primary mb-send" [attr.aria-current]="section() === 'test-send' ? 'page' : null"
+          (click)="navigate('test-send')">
+          <svg lucideSend [size]="16" aria-hidden="true" /> Test send
+        </button>
+      }
       <nav class="mb-sidebar__nav" aria-label="Administration">
         @for (item of choices(); track item[0]) {
           <button
@@ -70,7 +64,7 @@
             class="mb-nav-item"
             [class.primary]="section() === item[0]"
             [attr.aria-current]="section() === item[0] ? 'page' : null"
-            (click)="navigate(item[0])"
+            (click)="compact().matches && drawer.hidePopover(); navigate(item[0])"
           >
             @switch (item[0]) {
               @case ('overview') { <svg class="mb-nav-item__icon" lucideLayoutDashboard [size]="17" aria-hidden="true" /> }
@@ -85,29 +79,29 @@
           </button>
         }
       </nav>
-      <div class="mb-sidebar__footer">
-        <span class="mb-sidebar__operator-label">Signed in</span>
-        <span class="mb-sidebar__operator-login">{{ account.login }}</span>
-      </div>
     </aside>
 
     <main #mainRegion id="main-content" class="mb-main" tabindex="-1">
-      @if (state.error()) {
-        <div #alert class="alert" role="alert" tabindex="-1">
-          <span>{{ state.error() }}</span>
-          @for (issue of state.issues(); track $index) {
-            <button type="button" (click)="focus(issue.field)">{{ issue.field }} · {{ issue.message }}</button>
-          }
-          @if (state.proofRequired()) {
-            <button type="button" (click)="session.reauthenticate()">Verify with Sankrav Account</button>
-          } @else if (state.retry()) {
-            <button type="button" (click)="state.unavailable() ? session.verify() : reload()">Reload saved state</button>
-          }
-        </div>
+      <ng-template #feedback>
+        @if (state.error()) {
+          <div #alert class="alert" role="alert" tabindex="-1">
+            <span>{{ state.error() }}</span>
+            @for (issue of state.issues(); track $index) {
+              <button type="button" (click)="focus(issue.field)">{{ issue.field }} · {{ issue.message }}</button>
+            }
+            @if (state.proofRequired()) {
+              <button type="button" (click)="session.reauthenticate()">Verify with Sankrav Account</button>
+            } @else if (state.retry()) {
+              <button type="button" (click)="state.unavailable() ? session.verify() : reload()">Reload saved state</button>
+            }
+          </div>
+        }
+        <div class="notice" role="status">{{ state.notice() }}</div>
+        <div class="activity-notice" id="activity-notice" role="status">{{ state.activity() }}</div>
+      </ng-template>
+      @if (!templates()?.wizard() || state.unavailable()) {
+        <ng-container [ngTemplateOutlet]="feedback" />
       }
-      <div class="notice" role="status">{{ state.notice() }}</div>
-      <div class="activity-notice" id="activity-notice" role="status">{{ state.activity() }}</div>
-
       <div [hidden]="state.unavailable()" [attr.inert]="state.unavailable() ? '' : null">
         @for (generation of [state.generation()]; track generation) {
           @if (section() === 'join') {
@@ -148,9 +142,18 @@
                   </div>
                 }
               }
+              @case ('test-send') {
+                @defer (on immediate) {
+                  <div (timeline)="timeline($event)"><mb-test-send #testView [initial]="initial()" /></div>
+                } @placeholder {
+                  <p role="status">Loading test send…</p>
+                } @error {
+                  <button type="button" (click)="location.reload()">Reload test send</button>
+                }
+              }
               @case ('templates') {
                 @defer (on immediate) {
-                  <div (timeline)="timeline($event)"><mb-templates #templatesView /></div>
+                  <div (timeline)="timeline($event)"><mb-templates #templatesView [feedback]="feedback" (testRevision)="navigate('test-send', $event)" /></div>
                 } @placeholder {
                   <p class="muted" role="status">Loading templates…</p>
                 } @error {

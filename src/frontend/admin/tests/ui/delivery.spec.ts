@@ -1,4 +1,4 @@
-import { expect, id, test } from './fixtures';
+import { navigate, expect, id, test } from './fixtures';
 
 test('inspect conflicting delivery, preview without sending and return to filtered results', async ({ page }, info) => {
   if (info.project.name === 'mobile') await page.setViewportSize({ width: 320, height: 720 });
@@ -15,7 +15,7 @@ test('inspect conflicting delivery, preview without sending and return to filter
     previewId: id, blocker: 'Review only.', expires: createdAt,
   } }));
   await page.goto('/templates');
-  await page.getByRole('button', { name: 'Exceptions and audit' }).click();
+  await navigate(page, 'Exceptions and audit');
   await page.getByLabel('Merchant').fill('market');
   await page.getByRole('button', { name: 'Apply filters' }).click();
   const open = page.getByRole('button', { name: 'View timeline' });
@@ -53,7 +53,7 @@ test('a stale resend preview cannot be reused and never calls the test-send endp
     return route.fulfill({ status: 409, json: { error: 'New delivery evidence. Review again.' } });
   });
   await page.goto('/templates');
-  await page.getByRole('button', { name: 'Usage and history' }).click();
+  await navigate(page, 'Usage and history');
   await page.getByText('Delivery review and repair', { exact: true }).click();
   await page.getByText('View timeline').click();
   await page.getByText('Preview recovery').click();
@@ -84,7 +84,7 @@ test('verified repair keeps operator input on failure and never submits a messag
     return r.fulfill({ json: {} });
   });
   await page.goto('/templates');
-  await page.getByRole('button', { name: 'Usage and history' }).click();
+  await navigate(page, 'Usage and history');
   await page.getByText('Delivery review and repair', { exact: true }).click();
   await page.getByText('View timeline').click();
   await page.getByText('Preview recovery').click();
@@ -114,7 +114,7 @@ test('one refresh on tab return and the sender resume notice survives reload', a
     return route.fulfill({ json: {} });
   });
   await page.goto('/templates');
-  await page.getByRole('button', { name: 'Exceptions and audit' }).click();
+  await navigate(page, 'Exceptions and audit');
   const resume = page.getByRole('button', { name: 'Resume sender' });
   await expect(resume).toBeVisible();
   const before = reads;

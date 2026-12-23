@@ -5,7 +5,7 @@ import { Failure } from '../../../core/api';
 import { Dialog } from '../../../shared/dialog';
 import { time } from '../../../shared/time';
 import { title } from '../draft';
-import type { Detail, Operation } from '../models';
+import { otpAction, type Detail, type Operation } from '../models';
 import { base, CatalogFacade } from '../store/catalog.facade';
 
 @Component({
@@ -83,9 +83,12 @@ export class Review {
       const target = this.session.account()?.simulation ? 'local simulation' : 'Meta · ' + this.session.label();
       const fields = [...r.draft.headerFields, ...r.draft.bodyFields].map(field => field.name + ' = ' + field.example);
       const buttons = r.draft.buttons.map(button => button.example).filter(Boolean);
+      const otp = r.draft.authentication;
+      if (otp?.libraryTemplateName) fields.push(otp.libraryTemplateName, otp.fixedPurpose ?? '');
+      if (otp) buttons.push(otpAction(otp), 'Delivery timeout ' + (otp.deliverySeconds ?? 600) + ' seconds');
       const description = [title(r), 'Edit ' + r.version, r.providerName, target, r.sampleType || 'No media',
         ...fields, ...buttons].filter(Boolean).join(' · ');
-      const message = description + '. This freezes the saved version and its synthetic examples.';
+      const message = description + '. This freezes the saved version and its synthetic examples. ' + (this.detail().advice ?? '');
       if (!await this.dialog.ask('Submit for review?', message, ['Cancel', 'Submit'], this.destroy)) return;
     }
     if (!this.session.active(epoch, !this.destroy.destroyed)) return;

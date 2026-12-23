@@ -8,6 +8,10 @@ public static partial class TemplateSchema
     public static IEnumerable<Issue> SubmissionIssues(Draft draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
+        if (draft.Category == "AUTHENTICATION")
+        {
+            yield break;
+        }
         if (draft.Body.Length <= 1024)
         {
             if (BodyDensity(draft.Body) is { } density)

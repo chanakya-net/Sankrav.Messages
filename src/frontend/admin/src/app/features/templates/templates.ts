@@ -1,19 +1,23 @@
-import { TestMessage } from './test-message';
-import { JsonPipe } from '@angular/common';
+import { BrnButton } from '@spartan-ng/brain/button';
+import { JsonPipe, NgTemplateOutlet } from '@angular/common';
 import {
-  afterRenderEffect, ChangeDetectionStrategy, Component, computed, inject, viewChild, viewChildren, type ElementRef
+  afterRenderEffect, ChangeDetectionStrategy, Component, computed, inject, input, output, signal, viewChild, viewChildren,
+  type ElementRef, type TemplateRef
 } from '@angular/core';
-import { LucideDownload, LucideSearch } from '@lucide/angular';
+import { LucideBookOpen, LucideListFilter, LucidePlus, LucideDownload, LucideSearch, LucideSend } from '@lucide/angular';
+import { Library } from './library';
 import { Editor } from './editor/editor';
 import { variants } from './models';
 import { CatalogFacade } from './store/catalog.facade';
 import { CatalogStore } from './store/catalog.store';
+import { canTest } from '../../core/access';
 import { time } from '../../shared/time';
 
 @Component({
   selector: 'mb-templates',
   providers: [CatalogStore, CatalogFacade],
-  imports: [TestMessage, JsonPipe, LucideSearch, LucideDownload, Editor],
+  imports: [NgTemplateOutlet, Library, BrnButton, LucideBookOpen, LucideListFilter, LucidePlus, JsonPipe,
+    LucideSearch, LucideDownload, LucideSend, Editor],
   templateUrl: './templates.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -24,6 +28,12 @@ export class Templates {
   readonly editor = viewChild(Editor);
   readonly links = viewChildren<ElementRef<HTMLButtonElement>>('link');
   readonly time = time;
+  readonly testRevision = output<string>();
+  readonly canTest = canTest;
+  readonly feedback = input.required<TemplateRef<unknown>>();
+  readonly wizard = viewChild<ElementRef<HTMLDialogElement>>('wizard');
+  readonly statuses = ['', 'Approved', 'Pending', 'Draft', 'Rejected'];
+  readonly expanded = signal(false);
   readonly hasFilters = computed(() => {
     const page = this.state.page();
     return page.kind === 'list' && Object.keys(page.query).length > 0;
@@ -45,6 +55,13 @@ export class Templates {
       const id = this.state.lastRow();
       this.links().find(link => link.nativeElement.dataset['id'] === id)?.nativeElement.focus();
     });
+    afterRenderEffect(() => {
+      const modal = this.wizard()?.nativeElement;
+      if (!modal) return;
+      if (this.session.unavailable()) modal.close();
+      else if (!modal.open) modal.showModal();
+      if (this.session.error()) modal.querySelector<HTMLElement>('[role="alert"]')?.focus();
+    });
     this.catalog.restore();
   }
 
@@ -54,8 +71,14 @@ export class Templates {
     else this.catalog.restore();
   }
 
-  apply(form: HTMLFormElement): void {
+  dismiss(event: Event): void {
+    event.preventDefault();
+    if (!this.session.pending()) this.editor()?.back();
+  }
+
+  apply(form: HTMLFormElement, status?: string): void {
     const values = Object.fromEntries(Array.from(new FormData(form), ([key, value]) => [key, String(value)]));
+    if (status !== undefined) values['status'] = status;
     this.catalog.list(values, true);
   }
 

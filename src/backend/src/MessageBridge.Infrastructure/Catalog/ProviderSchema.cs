@@ -9,6 +9,10 @@ public static class ProviderSchema
     {
         ArgumentNullException.ThrowIfNull(r);
         var d = r.Draft;
+        if (d.Category == "AUTHENTICATION")
+        {
+            return AuthenticationTemplate.Create(r.ProviderName, d);
+        }
         var components = new List<object>();
         if (d.HeaderType is "DOCUMENT" or "IMAGE")
         {
@@ -38,7 +42,7 @@ public static class ProviderSchema
         {
             name = r.ProviderName,
             language = d.ProviderLocale,
-            category = "UTILITY",
+            category = d.Category,
             parameter_format = d.Named ? "NAMED" : "POSITIONAL",
             components
         };
@@ -70,6 +74,14 @@ public static class ProviderSchema
 
     internal static bool Matches(Revision r, ProviderTemplate observed)
     {
+        if (r.Draft.Category != observed.Category)
+        {
+            return false;
+        }
+        if (observed.Category == "AUTHENTICATION")
+        {
+            return AuthenticationTemplate.Matches(observed, r.Draft);
+        }
         var expected = JsonSerializer.SerializeToElement(Create(r, "synthetic")).GetProperty("components");
         return observed.Components.ValueKind == JsonValueKind.Array &&
             observed.Format == (r.Draft.Named ? "NAMED" : "POSITIONAL") && Same(expected, observed.Components);
@@ -101,4 +113,4 @@ public static class ProviderSchema
 }
 
 public sealed record ProviderTemplate(string Id, string Name, string Language, string Status, string Category,
-    string Format, JsonElement Components, string? Reason);
+    string Format, JsonElement Components, string? Reason, int? DeliverySeconds = null);

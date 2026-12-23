@@ -5,7 +5,7 @@ Sankrav Messages is a messaging service for products that need to send WhatsApp 
 ## Features
 
 - **Messaging integration:** typed .NET publisher and versioned Protobuf contracts, with direct RabbitMQ publishing or an EF Core outbox for transactional delivery.
-- **WhatsApp templates and delivery:** manage utility templates and product access, submit messages, inspect delivery history and process provider callbacks.
+- **WhatsApp templates and delivery:** manage utility, authentication (OTP) and marketing templates and product access, submit messages, inspect delivery history and process provider callbacks.
 - **Reliability:** retries, idempotency, recovery tools, health checks and observability.
 - **Operations:** dashboard reporting, application and budget controls, and delivery monitoring.
 - **Operator access:** sign-in and MFA through Sankrav Identity, with locally controlled Admin and Template Manager permissions and invitations.
@@ -57,6 +57,33 @@ docker compose -f src/docker/docker-compose.yml -f src/docker/docker-compose.ide
 
 For an isolated real-message MetaTest setup, run `./eng/configure-metatest.sh` from the repository root and provide the test WABA and phone-number IDs, verified consenting recipient, and a suitably scoped temporary Meta token. In the Identity checkout, use `python3 scripts/dev/prepare-messaging.py "$IDENTITY_PROJECT" metatest "$OPERATOR_IDENTITY_DIRECTORY"` with a different private output directory for MetaTest. Configure the separate `messages-metatest-web-local` registration and its trusted `messages-meta.sankrav.test` origin. Simulation approval does not carry over. Start with `docker compose --env-file .env.metatest -f src/docker/docker-compose.metatest.yml -f src/docker/docker-compose.identity-metatest.yml up --build -d --wait`. The dashboard is at `https://messages-meta.sankrav.test:5188/templates`. Sending a test is an explicit action and can deliver a real message.
 
+For an authorized MetaTest operator, **Test send** opens `/test-send`. Select the Meta greeting or a template published to `metatest`. The preview uses the published revision and its saved examples. **Send Test Message** asks for confirmation before sending to the configured test number. Check status or open the timeline for delivery evidence.
+
+## WhatsApp template categories
+
+Choose **Templates → New template → Message category**. The template ID keeps the same category across revisions and languages. Use a new ID to change category. Existing templates and older V2 requests default to utility.
+
+| Category | When to use it | Before sending |
+| --- | --- | --- |
+| Utility | An update about a specific order, transaction or service | Keep promotions out of the message. A discount already applied to an invoice is different from an offer for a future purchase. |
+| Authentication | A customer requests a one-time code | Choose a copy button, a code with a purpose, or another Meta preset. Your app generates and verifies the code for each job and enforces expiry. |
+| Marketing | Offers, announcements, or service updates that also promote a product | Obtain permission covering marketing, honor withdrawals and provide a working opt-out. A STOP suggestion alone does not configure a reply handler. |
+
+In **Templates**, choose **Browse Meta library** to search Utility and Authentication by language, topic or text. You can preview examples before choosing a draft. The server reads Meta’s shared library using catalog credentials. Simulation uses local examples. **Import from Meta** looks up existing business account templates by provider name. **New template** opens the blank editor for all three categories.
+
+- Utility creates an editable copy for separate review. Set approved website prefixes, check example values and replace any unsupported actions before submission.
+- Authentication uses Meta’s library name and preset wording. **Code with purpose** lets you set a fixed phrase such as “Vehicle pickup” or supply a job reference in the second field at send time. Meta tags this preset for financial services. Availability and approval depend on your account. The standard copy-code format remains available under **New template**.
+- Each OTP uses one WhatsApp action. Standard templates use a BUTTONS component, while presets use `library_template_button_inputs`. Copy code needs no Android integration. One-tap and zero-tap require a WhatsApp handshake and one to five Android package and app signing hash pairs. Zero-tap also requires a broadcast receiver and explicit terms acceptance.
+- Use a 1–90 minute expiry notice to match the product’s code lifetime. WhatsApp’s delivery timeout is separate and defaults to 600 seconds. Choose 30–900 seconds to stop retries before expiry.
+- Opening the revision and its application details checks the signed-in operator online. Viewing change history, submitting, publishing and sending tests still require recent MFA.
+- Selecting a template does not submit or send anything. Approved templates must match the expected category and components before use.
+
+**Validate** checks a draft without contacting Meta. The server also checks saved drafts automatically and repeats the checks before queuing a submission. Missing examples, invalid variables, incompatible components, sensitive information requests and clear category conflicts block submission. Wording hints are advisory. The fixed-word check is a local heuristic based on prior provider rejections. Meta makes the final decision. A category change or incompatible provider format prevents publication and sending.
+
+Use the V2 [publisher](src/backend/src/MessageBridge.Publisher/README.md) and [contract](src/backend/src/MessageBridge.Contracts/README.md). Deploy updated consumers before publishing the new categories. Where governance is enabled, configure rates by category and retain consent records for each template purpose. Product grants, exact locale, sender policy, approval freshness and test-recipient restrictions still apply.
+
+See Meta’s [template API](https://developers.facebook.com/docs/graph-api/reference/whats-app-business-account/message_templates/), [authentication options](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/authentication-templates/authentication-templates/), [library settings](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/template-library/), [delivery timeout](https://developers.facebook.com/documentation/business-messaging/whatsapp/templates/time-to-live/) and [WhatsApp Business Messaging Policy](https://business.whatsapp.com/policy).
+
 ## Build and test
 
 From the repository root:
@@ -77,7 +104,9 @@ DOTNET_ENVIRONMENT=Test dotnet test src/backend/tests/MessageBridge.IntegrationT
 (cd src/backend && buf lint)
 ```
 
-The browser suite uses mocked API responses and requires Playwright Chromium; install it with `(cd src/frontend && bun x playwright install chromium)`. Integration tests start isolated PostgreSQL and RabbitMQ containers and require Docker. For coverage and architecture checks run `bash eng/verify-coverage.sh`, `python3 scripts/quality/dependencies.py`, `python3 -B scripts/quality/test_dependencies.py` and `bash scripts/quality/test-analyzer.sh`.
+The category journey runs with `(cd src/frontend && node tests/browser/categories.mjs)` against the isolated local simulation. It uses the same approved synthetic account and certificate settings as `tests/browser/identity-sign-in.mjs`. It creates, reviews and retires synthetic revisions and refuses to run against MetaTest.
+
+The Playwright UI suite uses mocked API responses and requires Playwright Chromium; install it with `(cd src/frontend && bun x playwright install chromium)`. Integration tests start isolated PostgreSQL and RabbitMQ containers and require Docker. For coverage and architecture checks run `bash eng/verify-coverage.sh`, `python3 scripts/quality/dependencies.py`, `python3 -B scripts/quality/test_dependencies.py` and `bash scripts/quality/test-analyzer.sh`.
 
 ## Repository layout
 

@@ -30,6 +30,8 @@ test('greeting requires confirmation, posts once and checks status without resen
   });
   await page.route('**/v1/test-messages/*', route => route.fulfill({ json: { requestId: id, state: 'Accepted' } }));
   await page.goto('/templates');
+  await page.getByRole('button', { name: 'Test send', exact: true }).click();
+  await expect(page).toHaveURL('/test-send');
   await send(page).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('••••0123');
@@ -62,7 +64,7 @@ test('published utility sends only the pinned identity and reports an uncertain 
   await page.route('**/v1/test-messages', route => route.fulfill({ status: 503 }));
   await page.goto('/templates?revision=' + id);
   await send(page).click();
-  await expect(page.getByRole('dialog')).toContainText('receipt · en-IN · Text · v2');
+  await expect(page.getByRole('dialog')).toContainText('receipt · UTILITY · en-IN · Text · v2');
   const pending = page.waitForRequest('**/v1/test-messages');
   await page.getByText('Send once').click();
   expect((await pending).postDataJSON()).toEqual({
@@ -70,4 +72,48 @@ test('published utility sends only the pinned identity and reports an uncertain 
   });
   await expect(page.getByText(/Outcome unknown/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check status' })).toBeVisible();
+});
+
+test('test send previews the published revision even when a later draft exists', async ({ page }) => {
+  await configure(page, true);
+  const latest = 'aaaaaaaa-bbbb-cccc-dddd-000000000099';
+  await page.route('**/v1/templates?application=metatest*', route => route.fulfill({ json: {
+    more: false, apps: ['metatest'], rows: [{
+      ...revision, id: latest, number: 3, name: 'Receipt', state: 'Draft', active: { metatest: 2 },
+    }],
+  } }));
+  await page.route('**/v1/template-revisions/' + latest + '/impact', route => route.fulfill({ json: {
+    rows: [{ applicationId: 'metatest', grant: { current: id } }],
+  } }));
+  await page.goto('/test-send');
+  await page.getByRole('combobox', { name: 'Template', exact: true }).selectOption(latest);
+  await expect(page.locator('.bubble')).toContainText('Thank you');
+  await send(page).click();
+  await expect(page.getByRole('dialog')).toContainText('receipt · UTILITY · en-IN · Text · v2');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+});
+
+test('test send requires both the test capability and a configured recipient', async ({ page }) => {
+  await page.goto('/test-send');
+  await expect(page.getByRole('heading', { name: 'Access restricted' })).toBeVisible();
+  await page.route('**/v1/session', route => route.fulfill({ json: { ...meta, role: 'TemplateManager' } }));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Access restricted' })).toBeVisible();
+  await expect(send(page)).toHaveCount(0);
+});
+
+test('row Test opens the published example without sending or falling back to a greeting', async ({ page }) => {
+  await configure(page, true);
+  await page.route('**/v1/templates?*', route => route.fulfill({ json: {
+    more: false, apps: ['metatest'], rows: [{
+      ...revision, name: 'Receipt', state: 'Approved', active: { metatest: 2 },
+    }],
+  } }));
+  await page.goto('/templates');
+  await page.getByRole('button', { name: 'Test Receipt' }).click();
+  await expect(page).toHaveURL('/test-send');
+  await expect(page.locator('.bubble')).toContainText('Thank you');
+  await expect(page.getByRole('combobox')).toHaveValue(id);
+  await expect(send(page)).toBeEnabled();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });

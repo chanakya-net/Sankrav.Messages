@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { navigate, expect, test } from './fixtures';
 
 test('browsing applications with older MFA only requests verification when opening balances', async ({ page }) => {
   const targets: string[] = [];
@@ -24,7 +24,7 @@ test('browsing applications with older MFA only requests verification when openi
   await expect(page.getByRole('button', { name: 'Verify with Sankrav Account' })).toBeVisible();
   await expect(application).toHaveValue('retail');
   expect(targets).toEqual(['/v1/applications/retail/budget']);
-  await page.getByRole('button', { name: 'Applications', exact: true }).click();
+  await navigate(page, 'Applications');
   await expect(page.getByRole('heading', { name: 'retail' })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect(targets).toHaveLength(1);
@@ -62,10 +62,33 @@ test('View balances opens the selected budget and leaving it stops financial ref
   await expect(application).toHaveValue('retail');
   const funds = page.getByRole('heading', { name: 'Full-period funds (INR)' });
   await expect(funds).toBeVisible();
-  await page.getByRole('button', { name: 'Applications', exact: true }).click();
+  await navigate(page, 'Applications');
   await expect(funds).toHaveCount(0);
   await expect(application).toHaveValue('retail');
   await application.selectOption('garage');
   await expect(page.getByRole('heading', { name: 'garage' })).toBeVisible();
   expect(targets).toEqual(['/v1/applications/retail/budget', '/v1/statements']);
+});
+
+test('product access button lines up with the reason input and wraps on small screens', async ({ page }) => {
+  await page.goto('/applications');
+  const reason = page.getByLabel('Access reason');
+  const action = page.getByRole('button', { name: 'Disable product' });
+  await expect(reason).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1440, 412, 320]) {
+    await page.setViewportSize({ width, height: 860 });
+    await expect(page.getByRole('button', { name: 'Open navigation' })).toHaveCount(width <= 960 ? 1 : 0);
+    const field = await reason.boundingBox();
+    const button = await action.boundingBox();
+    if (!field || !button) throw new Error('Missing access controls');
+    if (width > 320) {
+      expect(Math.abs(field.y - button.y)).toBeLessThan(1);
+      expect(Math.abs(field.height - button.height)).toBeLessThan(1);
+    } else {
+      expect(button.y).toBeGreaterThanOrEqual(field.y + field.height);
+      expect(Math.abs(button.x - field.x)).toBeLessThan(1);
+    }
+    expect(button.x + button.width).toBeLessThanOrEqual(width);
+  }
 });

@@ -194,7 +194,8 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
             return (claim, await grants.AnyAsync() ? "LocaleUnavailable" : "TemplateNotAssigned");
         }
         var r = await catalog.FindAsync(grant.Current.Value);
-        if (!catalog.Compatible(r, product!) || (c.HasTemplateRevision && c.TemplateRevision != r.Number))
+        if (!catalog.Compatible(r, product!) || !Components.MatchesRequest(c, r) ||
+            (c.HasTemplateRevision && c.TemplateRevision != r.Number))
         {
             return (claim, "TemplateUnavailable");
         }
@@ -256,6 +257,12 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
         if (!settings.Rules.Enabled)
         {
             return true;
+        }
+        if (UtilityWire.Category(c) == "AUTHENTICATION")
+        {
+            // Meta's preset cannot include a merchant field. Still require a configured merchant for this tenant.
+            return settings.Rules.Merchants.TryGetValue(c.ApplicationId, out var registered) &&
+                registered.TryGetValue(c.TenantId, out var merchantName) && !string.IsNullOrWhiteSpace(merchantName);
         }
         var parameter = settings.Rules.MerchantParameters.GetValueOrDefault(c.TemplateId, "merchant");
         var fields = parameter.StartsWith("header.", StringComparison.Ordinal) ? c.HeaderParameters : c.BodyParameters;
@@ -328,7 +335,7 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
         {
             return "TemplateNotAssigned";
         }
-        if (!catalog.Compatible(r, product!))
+        if (!catalog.Compatible(r, product!) || !Components.MatchesRequest(c, r))
         {
             return "TemplateUnavailable";
         }

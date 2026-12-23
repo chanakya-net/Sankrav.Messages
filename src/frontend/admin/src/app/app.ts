@@ -1,3 +1,8 @@
+import { NgTemplateOutlet } from '@angular/common';
+import { BrnButton } from '@spartan-ng/brain/button';
+import { fromEvent } from 'rxjs';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { TestSend } from './features/templates/test-send';
 import {
   afterRenderEffect,
   ChangeDetectionStrategy,
@@ -8,6 +13,7 @@ import {
   type ElementRef,
 } from '@angular/core';
 import {
+  LucideChevronDown, LucideMenu, LucideSend,
   LucideActivity,
   LucideBoxes,
   LucideFileText,
@@ -21,7 +27,7 @@ import {
 import { SankravThemeService } from './core/sankrav-theme.service';
 import { takeHandoff } from './core/invitation';
 import { SectionHistory, workspaceNavigation } from './core/section-history';
-import { navigation, sectionFromLocation } from './core/access';
+import { canTest, navigation, sectionFromLocation } from './core/access';
 import { Team } from './features/team/team';
 import { Summaries } from './features/operations/summaries';
 import { clearAttempt, portalPage } from './core/identity-navigation';
@@ -35,6 +41,7 @@ import { SankravThemeToggle } from './shared/sankrav-theme-toggle';
 import { measureTopbarOffset, observeStickyOffset } from './shared/sticky-offset';
 
 interface TemplatesRef {
+  wizard(): unknown;
   editor(): { leave(next: () => void, onStay?: () => void): Promise<void>; steps: { reveal(el: HTMLElement): void } } | undefined;
   reload(): void;
 }
@@ -51,6 +58,7 @@ interface DeliveryRef {
 @Component({
   selector: 'mb-root',
   imports: [
+    NgTemplateOutlet, BrnButton, TestSend, LucideMenu, LucideSend, LucideChevronDown,
     SignIn,
     Team,
     Summaries,
@@ -95,9 +103,14 @@ export class App {
   readonly delivery = viewChild<DeliveryRef>('deliveryView');
 
   readonly choices = computed(() => navigation(this.state.account()));
+  private readonly handset = matchMedia('(max-width: 960px)');
+  readonly compact = toSignal(fromEvent<Pick<MediaQueryListEvent, 'matches'>>(this.handset, 'change'), { initialValue: this.handset });
+  readonly canTest = canTest;
+  readonly testSend = viewChild<{ reload(): void }>('testView');
   readonly location = location;
   readonly permitted = computed(() => {
     if (this.state.denied()) return false;
+    if (this.section() === 'test-send') return canTest(this.state.account());
     if (this.section() === 'history') return this.state.can('Delivery');
     return this.choices().some(([key]) => key === this.section());
   });
@@ -150,7 +163,7 @@ export class App {
       this.state.dirtyState(false);
       this.deliveryOpen.set(false);
       this.exceptionApp.set(section === 'exceptions' ? id : '');
-      this.initial.set(section === 'history' ? id : '');
+      this.initial.set(section === 'history' || section === 'test-send' ? id : '');
       this.section.set(section);
       this.history.visit(section, push, poppedIdx);
       requestAnimationFrame(() => this.mainRegion()?.nativeElement.focus());
@@ -196,7 +209,8 @@ export class App {
 
   reload(): void {
     const page = this.templates();
-    if (this.people()) this.people()?.reload();
+    if (this.testSend()) this.testSend()?.reload();
+    else if (this.people()) this.people()?.reload();
     else if (this.summaries()) this.summaries()?.reload();
     else if (this.operations()) void this.operations()?.load();
     else if (this.delivery()) this.delivery()?.load(this.delivery()?.store.detail()?.id);

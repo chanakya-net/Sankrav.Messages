@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.DataProtection;
 
 namespace MessageBridge.Infrastructure.Catalog;
 
-public sealed class CatalogClient(HttpClient client, CatalogSettings settings, IDataProtectionProvider keys)
+public sealed partial class CatalogClient(HttpClient client, CatalogSettings settings, IDataProtectionProvider keys)
 {
     public async Task<ProviderTemplate[]> SearchAsync(string name, CancellationToken token)
     {
@@ -19,7 +19,7 @@ public sealed class CatalogClient(HttpClient client, CatalogSettings settings, I
         {
             return [.. CatalogFixtures.Inventory().Where(x => x.Name.Contains(name, StringComparison.OrdinalIgnoreCase))];
         }
-        const string fields = "id,name,language,status,category,parameter_format,components,rejected_reason";
+        const string fields = "id,name,language,status,category,parameter_format,components,rejected_reason,message_send_ttl_seconds";
         using var request = Request(HttpMethod.Get, $"{settings.Sender.WabaId}/message_templates?name={name}&fields={fields}&limit=100");
         try
         {
@@ -68,7 +68,8 @@ public sealed class CatalogClient(HttpClient client, CatalogSettings settings, I
             throw new CatalogError(502, "Missing Meta template receipt.");
         }
         return new ProviderTemplate(id, r.ProviderName, r.Draft.ProviderLocale,
-            "PENDING", "UTILITY", "", default, null);
+            "PENDING", root.TryGetProperty("category", out var category) ? category.GetString() ?? "" : r.Draft.Category,
+            "", default, null);
     }
 
     private async Task<string> UploadAsync(Revision r, CancellationToken token)
@@ -172,6 +173,10 @@ public sealed class CatalogClient(HttpClient client, CatalogSettings settings, I
         if (ErrorNumber(error, "error_subcode") is int subcode)
         {
             reason += $" error_subcode {subcode}";
+            if (subcode == 2388148)
+            {
+                reason += ". Authentication requires exactly one OTP button. Create a corrected revision.";
+            }
             if (subcode == 2388293)
             {
                 reason += ". Too many variables for this body. Add fixed words or remove variables.";
@@ -186,6 +191,7 @@ public sealed class CatalogClient(HttpClient client, CatalogSettings settings, I
         var reason = Field("rejected_reason");
         return new ProviderTemplate(Field("id"), Field("name"), Field("language"), Field("status"), Field("category"),
             e.TryGetProperty("parameter_format", out _) ? Field("parameter_format") : "POSITIONAL",
-            e.GetProperty("components"), Contracts.V2.UtilityWire.ValidId(reason) ? reason : null);
+            e.GetProperty("components"), Contracts.V2.UtilityWire.ValidId(reason) ? reason : null,
+            ErrorNumber(e, "message_send_ttl_seconds"));
     }
 }

@@ -54,6 +54,7 @@ test('test-message View timeline opens dispatch detail directly without list fal
     });
   });
   await page.goto('/templates');
+  await page.getByRole('button', { name: 'Test send', exact: true }).click();
   await page.getByRole('button', { name: 'Send Test Message' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Send once', exact: true }).click();
   await page.getByRole('button', { name: 'View timeline' }).click();

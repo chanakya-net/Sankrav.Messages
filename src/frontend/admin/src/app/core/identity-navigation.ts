@@ -1,5 +1,5 @@
 const tabKey = 'mb.identity.tab';
-const pages = new Set(['/overview', '/applications', '/templates', '/usage', '/budgets', '/exceptions', '/people']);
+const pages = new Set(['/overview', '/applications', '/templates', '/test-send', '/usage', '/budgets', '/exceptions', '/people']);
 
 export function returnPage(path = location.pathname): string {
   return pages.has(path) ? path : '/templates';

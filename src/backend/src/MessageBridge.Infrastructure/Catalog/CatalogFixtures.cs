@@ -66,8 +66,22 @@ public static partial class CatalogFixtures
     private static partial Regex Tokens();
 
     internal static ProviderTemplate Observe(Revision r) => new(r.ProviderId ?? r.Id.ToString("N"), r.ProviderName,
-        r.Draft.ProviderLocale, "APPROVED", "UTILITY", r.Draft.Named ? "NAMED" : "POSITIONAL",
-        JsonSerializer.SerializeToElement(ProviderSchema.Create(r, "demo")).GetProperty("components"), null);
+        r.Draft.ProviderLocale, "APPROVED", r.Draft.Category, r.Draft.Named ? "NAMED" : "POSITIONAL",
+        r.Draft.Authentication is { LibraryTemplateName: not null } auth
+            ? LibraryParts(r.Draft.Body, auth)
+            : JsonSerializer.SerializeToElement(ProviderSchema.Create(r, "demo")).GetProperty("components"),
+        null, r.Draft.Authentication?.DeliverySeconds);
+
+    private static JsonElement LibraryParts(string body, AuthenticationOptions auth)
+    {
+        var parts = new List<object> { new { type = "BODY", text = body } };
+        if (auth.ExpirationMinutes is int expiry)
+        {
+            parts.Add(new { type = "FOOTER", code_expiration_minutes = expiry });
+        }
+        parts.Add(new { type = "BUTTONS", buttons = new[] { AuthenticationTemplate.Button(auth) } });
+        return JsonSerializer.SerializeToElement(parts);
+    }
 
     internal static IEnumerable<ProviderTemplate> Inventory()
     {

@@ -16,10 +16,14 @@ public sealed partial class TemplateCatalog
         }
         var apps = await Products.ToListAsync();
         var issues = TemplateSchema.Inspect(d, [.. apps.SelectMany(a => a.Prefixes)], sample);
+        if (!LibraryTemplates.Verified(d, libraryKeys, settings.Scope))
+        {
+            issues.Add(new("category", "Select the original OTP template from the Meta library again.", true));
+        }
         if (forSubmission)
         {
             issues.AddRange(TemplateSchema.SubmissionIssues(d));
-            if (!settings.Simulation && await DuplicateAsync(d))
+            if (!settings.Simulation && d.Category != "AUTHENTICATION" && await DuplicateAsync(d))
             {
                 issues.Add(new("body", "This body and footer already exist in this language. Reuse the template or change the wording."));
             }
@@ -42,7 +46,7 @@ public sealed partial class TemplateCatalog
         await foreach (var content in known.AsAsyncEnumerable())
         {
             var other = System.Text.Json.JsonSerializer.Deserialize<Draft>(content)!;
-            if (other.Body.Trim() == draft.Body.Trim() && other.Footer.Trim() == draft.Footer.Trim())
+            if (other.Category != "AUTHENTICATION" && other.Body.Trim() == draft.Body.Trim() && other.Footer.Trim() == draft.Footer.Trim())
             {
                 return true;
             }
@@ -69,7 +73,7 @@ public sealed partial class TemplateCatalog
         {
             r = await FindAsync(id.Value);
             Check(r.Version == edit.Version && r.Key == d.Key && r.Locale == d.Locale && r.Variant == d.Variant &&
-                r.Status == "Draft" && r.Stop == null);
+                r.Status == "Draft" && r.Stop == null && r.Draft.Category == d.Category);
         }
         else
         {
@@ -108,6 +112,11 @@ public sealed partial class TemplateCatalog
 
     private async Task<Revision> NewAsync(Draft d, string? provider = null)
     {
+        var family = await Revisions.FirstOrDefaultAsync(r => r.Key == d.Key);
+        if (family != null && family.Draft.Category != d.Category)
+        {
+            throw new CatalogError(409, "This template ID belongs to a different category. Choose a new ID.");
+        }
         var last = await Revisions.Where(r => r.Key == d.Key && r.Locale == d.Locale && r.Variant == d.Variant)
             .MaxAsync(r => (int?)r.Number) ?? 0;
         return new Revision

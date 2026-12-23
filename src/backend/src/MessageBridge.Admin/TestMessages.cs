@@ -72,7 +72,7 @@ internal static class TestMessages
         }
         if (request.RequestId == Guid.Empty || !request.Confirmed ||
             !(request is { Template: "hello_world", Revision: null, Version: 0 } or
-            { Template: "utility", Revision: not null, Version: > 0 }))
+            { Template: "utility" or "authentication" or "marketing", Revision: not null, Version: > 0 }))
         {
             throw new CatalogError(400, "Confirm a test template and request ID.");
         }

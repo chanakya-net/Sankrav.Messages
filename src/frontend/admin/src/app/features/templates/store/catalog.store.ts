@@ -5,16 +5,18 @@ import type { Catalog, EditorData, Provider } from '../models';
 type Page =
   | { kind: 'loading' }
   | { kind: 'list'; catalog: Catalog; query: Record<string, string> }
+  | { kind: 'library'; otp: boolean }
   | { kind: 'import'; results?: Provider[] }
   | { kind: 'editor'; data: EditorData };
 
 interface State {
   page: Page;
   lastRow: string;
+  list: Extract<Page, { kind: 'list' }> | null;
 }
 
 export const CatalogStore = signalStore(
-  withState<State>({ page: { kind: 'loading' }, lastRow: '' }),
+  withState<State>({ page: { kind: 'loading' }, lastRow: '', list: null }),
   withComputed(({ page }) => ({
     offset: computed(() => {
       const current = page();
@@ -23,7 +25,8 @@ export const CatalogStore = signalStore(
   })),
   withMethods(store => ({
     show(page: Page) {
-      patchState(store, { page });
+      const wizard = page.kind === 'editor' && !page.data.saved && !page.data.copy && !page.data.provider;
+      patchState(store, { page, list: page.kind === 'list' ? page : wizard ? store.list() : null });
     },
     remember(lastRow: string) {
       patchState(store, { lastRow });

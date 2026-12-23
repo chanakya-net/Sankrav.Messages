@@ -108,7 +108,7 @@ internal sealed class Scenario : IDisposable, IPrivateFiles
             DigestKeyEnvironmentVariable = _name + "_digest"
         };
         Settings.Bindings["retail"] = new Binding { KeyVariable = _name, Policy = "Allow" };
-        Catalog = new TemplateCatalog(Db, Settings);
+        Catalog = new TemplateCatalog(Db, Settings, Keys);
         _http = new HttpClient(_capture);
         Client = new CatalogClient(_http, Settings, Keys);
     }
@@ -135,7 +135,7 @@ internal sealed class Scenario : IDisposable, IPrivateFiles
             Draft = draft,
             Number = 1,
             Status = "Approved",
-            Category = "UTILITY",
+            Category = draft.Category,
             ProviderId = "12345",
             Observed = DateTimeOffset.UtcNow.AddSeconds(-1)
         };

@@ -1,0 +1,125 @@
+@let d = draft();
+@if (d.authentication; as otp) {
+  @if (otp.libraryTemplateName) {
+    <h3>{{ otp.libraryTemplateName }}</h3>
+    @if (otp.libraryTemplateName === 'verify_otp_usecase') {
+      <small>Meta lists this preset under financial services. Availability depends on your account.</small>
+      <mb-editor-field field="purposeMode" label="What is this code for?">
+        Use a different purpose for every job, or set a single phrase for all customers.
+        <select id="purposeMode" aria-describedby="purposeMode-help" [ngModel]="otp.fixedPurpose === null || otp.fixedPurpose === undefined ? 'dynamic' : 'fixed'"
+          (ngModelChange)="mode($event)">
+          <option value="dynamic">My app supplies the purpose for each code</option>
+          <option value="fixed">Use the same text every time</option>
+        </select>
+      </mb-editor-field>
+      @if (otp.fixedPurpose !== null && otp.fixedPurpose !== undefined) {
+        <mb-editor-field field="otpPurpose" label="Purpose shown to customers">
+          This text is included in every message. Your app sends only the code.
+          <input id="otpPurpose" aria-describedby="otpPurpose-help" required maxlength="60"
+            placeholder="Vehicle pickup" [(ngModel)]="otp.fixedPurpose" (ngModelChange)="changed.emit()">
+        </mb-editor-field>
+        <small>Each message uses this phrase. Your app sends the code in field 1.</small>
+      } @else {
+        <mb-editor-field field="otpPurpose" label="Example purpose">
+          Use a fictional job reference to see how customers can distinguish individual codes.
+          <input id="otpPurpose" aria-describedby="otpPurpose-help" required maxlength="60"
+            placeholder="Vehicle pickup for JC-1042" [(ngModel)]="d.bodyFields[1].example" (ngModelChange)="changed.emit()">
+        </mb-editor-field>
+        <small>For previews and tests only. Your app sends the code in field 1 and the purpose in field 2.</small>
+      }
+      <small>Use up to 60 characters of plain text. Leave out links and offers.</small>
+    } @else {
+      <small>Meta sets the wording. Your app supplies these values in order for each message.</small>
+      @for (field of d.bodyFields; track field.name) {
+        <div><strong>{{ field.name }} · {{ field.type }}</strong> · Example “{{ field.example }}” · Up to {{ field.limit }} characters</div>
+      }
+    }
+  } @else {
+    <h3>Verification code</h3>
+    <p>WhatsApp sets the message wording. Use the button to tell customers what the code is for.</p>
+    <mb-editor-field field="copyButtonText" label="Copy button text (optional)">
+      Android uses this label if autofill is unavailable. Use a short action like “Copy pickup code” or “Copy estimate approval”. This label stays the same on every send.
+      Leave it blank for WhatsApp’s default label.
+      <input id="copyButtonText" maxlength="40" aria-describedby="copyButtonText-help"
+        placeholder="Copy pickup code" [(ngModel)]="otp.copyButtonText" (ngModelChange)="changed.emit()">
+    </mb-editor-field>
+    <small>{{ 40 - (otp.copyButtonText?.length || 0) }} characters left · Same for every message</small>
+    <mb-editor-field field="exampleReference" label="Example job reference (optional)">
+      Use up to 8 letters or digits. For example, J1042 makes the sample code J1042-123456.
+      Never enter a real code or personal details.
+      <input #reference id="exampleReference" maxlength="8" pattern="[A-Za-z0-9]{1,8}" placeholder="J1042"
+        aria-describedby="exampleReference-help example-note" [value]="d.bodyFields[0].example.slice(0, -7)"
+        (input)="d.bodyFields[0].example = reference.value ? reference.value + '-123456' : '123456'; changed.emit()">
+    </mb-editor-field>
+    <small id="example-note">The reference is for previews and test sends. For each real job, your app must issue and
+      verify the full code, including the reference. Use up to 15 characters in total.</small>
+    <label class="actions">
+      <input id="security" type="checkbox" [(ngModel)]="otp.securityRecommendation" (ngModelChange)="changed.emit()">
+      Remind customers to keep the code private
+    </label>
+  }
+  <h3>Code delivery</h3>
+  <mb-editor-field field="otpType" label="How customers use the code">
+    WhatsApp requires a single OTP action. Android autofill falls back to copying the code on unsupported devices.
+    <select id="otpType" aria-describedby="otpType-help" [ngModel]="otp.otpType || 'COPY_CODE'" (ngModelChange)="action(otp, $event)">
+      <option value="COPY_CODE">Copy code</option>
+      <option value="ONE_TAP">One-tap autofill (Android)</option>
+      <option value="ZERO_TAP">Zero-tap autofill (Android)</option>
+    </select>
+  </mb-editor-field>
+  @if (otp.otpType === 'ONE_TAP' || otp.otpType === 'ZERO_TAP') {
+    <small>Your Android app must initiate the WhatsApp handshake before requesting a code.
+      Add up to five builds using their package names and app signing hashes.</small>
+    @for (app of otp.supportedApps; track app; let i = $index) {
+      <div class="grid">
+        <mb-editor-field [field]="'packageName' + i" [label]="'Android package ' + (i + 1)">
+          Use the application ID from the installed build.
+          <input [id]="'packageName' + i" [attr.aria-describedby]="'packageName' + i + '-help'" required maxlength="224"
+            pattern="[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+" placeholder="com.example.garage"
+            [(ngModel)]="app.packageName" (ngModelChange)="changed.emit()">
+        </mb-editor-field>
+        <mb-editor-field [field]="'signatureHash' + i" [label]="'App signing hash ' + (i + 1)">
+          Enter the 11-character hash for this build. Never paste a signing key.
+          <input [id]="'signatureHash' + i" [attr.aria-describedby]="'signatureHash' + i + '-help'"
+            required maxlength="11" pattern="[A-Za-z0-9+\/=]{11}" [(ngModel)]="app.signatureHash" (ngModelChange)="changed.emit()">
+        </mb-editor-field>
+      </div>
+      @if ((otp.supportedApps?.length || 0) > 1) {
+        <div><button type="button" (click)="otp.supportedApps?.splice(i, 1); changed.emit()">Remove app {{ i + 1 }}</button></div>
+      }
+    }
+    @if ((otp.supportedApps?.length || 0) < 5) {
+      <div><button type="button" (click)="addApp(otp)">Add another app</button></div>
+    }
+    @if (!otp.libraryTemplateName) {
+      <mb-editor-field field="autofillText" label="Autofill button text (optional)">
+        Use up to 25 characters. Leave blank for WhatsApp’s default.
+        <input id="autofillText" maxlength="25" placeholder="Autofill" aria-describedby="autofillText-help"
+          [(ngModel)]="otp.autofillText" (ngModelChange)="changed.emit()">
+      </mb-editor-field>
+    }
+    @if (otp.otpType === 'ZERO_TAP') {
+      <small>Eligible Android apps receive the code automatically through a broadcast receiver. Other devices may show a button.</small>
+      <label class="actions">
+        <input type="checkbox" id="zeroTapTerms" required [(ngModel)]="otp.zeroTapTermsAccepted" (ngModelChange)="changed.emit()">
+        I accept the WhatsApp Business Terms for zero-tap and will ensure customers expect automatic code entry.
+      </label>
+    }
+  }
+  <div class="grid">
+    <mb-editor-field field="expiration" label="Expiry notice in minutes (optional)">
+      Match the lifetime set by your app. Leave blank to hide the notice. WhatsApp does not expire the code for you.
+      <input type="number" id="expiration" aria-describedby="expiration-help" min="1" max="90" step="1"
+        placeholder="No expiry notice" [(ngModel)]="otp.expirationMinutes" (ngModelChange)="changed.emit()">
+    </mb-editor-field>
+    <mb-editor-field field="deliverySeconds" label="Delivery timeout in seconds (optional)">
+      How long WhatsApp retries delivery. Leave blank for the 10-minute default.
+      <input type="number" id="deliverySeconds" min="30" max="900" step="1" placeholder="600"
+        aria-describedby="deliverySeconds-help" [(ngModel)]="otp.deliverySeconds" (ngModelChange)="changed.emit()">
+    </mb-editor-field>
+  </div>
+  <small>Expiry notice · 1–90 minutes. Delivery timeout · 30–900 seconds. Your app must enforce code expiry.</small>
+  @if (otp.expirationMinutes && (otp.deliverySeconds ?? 600) > otp.expirationMinutes * 60) {
+    <small class="mb-warn-box" role="status">Delivery could continue after expiry. Set the timeout to {{ otp.expirationMinutes * 60 }} seconds or less.</small>
+  }
+}

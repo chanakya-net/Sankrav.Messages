@@ -39,7 +39,9 @@ test('mobile view preserves environment and operator identity and matches all 10
   await page.goto('/overview');
   await expect(page.locator('.mb-topbar__mobile-meta')).toBeVisible();
   await expect(page.locator('.mb-topbar__mobile-meta')).toContainText(/simulation/i);
-  await expect(page.locator('.mb-topbar__mobile-meta')).toContainText('operator');
+  await page.getByRole('button', { name: 'Account menu' }).click();
+  await expect(page.locator('.mb-account')).toContainText('operator');
+  await page.keyboard.press('Escape');
 
   for (const mode of ['light', 'dark'] as const) {
     for (const palette of SANKRAV_PALETTES) {
