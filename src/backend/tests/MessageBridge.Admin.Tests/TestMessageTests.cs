@@ -48,6 +48,10 @@ public sealed class TestMessageTests
         info.ShouldNotContain(Recipient);
         info.ShouldContain("0123");
         var request = Greeting;
+        foreach (var app in new[] { "alerts", "bad id" })
+        {
+            (await browser.PostAsJsonAsync(Endpoint, request with { ApplicationId = app })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
         (await browser.PostAsJsonAsync(Endpoint, request with { Confirmed = false })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await browser.PostAsJsonAsync(Endpoint, request with { Template = "other" })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var tampered = new { request.RequestId, request.Template, request.Version, request.Revision, request.Confirmed, phone = Recipient };
@@ -117,6 +121,7 @@ public sealed class TestMessageTests
             return Task.CompletedTask;
         });
         var request = new TestRequest(Guid.NewGuid(), template, revision.Id, 1, true);
+        await ManagedTemplateAsync(host, catalog, revision, request);
         (await browser.PostAsJsonAsync(Endpoint, request)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         await catalog.PublishAsync(TestMessages.Application, draft.Key, draft.Locale,
             new Decision(revision.Id, draft.Variant, 0, "Publish", "Synthetic test", null), "alpha");
@@ -133,6 +138,27 @@ public sealed class TestMessageTests
         await host.UpdateAsync(async db => (await db.Set<Revision>().SingleAsync()).Observed = DateTimeOffset.UtcNow.AddDays(-1));
         (await browser.PostAsJsonAsync(Endpoint, request with { RequestId = Guid.NewGuid() })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         publisher.Count.ShouldBe(1);
+    }
+
+    private static async Task ManagedTemplateAsync(AdminHost host, TemplateCatalog catalog, Revision revision, TestRequest request)
+    {
+        var settings = host.Services.GetRequiredService<CatalogSettings>();
+        var config = host.Services.GetRequiredService<IConfiguration>();
+        var managed = request with { ApplicationId = "alerts" };
+        await host.UpdateAsync(db =>
+        {
+            db.Add(new Product { Scope = settings.Scope, ApplicationId = "alerts", CredentialVersion = 1 });
+            return Task.CompletedTask;
+        });
+        await catalog.PublishAsync("alerts", revision.Key, revision.Locale,
+            new Decision(revision.Id, revision.Variant, 0, "Publish", "Synthetic test", null), "alpha");
+        var command = await TestTemplate.CreateAsync(managed, revision, catalog, settings, config);
+        command.ApplicationOnly.ShouldBeTrue();
+        command.TenantId.ShouldBeEmpty();
+        command.ApplicationId.ShouldBe("alerts");
+        command.PhoneNumber.ShouldBe(Recipient);
+        await Assert.ThrowsAsync<CatalogError>(() => TestTemplate.CreateAsync(
+            managed with { Template = "other" }, revision, catalog, settings, config));
     }
 
     [Fact]

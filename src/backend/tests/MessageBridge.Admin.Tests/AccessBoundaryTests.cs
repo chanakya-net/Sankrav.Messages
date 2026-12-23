@@ -107,6 +107,9 @@ public sealed class AccessBoundaryTests
         await AdminHost.SignInAsync(c, "alpha");
         var items = await c.GetFromJsonAsync<JsonElement>("/v1/provider-templates?name=sample");
         var id = items[0].GetProperty("id").GetString()!;
+        var page = await c.GetFromJsonAsync<JsonElement>("/v1/provider-templates?approved=true");
+        page.GetProperty("items")[0].GetProperty("id").GetString().ShouldBe(id);
+        page.GetProperty("items")[0].GetProperty("status").GetString().ShouldBe("APPROVED");
         var d = CatalogFixtures.Receipt with { Key = "external_receipt" };
         var import = new Import("sample_receipt", id, d);
         const string path = "/v1/template-imports";

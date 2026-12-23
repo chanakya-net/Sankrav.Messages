@@ -25,6 +25,8 @@ message SendUtilityCommand {
   Document document = 16;
   // Absent means UTILITY for existing publishers. Must match the approved revision.
   string template_category = 17;
+  // Routes registered in Harbour use application identity alone.
+  bool application_only = 18;
 }
 
 message ComponentValue {

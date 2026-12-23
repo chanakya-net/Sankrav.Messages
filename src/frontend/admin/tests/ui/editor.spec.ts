@@ -118,7 +118,9 @@ test('mapping an existing provider template keeps variables and posts its identi
     id: 'provider-receipt', name: 'sample_receipt', language: 'en_IN', format: 'NAMED',
     components: [{ type: 'BODY', text: 'Paid {{amount}}' }],
   };
-  await page.route('**/v1/provider-templates?*', route => route.fulfill({ json: [provider] }));
+  await page.route('**/v1/provider-templates?*', route => route.fulfill({ json: {
+    items: new URL(route.request().url()).searchParams.get('name') === provider.name ? [provider] : [], after: null,
+  } }));
   await page.route('**/v1/template-imports', route => route.fulfill({ json: { id } }));
   await page.goto('/');
   await page.locator('#import').click();

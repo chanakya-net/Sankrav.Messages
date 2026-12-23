@@ -1,5 +1,8 @@
 using MessageBridge.Infrastructure.Persistence;
 using MessageBridge.IntegrationTests.Fixtures;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace MessageBridge.IntegrationTests.Persistence;
 
@@ -29,8 +32,25 @@ internal sealed class MigratedDatabaseScenario : IAsyncDisposable
 
     // Older cutover tests seed through the worker before rewinding to the historical dispatch schema.
     // Keep the role-aware migration out of that rewind. Its revocations must never be dropped.
-    internal static Task<MigratedDatabaseScenario> BeforeOperatorAccessAsync(IntegrationEnvironmentFixture fixture) =>
-        CreateAsync(fixture, "20261220021422_IdentityLogoutRetentionIndex");
+    internal static async Task<MigratedDatabaseScenario> BeforeOperatorAccessAsync(IntegrationEnvironmentFixture fixture)
+    {
+        var scenario = await CreateAsync(fixture, "20261220021422_IdentityLogoutRetentionIndex");
+        // Add only the application schema needed by today's worker while seeding. EF rewinds these
+        // migrations along with the historical dispatch schema, without downgrading operator access.
+        try
+        {
+            var db = scenario.DbContext;
+            var script = db.GetService<IMigrator>().GenerateScript("20261223081952_PublisherActivation",
+                "20261223130517_ApplicationLimits", MigrationsSqlGenerationOptions.NoTransactions);
+            await db.Database.ExecuteSqlRawAsync(script);
+            return scenario;
+        }
+        catch
+        {
+            await scenario.DisposeAsync();
+            throw;
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {

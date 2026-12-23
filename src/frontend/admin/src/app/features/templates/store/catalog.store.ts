@@ -6,7 +6,7 @@ type Page =
   | { kind: 'loading' }
   | { kind: 'list'; catalog: Catalog; query: Record<string, string> }
   | { kind: 'library'; otp: boolean }
-  | { kind: 'import'; results?: Provider[] }
+  | { kind: 'import'; results?: Provider[]; name?: string; after?: string | null }
   | { kind: 'editor'; data: EditorData };
 
 interface State {

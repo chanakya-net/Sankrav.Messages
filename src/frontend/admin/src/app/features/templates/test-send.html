@@ -7,18 +7,28 @@
     <div class="stack">
       <div class="panel stack">
         <h2>Message details</h2>
+        <label>Application
+          <select #apps [disabled]="session.pending()" (change)="selectApplication(apps.value)">
+            @if (!application()) { <option disabled value="" selected>Select an application</option> }
+            @for (app of applications(); track app) {
+              <option [value]="app" [selected]="app === application()">{{ app }}</option>
+            }
+          </select>
+        </label>
         @let choice = selected();
         <label>Template
-          <select #picker [disabled]="session.pending()" (change)="choose(picker.value)">
+          <select #picker [disabled]="session.pending() || !application()" (change)="choose(picker.value)">
             <option disabled value="" [selected]="!choice">Select a template</option>
-            <option value="greeting" [selected]="choice === 'greeting'">Meta greeting · hello_world</option>
+            @if (application() === 'metatest') {
+              <option value="greeting" [selected]="choice === 'greeting'">Meta greeting · hello_world</option>
+            }
             @if (choice && choice !== 'greeting') {
               @let active = choice.saved.revision;
               <option [value]="choice.id" selected>{{ active.draft.name }} · {{ active.locale }} · {{ active.variant }} · v{{ active.number }}</option>
             }
             @for (row of rows(); track row.id) {
               @if (!choice || choice === 'greeting' || choice.id !== row.id) {
-                <option [value]="row.id">{{ row.name }} · {{ row.locale }} · {{ row.variant }} · v{{ row.active['metatest'] }}</option>
+                <option [value]="row.id">{{ row.name }} · {{ row.locale }} · {{ row.variant }} · v{{ row.active[application()] }}</option>
               }
             }
           </select>
@@ -26,10 +36,14 @@
         @if (more()) {
           <button class="link" type="button" [disabled]="session.pending()" (click)="load(rows().length)">Load more templates</button>
         }
-        <small>Only templates published to metatest are listed. Test sends use saved examples.</small>
+        @if (application()) {
+          <small>Only templates published to {{ application() }} are listed. Test sends use saved examples.</small>
+        } @else {
+          <small>Choose the application whose published revision you want to test.</small>
+        }
       </div>
       @if (choice) {
-        <mb-test-message [saved]="saved()" />
+        <mb-test-message [selectedApplication]="application()" [saved]="saved()" />
       }
     </div>
     <aside class="stack">

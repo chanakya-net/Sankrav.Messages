@@ -9,7 +9,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MessageBridge.Admin;
 
-internal sealed record TestRequest(Guid RequestId, string Template, Guid? Revision, int Version, bool Confirmed);
+internal sealed record TestRequest(Guid RequestId, string Template, Guid? Revision, int Version, bool Confirmed,
+    string ApplicationId = "metatest");
 internal sealed record TestResult(Guid RequestId, string State, Guid? DispatchId = null);
 
 internal static class TestMessages
@@ -70,7 +71,8 @@ internal static class TestMessages
         {
             return Results.NotFound();
         }
-        if (request.RequestId == Guid.Empty || !request.Confirmed ||
+        if (request.RequestId == Guid.Empty || !request.Confirmed || !UtilityWire.ValidApp(request.ApplicationId) ||
+            request.ApplicationId != Application && request.Template == "hello_world" ||
             !(request is { Template: "hello_world", Revision: null, Version: 0 } or
             { Template: "utility" or "authentication" or "marketing", Revision: not null, Version: > 0 }))
         {
@@ -83,7 +85,8 @@ internal static class TestMessages
             var previous = await catalog.History.SingleOrDefaultAsync(a => a.Id == request.RequestId);
             if (previous != null)
             {
-                if (previous.Actor != actor || previous.Action != Action || previous.RevisionId != request.Revision ||
+                if (previous.Actor != actor || previous.Action != Action || previous.ApplicationId != request.ApplicationId ||
+                    previous.RevisionId != request.Revision ||
                     previous.Version != request.Version)
                 {
                     throw new CatalogError(409, "This test request ID is already in use.");
@@ -99,7 +102,7 @@ internal static class TestMessages
                 Actor = actor,
                 Action = Action,
                 Scope = settings.Scope,
-                ApplicationId = Application,
+                ApplicationId = request.ApplicationId,
                 RevisionId = request.Revision,
                 Version = request.Version,
                 Reason = request.RequestId.ToString()
@@ -109,8 +112,38 @@ internal static class TestMessages
         }
         // Commit the operator's intent first. An ambiguous broker result must never trigger another publish.
         var publisher = context.RequestServices.GetRequiredService<IMessageBridgePublisher>();
-        var state = await PublishAsync(publisher, request.RequestId, command, settings.Sender.AllowedTestRecipient);
+        var state = request.ApplicationId == Application
+            ? await PublishAsync(publisher, request.RequestId, command, settings.Sender.AllowedTestRecipient)
+            : await PublishManagedAsync(context.RequestServices.GetRequiredService<IBus>(), command!, catalog, settings);
         return Results.Accepted(value: new TestResult(request.RequestId, state));
+    }
+
+    private static async Task<string> PublishManagedAsync(IBus bus, SendUtilityCommand command,
+        TemplateCatalog catalog, CatalogSettings settings)
+    {
+        var app = command.ApplicationId;
+        var key = await catalog.Credentials.AsNoTracking().SingleOrDefaultAsync(k =>
+            k.ApplicationId == app && !k.Revoked && k.Until == null && k.Ready != null);
+        if (key == null || settings.ActiveSecret(app, key.Version) is not string secret)
+        {
+            return "Blocked";
+        }
+        var route = UtilityWire.Route(app);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            var endpoint = await bus.GetSendEndpoint(new Uri($"exchange:{settings.Environment}-{route}"));
+            await endpoint.Send(UtilityWire.Seal(command, settings.Environment + ":" + route, secret), context =>
+            {
+                context.GetPayload<RabbitMqSendContext>().Mandatory = true;
+                context.SetRoutingKey(route);
+            }, timeout.Token);
+            return "Queued";
+        }
+        catch (Exception error) when (error is MassTransitException or TimeoutException or OperationCanceledException or IOException)
+        {
+            return "Unconfirmed";
+        }
     }
 
     internal static async Task<string> PublishAsync(IMessageBridgePublisher publisher, Guid id, SendUtilityCommand? command, string phone)
@@ -150,9 +183,12 @@ internal static class TestMessages
 
     private static async Task<TestResult> ResultAsync(MessageBridgeDbContext db, Guid id, string scope)
     {
+        var app = await db.Set<AuditEntry>().Where(a => a.Scope == scope && a.Id == id)
+            .Select(a => a.ApplicationId).SingleOrDefaultAsync();
         var reference = id.ToString();
         var dispatch = await db.Set<WhatsAppDispatch>().Where(d => d.TransactionReference == reference &&
-            d.TenantId == Tenant && d.Policy == "MetaTest" && (d.Scope == null || d.Scope == scope))
+            (app == null || app == Application ? d.TenantId == Tenant : d.ApplicationId == app && d.TenantId == "") &&
+            d.Policy == "MetaTest" && (d.Scope == null || d.Scope == scope))
             .FirstOrDefaultAsync();
         if (dispatch == null)
         {

@@ -15,16 +15,54 @@ public sealed partial class CatalogClient(HttpClient client, CatalogSettings set
         {
             throw new CatalogError(400, "Enter a provider template name");
         }
+        return (await InventoryAsync(name, null, false, token)).Items;
+    }
+
+    public Task<(ProviderTemplate[] Items, string? After)> ApprovedAsync(string? name, string? after, CancellationToken token)
+    {
+        if (name is { Length: > 0 } && !Contracts.V2.UtilityWire.ValidId(name))
+        {
+            throw new CatalogError(400, "Enter a provider template name");
+        }
+        if (after is { Length: > 2048 } || after?.Any(char.IsControl) == true)
+        {
+            throw new CatalogError(400, "Invalid inventory cursor");
+        }
+        return InventoryAsync(name, after, true, token);
+    }
+
+    private async Task<(ProviderTemplate[] Items, string? After)> InventoryAsync(
+        string? name, string? after, bool approved, CancellationToken token)
+    {
         if (settings.Simulation)
         {
-            return [.. CatalogFixtures.Inventory().Where(x => x.Name.Contains(name, StringComparison.OrdinalIgnoreCase))];
+            var fixtures = CatalogFixtures.Inventory().Where(x => x.Name.Contains(name ?? "", StringComparison.OrdinalIgnoreCase));
+            return ([.. fixtures.Where(x => !approved || x.Status == "APPROVED")], null);
         }
         const string fields = "id,name,language,status,category,parameter_format,components,rejected_reason,message_send_ttl_seconds";
-        using var request = Request(HttpMethod.Get, $"{settings.Sender.WabaId}/message_templates?name={name}&fields={fields}&limit=100");
+        var path = $"{settings.Sender.WabaId}/message_templates?fields={fields}&limit=100";
+        if (approved)
+        {
+            path += "&status=APPROVED";
+        }
+        if (!string.IsNullOrEmpty(name))
+        {
+            path += "&name=" + Uri.EscapeDataString(name);
+        }
+        if (!string.IsNullOrEmpty(after))
+        {
+            path += "&after=" + Uri.EscapeDataString(after);
+        }
+        using var request = Request(HttpMethod.Get, path);
         try
         {
             var root = await SendAsync(request, token);
-            return [.. root.GetProperty("data").EnumerateArray().Select(ConvertTemplate)];
+            var rows = root.GetProperty("data").EnumerateArray().Select(ConvertTemplate);
+            // Keep requests on the configured WABA. Never follow or expose Meta's paging URL.
+            var cursor = approved && root.TryGetProperty("paging", out var paging) &&
+                paging.TryGetProperty("next", out var next) && next.ValueKind == JsonValueKind.String
+                ? paging.GetProperty("cursors").GetProperty("after").GetString() : null;
+            return ([.. rows.Where(x => !approved || x.Status == "APPROVED")], cursor);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException
             or KeyNotFoundException or InvalidOperationException)

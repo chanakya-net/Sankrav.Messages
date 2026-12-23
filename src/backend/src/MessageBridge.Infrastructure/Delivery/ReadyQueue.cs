@@ -12,7 +12,7 @@ internal sealed partial class UtilityDelivery
     private void Queue(SendUtilityCommand c, WhatsAppDispatch d, Binding binding, DateTimeOffset now)
     {
         d.State = "Queued";
-        var key = Environment.GetEnvironmentVariable(binding.KeyVariable)!;
+        var key = binding.Secret(binding.KeyVersion)!;
         db.Add(new ReadyWork
         {
             DispatchId = d.Id,
@@ -26,6 +26,9 @@ internal sealed partial class UtilityDelivery
     }
 
     private static bool CanReview(string? reason) => reason is "BudgetExceeded" or "PricingUnavailable";
+
+    private async Task PaceAsync(WhatsAppDispatch d) =>
+        await DeferAsync(d, new AuthorizationResult("ApplicationRateLimited", (await db.NowAsync()).AddSeconds(1)));
 
     private async Task PauseAsync(WhatsAppDispatch d) =>
         await DeferAsync(d, new AuthorizationResult("SenderPaused", (await db.NowAsync()).AddSeconds(5)));
@@ -74,7 +77,8 @@ internal sealed partial class UtilityDelivery
     {
         var now = await db.NowAsync();
         var ready = db.Set<ReadyWork>().Where(w => w.Scope == settings.Scope && w.Due <= now &&
-            db.Set<WhatsAppDispatch>().Any(d => d.Id == w.DispatchId && (d.State == "Queued" || d.State == "Deferred")));
+            db.Set<WhatsAppDispatch>().Any(d => d.Id == w.DispatchId &&
+                (settings.Rules.Enabled || !d.Governed && d.CredentialVersion != null) && (d.State == "Queued" || d.State == "Deferred")));
         if (!await ready.AnyAsync())
         {
             return null;
@@ -85,11 +89,14 @@ internal sealed partial class UtilityDelivery
         return await ready.Where(w => w.Merchant == tenant).OrderBy(w => w.Due).ThenBy(w => w.DispatchId).FirstAsync();
     }
 
+    private async Task<bool> KeyPendingAsync(WhatsAppDispatch d, int version) =>
+        d.CredentialVersion.HasValue && d.ExpiresAt > DateTimeOffset.UtcNow &&
+        (settings.StoredSecret(d.ApplicationId, version) == null || settings.Route(d.ApplicationId) == null) &&
+        await catalog.Credentials.AnyAsync(k => k.ApplicationId == d.ApplicationId && k.Version == version && !k.Revoked);
+
     private SendUtilityCommand? Open(ReadyWork work, MessageProcessingRecord record)
     {
-        if (!settings.Bindings.TryGetValue(work.App, out var b) ||
-            (b.KeyVersion == work.KeyVersion ? b.KeyVariable : b.PreviousKeyVariables.GetValueOrDefault(work.KeyVersion))
-            is not { Length: > 0 } variable || Environment.GetEnvironmentVariable(variable) is not { Length: > 0 } key)
+        if (settings.StoredSecret(work.App, work.KeyVersion) is not { Length: > 0 } key)
         {
             return null;
         }
@@ -117,6 +124,12 @@ internal sealed partial class UtilityDelivery
                 return false;
             }
             var d = await db.Set<WhatsAppDispatch>().SingleAsync(x => x.Id == work.DispatchId, token);
+            if (await KeyPendingAsync(d, work.KeyVersion))
+            {
+                await DeferAsync(d, new AuthorizationResult("KeyPending", (await db.NowAsync()).AddSeconds(4)));
+                await catalog.CommitAsync(tx);
+                return true;
+            }
             var record = await db.MessageProcessingRecords.SingleAsync(x => x.Id == d.ProcessingId, token);
             _identity = await IdentitySecret.LoadAsync(db, settings);
             c = Open(work, record);
@@ -128,6 +141,12 @@ internal sealed partial class UtilityDelivery
             d.PrepareUntil = (await db.NowAsync()).AddMinutes(3);
             var error = c == null || revision == null || upload != null && file == null
                 ? "InputUnavailable" : await RecheckAsync(c, claim);
+            if (error == "ApplicationRateLimited")
+            {
+                await PaceAsync(d);
+                await catalog.CommitAsync(tx);
+                return true;
+            }
             if (error == "SenderPaused")
             {
                 await PauseAsync(d);
@@ -138,7 +157,8 @@ internal sealed partial class UtilityDelivery
             {
                 error = "DocumentChanged";
             }
-            var decision = error == null ? await new Authorization(db, settings).AuthorizeAsync(c!, null) : new AuthorizationResult(error);
+            var decision = error == null && settings.Rules.Enabled
+                ? await new Authorization(db, settings).AuthorizeAsync(c!, null) : new AuthorizationResult(error);
             if (decision.Due.HasValue)
             {
                 await DeferAsync(d, decision);

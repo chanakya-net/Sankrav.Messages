@@ -108,15 +108,15 @@ internal sealed class DistributedPermits(MessageBridgeDbContext db, CatalogSetti
     internal async Task<DateTimeOffset?> AcquireAsync(SendUtilityCommand c, DateTimeOffset now, bool consume)
     {
         var rules = settings.Rules;
-        if (!rules.Limits.TryGetValue(c.ApplicationId, out var limits))
+        if (!rules.Limits.TryGetValue(c.ApplicationId, out var limits) && !c.ApplicationOnly)
         {
             return now.AddSeconds(5);
         }
         var recipient = ContactPolicy.Token(await IdentitySecret.LoadAsync(db, settings), c.PhoneNumber);
         var buckets = new (string Name, int Limit, int Seconds)[]
         {
-            ("sender", rules.SenderPerSecond, 1), ("app:" + c.ApplicationId, limits.Application, 1),
-            (JsonSerializer.Serialize(new[] { c.ApplicationId, c.TenantId }), limits.Merchant, 1),
+            ("sender", rules.SenderPerSecond, 1), ("app:" + c.ApplicationId, limits?.Application ?? rules.SenderPerSecond, 1),
+            (JsonSerializer.Serialize(new[] { c.ApplicationId, c.TenantId }), limits?.Merchant ?? rules.SenderPerSecond, 1),
             ("recipient:" + recipient, rules.RecipientPerMinute, 60)
         };
         var names = buckets.Select(b => b.Name).ToArray();

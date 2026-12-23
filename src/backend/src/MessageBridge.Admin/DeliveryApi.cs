@@ -39,8 +39,10 @@ internal sealed partial class DeliveryApi(MessageBridgeDbContext db, TemplateCat
         {
             return scoped.Where(d => d.Governed && !d.Legacy && d.Policy == "MetaTest");
         }
-        return scoped.Where(d => d.Policy == "MetaTest" && d.TenantId == TestMessages.Tenant &&
-            catalog.History.Any(a => a.Id.ToString() == d.TransactionReference && a.Actor == actor && a.Action == TestMessages.Action));
+        return scoped.Where(d => d.Policy == "MetaTest" && (d.TenantId == TestMessages.Tenant ||
+            d.CredentialVersion != null && d.TenantId == "") &&
+            catalog.History.Any(a => a.Id.ToString() == d.TransactionReference && a.Actor == actor &&
+                a.Action == TestMessages.Action && (d.CredentialVersion == null || a.ApplicationId == d.ApplicationId)));
     }
 
     private sealed class Row

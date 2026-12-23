@@ -46,6 +46,7 @@ RUN DOTNET_NOLOGO=1 PROTOC=/tmp/protoc/bin/protoc \
 FROM --platform=$TARGETPLATFORM mcr.microsoft.com/dotnet/aspnet:11.0-alpine3.25-extra@sha256:${DOTNET_ASPNET_IMAGE_DIGEST} AS runtime-deps
 RUN --mount=type=bind,source=eng/container-rootfs.sh,target=/prepare.sh sh /prepare.sh
 
+RUN mkdir /rootfs/application-keys && chown 1654:1654 /rootfs/application-keys && chmod 700 /rootfs/application-keys
 RUN mkdir /rootfs/worker-keys && chown 1654:1654 /rootfs/worker-keys && chmod 700 /rootfs/worker-keys
 
 FROM scratch AS runtime

@@ -1,8 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, linkedSignal } from '@angular/core';
 import { Failure } from '../../core/api';
 import { Dialog } from '../../shared/dialog';
 import { title } from './draft';
-import type { EditorData } from './models';
+import type { EditorData, Revision } from './models';
 import { CatalogFacade } from './store/catalog.facade';
 
 interface Receipt {
@@ -35,12 +35,23 @@ const descriptions: Record<string, string> = {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TestMessage {
+  readonly selectedApplication = input<string>();
   readonly saved = input<EditorData['saved']>();
+  readonly targets = computed(() => {
+    const saved = this.saved();
+    return saved?.impact.rows.filter(row => row.enabled !== false && row.grant?.current === saved.revision.id)
+      .map(row => row.applicationId) ?? [];
+  });
+  readonly application = linkedSignal(() => this.selectedApplication() ?? (this.targets().length === 1 ? this.targets()[0] : ''));
   private readonly catalog = inject(CatalogFacade);
   private readonly dialog = inject(Dialog);
   private readonly destroy = inject(DestroyRef);
   readonly session = this.catalog.session;
-  readonly receipt = signal<Receipt | null>(null);
+  readonly receipt = linkedSignal<Receipt | null>(() => {
+    this.application();
+    this.saved();
+    return null;
+  });
   readonly recipient = computed(() => this.session.account()?.testRecipient);
   readonly descriptions = descriptions;
   readonly label = computed(() => {
@@ -48,18 +59,21 @@ export class TestMessage {
     return saved ? title(saved.revision) : 'hello_world · en-US';
   });
 
+  private approved(r: Revision): boolean {
+    const age = Date.now() - Date.parse(r.observed ?? '');
+    return !r.stop && r.status === 'Approved' && r.category === r.draft.category &&
+      age >= 0 && age < (this.session.account()?.freshMinutes ?? 0) * 60000;
+  }
+
   requirement(): string {
     const saved = this.saved();
-    if (!saved) return '';
+    if (!saved) return this.application() === 'metatest' ? '' : 'Choose a published template.';
     const r = saved.revision;
-    const age = Date.now() - Date.parse(r.observed ?? '');
-    if (r.stop || r.status !== 'Approved' || r.category !== r.draft.category ||
-      !(age >= 0 && age < (this.session.account()?.freshMinutes ?? 0) * 60000)) {
-      return 'Refresh approval for this category and revision first.';
+    if (!this.approved(r)) return 'Check the revision and category using Refresh status.';
+    if (!this.targets().length) {
+      return 'Publish this revision to an enabled application under Application access first.';
     }
-    if (!saved.impact.rows.some(row => row.applicationId === 'metatest' && row.grant?.current === r.id)) {
-      return 'Publish this revision to metatest first.';
-    }
+    if (!this.targets().includes(this.application())) return 'Choose an application for this test.';
     if (['Image', 'Attachment'].includes(r.variant) && !this.session.account()?.testMedia?.includes(r.variant)) {
       return 'Configure a registered synthetic test file for this format first.';
     }
@@ -71,14 +85,22 @@ export class TestMessage {
     if (!recipient || this.requirement() || this.session.pending()) return;
     const epoch = this.session.epoch();
     const r = this.saved()?.revision;
+    const applicationId = this.application();
     const content = r ? 'Use the saved synthetic examples shown in the preview.' : 'Use the standard Meta greeting.';
     const consent = r?.draft.category === 'MARKETING' ? ' Confirm the recipient opted into marketing and has not opted out.' : '';
-    const message = 'Send one real WhatsApp message to verified number ' + recipient + ' using ' + this.label() + '? ' + content + consent;
+    const message = 'Send one real WhatsApp message to verified number ' + recipient + ' using ' + this.label() +
+      ' (' + applicationId + ')? ' + content + consent;
     if (!await this.dialog.ask('Send test message?', message, ['Cancel', 'Send once'], this.destroy)) return;
-    if (!this.session.active(epoch, !this.destroy.destroyed)) return;
+    if (!this.session.active(epoch, !this.destroy.destroyed) || applicationId !== this.application() ||
+      r !== this.saved()?.revision || this.requirement()) return;
+    await this.send(epoch, applicationId, r);
+  }
+
+  private async send(epoch: number, applicationId: string, r?: Revision): Promise<void> {
     const requestId = crypto.randomUUID();
     const body = {
       requestId,
+      ...(applicationId === 'metatest' ? {} : { applicationId }),
       template: r ? r.draft.category.toLowerCase() : 'hello_world', revision: r?.id ?? null, version: r?.version ?? 0, confirmed: true,
     };
     await this.session.run(async () => {

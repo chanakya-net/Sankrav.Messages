@@ -63,11 +63,16 @@ public abstract class GovernanceFixture : IDisposable
             product.Tenants = ["shop-demo", "shop-other"];
             await db.SaveChangesAsync();
             await new Accounts(db, _settings).ChangeAsync(app, Budget(amount), "operator");
-            var contacts = new ContactPolicy(db, _settings);
-            await contacts.UpdateAsync(app, Grant());
-            await contacts.UpdateAsync(app, Grant("shop-other"));
+            await GrantContactsAsync(db, app);
         }
         db.ChangeTracker.Clear();
+    }
+
+    private async Task GrantContactsAsync(MessageBridgeDbContext db, string app)
+    {
+        var contacts = new ContactPolicy(db, _settings);
+        await contacts.UpdateAsync(app, Grant());
+        await contacts.UpdateAsync(app, Grant("shop-other"));
     }
 
     private protected void Configure()

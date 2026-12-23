@@ -37,7 +37,7 @@ internal sealed class DeliveryWorker(IDbContextFactory<MessageBridgeDbContext> f
         Unmatched.Record(await db.Set<DeliveryItem>().CountAsync(i => i.Scope == settings.Scope &&
             i.Match == "Waiting" && (i.Alerted || i.Received <= now.AddMinutes(-15)), ct));
         var pending = db.Set<DeliveryEvent>().Where(e => e.Scope == settings.Scope && e.Published == null);
-        var routes = settings.Bindings.Keys.ToArray();
+        var routes = settings.Routes();
         var bound = pending.Where(e => routes.Contains(e.Application));
         Unbound.Record(await pending.CountAsync(e => !routes.Contains(e.Application), ct));
         Depth.Record(await bound.CountAsync(ct));
@@ -86,7 +86,7 @@ internal sealed class DeliveryWorker(IDbContextFactory<MessageBridgeDbContext> f
                     await using var db = await factory.CreateDbContextAsync(ct);
                     await RetryDueAsync(db, ct);
                 }
-                if (settings.Rules.Enabled && settings.Bindings.Count > 0)
+                if (settings.Rules.Enabled || config["Applications:VaultKey"] != null || config["Applications:LocalKeyFile"] != null)
                 {
                     await using var scope = scopes.CreateAsyncScope();
                     if (await scope.ServiceProvider.GetRequiredService<UtilityDelivery>().RunNextAsync(ct))
@@ -172,7 +172,7 @@ internal sealed class DeliveryWorker(IDbContextFactory<MessageBridgeDbContext> f
     internal static async Task<List<DeliveryEvent>> ClaimAsync(MessageBridgeDbContext db, CatalogSettings settings,
         DateTimeOffset now, CancellationToken ct)
     {
-        var routes = settings.Bindings.Keys.ToArray();
+        var routes = settings.Routes();
         var events = db.Set<DeliveryEvent>();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var rows = db.Database.IsRelational()

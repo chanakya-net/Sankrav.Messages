@@ -4,7 +4,7 @@ const proofPaths: Readonly<Record<string, readonly RegExp[]>> = {
   GET: [
     /^\/v1\/team$/,
     /^\/v1\/template-revisions\/[^/]+\/history$/,
-    /^\/v1\/applications\/[^/]+\/(?:budget|ledger)$/,
+    /^\/v1\/applications\/[^/]+\/(?:budget|ledger|activity)$/,
     /^\/v1\/statements$/,
     /^\/v1\/deliveries\/[^/]+$/,
     /^\/v1\/messages\/[^/]+$/,
@@ -16,7 +16,7 @@ const proofPaths: Readonly<Record<string, readonly RegExp[]>> = {
     /^\/v1\/team\/managers\/[^/]+\/(?:restore|disable)$/,
     /^\/v1\/template-imports$/,
     /^\/v1\/template-revisions\/[^/]+\/(?:submit|disable|retire)$/,
-    /^\/v1\/applications\/[^/]+\/(?:register|adjustments|review\/[^/]+)$/,
+    /^\/v1\/applications\/[^/]+\/(?:register|create|edit|rotate|revoke|adjustments|review\/[^/]+)$/,
     /^\/v1\/statements(?:\/preview|\/[^/]+\/release)?$/,
     /^\/v1\/deliveries\/(?:resume|[^/]+\/(?:resend|repair|review))$/,
     /^\/v1\/test-messages$/,

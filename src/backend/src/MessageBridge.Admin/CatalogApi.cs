@@ -32,6 +32,9 @@ internal static class CatalogApi
             return Results.NoContent();
         });
         app.MapGet("/product/status/{tenant}/{id:guid}", ProductStatusAsync);
+        app.MapGet("/product/status/{id:guid}", (HttpContext c, Guid id, CatalogSettings settings,
+            TemplateCatalog catalog, MessageBridgeDbContext db) => ProductStatusAsync(c, "", id, settings, catalog, db));
+        app.MapGet("/product/messages/{messageId}/status", ProductAuthentication.StatusAsync);
         MapReads(api);
         MapWrites(api);
     }
@@ -117,13 +120,13 @@ internal static class CatalogApi
 
     private static async Task<IResult> Manifest(HttpContext c, CatalogSettings settings, TemplateCatalog repo)
     {
-        var app = Authenticate(c, settings, false);
+        var app = await ProductAuthentication.AuthenticateAsync(c, settings, false);
         return app == null ? Results.Unauthorized() : Results.Ok(await repo.ManifestAsync(app));
     }
 
     private static async Task<IResult> RegisterAsync(HttpContext c, CatalogSettings settings, TemplateCatalog repo, FileRegistration file)
     {
-        var app = Authenticate(c, settings, true);
+        var app = await ProductAuthentication.AuthenticateAsync(c, settings, true);
         if (app == null)
         {
             return Results.Unauthorized();
@@ -135,13 +138,13 @@ internal static class CatalogApi
     private static async Task<IResult> ProductStatusAsync(HttpContext c, string tenant, Guid id,
         CatalogSettings settings, TemplateCatalog catalog, MessageBridgeDbContext db)
     {
-        var app = Authenticate(c, settings, false);
+        var app = await ProductAuthentication.AuthenticateAsync(c, settings, false);
         if (app == null)
         {
             return Results.Unauthorized();
         }
         var product = await catalog.Registered.SingleOrDefaultAsync(x => x.ApplicationId == app);
-        if (product == null || !product.Tenants.Contains(tenant))
+        if (product == null || !product.Allows(tenant))
         {
             return Results.NotFound();
         }
@@ -168,41 +171,20 @@ internal static class CatalogApi
     private static async Task<IResult> RenewalAsync(HttpContext c, CatalogSettings settings,
         Infrastructure.Governance.ContactPolicy policy, Infrastructure.Governance.ContactPolicy.Lookup query)
     {
-        var app = Authenticate(c, settings, true);
+        var app = await ProductAuthentication.AuthenticateAsync(c, settings, true);
         return app == null ? Results.Unauthorized() : Results.Ok(new { barrier = await policy.RenewalAsync(app, query) });
     }
 
     private static async Task<IResult> ContactAsync(HttpContext c, CatalogSettings settings,
         Infrastructure.Governance.ContactPolicy policy, Contracts.V2.ContactUpdate input)
     {
-        var app = Authenticate(c, settings, true);
+        var app = await ProductAuthentication.AuthenticateAsync(c, settings, true);
         if (app == null)
         {
             return Results.Unauthorized();
         }
         await policy.UpdateAsync(app, input);
         return Results.NoContent();
-    }
-
-    private static string? Authenticate(HttpContext c, CatalogSettings settings, bool register)
-    {
-        var auth = c.Request.Headers.Authorization.ToString();
-        string? matched = null;
-        foreach (var (app, binding) in settings.Bindings)
-        {
-            var variable = register ? binding.RegistrationKeyVariable : binding.ManifestKeyVariable;
-            if (variable.Length > 0 &&
-                Environment.GetEnvironmentVariable(variable) is { Length: >= 32 } key &&
-                CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(auth), Encoding.UTF8.GetBytes("Bearer " + key)))
-            {
-                if (matched != null)
-                {
-                    return null;
-                }
-                matched = app;
-            }
-        }
-        return matched;
     }
 
     private static async Task<object> ImpactAsync(Guid id, TemplateCatalog repo, MessageBridgeDbContext db, HttpContext c)
@@ -231,6 +213,7 @@ internal static class CatalogApi
                 return new
                 {
                     a.ApplicationId,
+                    a.Enabled,
                     Grant = grant,
                     Current = prior?.Number,
                     Previous = prior?.Draft,

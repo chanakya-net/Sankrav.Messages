@@ -37,6 +37,8 @@ internal static class Hosting
         builder.Services.AddScoped<DeliveryApi>();
         ReportServices.Register(builder, settings);
         OperatorFederation.Register(builder, settings);
+        Infrastructure.Delivery.ApplicationRoutes.Register(builder.Services, config, settings, false,
+            TestMessages.Enabled(settings, config));
         TestMessages.Register(builder, settings);
         if (TestMessages.Enabled(settings, config) && config.GetValue<bool>("Delivery:Resend"))
         {

@@ -16,12 +16,17 @@ internal static class TestTemplate
         CatalogSettings settings, IConfiguration config)
     {
         var now = DateTimeOffset.UtcNow;
-        var product = await catalog.Products.SingleOrDefaultAsync(p => p.ApplicationId == TestMessages.Application);
-        if (product == null || !product.Tenants.Contains(TestMessages.Tenant) || revision.Version != request.Version ||
-            !revision.Eligible(now, settings.FreshMinutes) || !settings.Locales.Contains(revision.Locale) ||
-            !await catalog.Grants.AnyAsync(g => g.ApplicationId == TestMessages.Application && g.Current == revision.Id))
+        var managed = request.ApplicationId != TestMessages.Application;
+        var product = await catalog.Products.SingleOrDefaultAsync(p => p.ApplicationId == request.ApplicationId);
+        if (product == null || !product.Enabled || !product.Allows(managed ? "" : TestMessages.Tenant))
         {
-            throw new CatalogError(409, "Refresh approval and publish this exact revision to metatest first.");
+            throw new CatalogError(409, "Choose an enabled application with a test route.");
+        }
+        if (revision.Version != request.Version ||
+            !revision.Eligible(now, settings.FreshMinutes) || !settings.Locales.Contains(revision.Locale) ||
+            !await catalog.Grants.AnyAsync(g => g.ApplicationId == request.ApplicationId && g.Current == revision.Id))
+        {
+            throw new CatalogError(409, "Reload the template and check its status and application access for this revision.");
         }
         var draft = revision.Draft;
         if (!string.Equals(request.Template, draft.Category, StringComparison.OrdinalIgnoreCase))
@@ -31,8 +36,8 @@ internal static class TestTemplate
         var reference = request.RequestId.ToString();
         var command = new SendUtilityCommand
         {
-            ApplicationId = TestMessages.Application,
-            TenantId = TestMessages.Tenant,
+            ApplicationId = request.ApplicationId,
+            TenantId = managed ? "" : TestMessages.Tenant,
             MessageId = reference,
             CorrelationId = reference,
             TransactionRef = reference,
@@ -47,6 +52,10 @@ internal static class TestTemplate
             HeaderParameters = { draft.HeaderFields.Select(f => new ComponentValue { Name = f.Name, Value = f.Example }) },
             BodyParameters = { draft.BodyFields.Select(f => new ComponentValue { Name = f.Name, Value = f.Example }) }
         };
+        if (managed)
+        {
+            command.ApplicationOnly = true;
+        }
         foreach (var button in draft.Buttons)
         {
             if (button.Type == "URL" && revision.Variant == "SecureLink")

@@ -178,7 +178,7 @@ public static class DeliveryProjection
         view.Version++;
         view.Updated = now;
         (view.State, view.Conflict, view.Reason) = result;
-        if (d.Legacy)
+        if (d.Legacy || d.CredentialVersion != null)
         {
             return;
         }

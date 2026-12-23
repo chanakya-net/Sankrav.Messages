@@ -1,4 +1,9 @@
-export interface Product { applicationId: string; enabled: boolean; tenants: string[] }
+export interface Product {
+  applicationId: string; enabled: boolean; tenants: string[];
+  displayName?: string; description?: string; credentialVersion?: number; settingsVersion?: number; prefixes?: string[];
+  perSecond?: number; perDay?: number; perMonth?: number; thisMonth?: number; lastAttempt?: string;
+  credential?: { version: number; created: string; revoked: boolean; ready?: string; issue?: string; brokerUser: string };
+}
 export interface Grant {
   applicationId: string; key: string; current: string | null; locale: string; variant: string;
   scheduled?: string | null; effective?: string | null; scheduleStatus?: string | null;

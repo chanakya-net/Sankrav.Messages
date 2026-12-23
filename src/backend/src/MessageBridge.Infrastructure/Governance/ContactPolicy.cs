@@ -50,13 +50,13 @@ public sealed class ContactPolicy(MessageBridgeDbContext db, CatalogSettings set
     {
         if (input.Kind == "Withdraw" && input.Purpose == "*")
         {
-            return input.Tenant == "*" || product.Tenants.Contains(input.Tenant);
+            return input.Tenant == "*" || product.Allows(input.Tenant);
         }
         return input.Kind is "Grant" or "Withdraw" or "Cancel" &&
-            product.Tenants.Contains(input.Tenant) && UtilityWire.ValidId(input.Purpose);
+            product.Allows(input.Tenant) && UtilityWire.ValidId(input.Purpose);
     }
 
-    public async Task UpdateAsync(string app, ContactUpdate input)
+    public async Task UpdateAsync(string app, ContactUpdate input, int? version = null)
     {
         ArgumentNullException.ThrowIfNull(input);
         var catalog = new TemplateCatalog(db, settings);
@@ -72,6 +72,10 @@ public sealed class ContactPolicy(MessageBridgeDbContext db, CatalogSettings set
         if (!product.Enabled && input.Kind == "Grant")
         {
             throw new CatalogError(403, "Product disabled");
+        }
+        if (!await ActiveAsync(catalog, app, version, now))
+        {
+            throw new CatalogError(403, "Credential inactive");
         }
         ValidateEvidence(input, now);
         var id = JsonSerializer.Serialize(new[] { app, input.EventId });
@@ -111,6 +115,10 @@ public sealed class ContactPolicy(MessageBridgeDbContext db, CatalogSettings set
         });
         await catalog.CommitAsync(tx);
     }
+
+    private static async Task<bool> ActiveAsync(TemplateCatalog catalog, string app, int? version, DateTimeOffset now) =>
+        !version.HasValue || await catalog.Credentials.AnyAsync(k => k.ApplicationId == app && k.Version == version &&
+            !k.Revoked && (k.Until == null || k.Until > now));
 
     private void ValidateEvidence(ContactUpdate input, DateTimeOffset now)
     {
@@ -158,7 +166,7 @@ public sealed class ContactPolicy(MessageBridgeDbContext db, CatalogSettings set
         var catalog = new TemplateCatalog(db, settings);
         await using var tx = await catalog.LockAsync();
         var product = await catalog.Products.SingleOrDefaultAsync(x => x.ApplicationId == app);
-        if (!settings.Rules.Enabled || product == null || !product.Tenants.Contains(query.Tenant) ||
+        if (!settings.Rules.Enabled || product == null || !product.Allows(query.Tenant) ||
             !UtilityWire.ValidId(query.Purpose) || !Phone(query.Recipient))
         {
             throw new CatalogError(400, "Invalid renewal scope");

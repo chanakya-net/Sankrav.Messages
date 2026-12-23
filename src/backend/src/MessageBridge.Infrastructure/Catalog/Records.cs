@@ -56,6 +56,15 @@ public sealed class Product
     public required string Scope { get; init; }
     public required string ApplicationId { get; init; }
     public bool Enabled { get; set; } = true;
+    public string? DisplayName { get; set; }
+    public string? Description { get; set; }
+    public int SettingsVersion { get; set; }
+    public int CredentialVersion { get; set; }
+    public int? PerSecond { get; set; }
+    public int? PerDay { get; set; }
+    public int? PerMonth { get; set; }
+    public DateTimeOffset? AcceptAfter { get; set; }
+    public bool Allows(string tenant) => CredentialVersion > 0 ? tenant == "" : Tenants.Contains(tenant);
     public string[] Tenants { get; set; } = [];
     public string[] Prefixes { get; set; } = [];
 }
@@ -173,6 +182,12 @@ internal static class CatalogModel
         model.Entity<OperatorAccount>().HasIndex(a => new { a.Scope, a.Login }).IsUnique();
         model.Entity<OperatorSession>().HasIndex(s => s.Expires);
         model.Entity<Product>().HasKey(p => new { p.Scope, p.ApplicationId });
+        var key = model.Entity<ApplicationKey>();
+        key.HasKey(k => new { k.Scope, k.ApplicationId, k.Version });
+        key.HasOne<Product>().WithMany().HasForeignKey(k => new { k.Scope, k.ApplicationId });
+        key.HasIndex(k => k.BrokerUser).IsUnique();
+        key.HasIndex(k => k.ReadHash).IsUnique();
+        key.HasIndex(k => k.ControlHash).IsUnique();
         var rev = model.Entity<Revision>();
         rev.HasIndex(r => new { r.Scope, r.Key, r.Locale, r.Variant, r.Number }).IsUnique();
         rev.HasIndex(r => new { r.Scope, r.ProviderName, r.Locale }).IsUnique();

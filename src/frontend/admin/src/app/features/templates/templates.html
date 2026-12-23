@@ -5,7 +5,7 @@
       <div class="mb-page-header">
         <div class="actions">
           <h1>Templates</h1>
-          <span class="muted">{{ list.catalog.rows.length }}{{ list.catalog.more ? '+' : '' }} {{ list.catalog.rows.length === 1 ? 'template' : 'templates' }}</span>
+          <span class="muted">{{ list.catalog.rows.length }}{{ list.catalog.more ? '+' : '' }} {{ list.catalog.rows.length === 1 ? 'template' : 'templates' }} in Harbour</span>
         </div>
         <div class="actions catalog-actions">
           @if (session.can('Provider')) {
@@ -101,7 +101,7 @@
                     </td>
                     @if (canTest(session.account())) {
                       <td class="catalog-test">
-                        @if (row.active['metatest']) {
+                        @if (publishedApps(row.active).length) {
                           <button brnButton type="button" [attr.aria-label]="'Test ' + row.name" (click)="testRevision.emit(row.id)">
                             <svg lucideSend [size]="14" aria-hidden="true" /> Test
                           </button>
@@ -142,28 +142,41 @@
       <div><button type="button" id="back" class="link" (click)="catalog.list()">← Templates</button></div>
       <div class="mb-page-header__copy">
         <h1>Import from Meta</h1>
-        <p class="mb-page-header__meta">Search approved provider inventory and map an existing WhatsApp template</p>
+        <p class="mb-page-header__meta">Approved WhatsApp templates for this account. Map a template to Harbour before giving an application access.</p>
       </div>
-      <form class="stack" (submit)="$event.preventDefault(); catalog.search(name.value)">
-        <label>Provider name<input #name required placeholder="sample_receipt"></label>
-        <div><button type="submit" class="primary">Search inventory</button></div>
+      <form class="mb-toolbar__row" (submit)="$event.preventDefault(); catalog.search(name.value)">
+        <label class="mb-toolbar__field">Provider name<input #name type="search" placeholder="All approved templates"></label>
+        <button brnButton type="submit" class="primary">Search inventory</button>
+        <button brnButton type="button" (click)="name.value = ''; catalog.search('')">Show all</button>
       </form>
+      @if (session.pending()) { <p role="status">Loading approved templates…</p> }
       @if (pageData.results; as results) {
+        <span class="muted" role="status">{{ results.length }} approved {{ results.length === 1 ? 'template' : 'templates' }} shown</span>
         @for (item of results; track item.id) {
-          <div class="mb-ledger-item">
-            <div>
-              <small>{{ item.category }}</small>
-              @if (item.category === 'AUTHENTICATION' && !item.authentication) {
-                <small>This authentication format is unsupported. Use a copy-code template.</small>
+          <article class="mb-ledger-item min-w-0 wrap-anywhere">
+            <div class="mb-list-row">
+              <div class="min-w-0 flex-1 basis-60">
+                <strong>{{ item.name }}</strong>
+                <div class="muted">{{ item.category }} · {{ item.language }}</div>
+              </div>
+              @if (mappingIssue(item); as reason) {
+                <small class="muted">{{ reason }}</small>
               } @else {
-              <button type="button" [attr.data-pick]="$index" (click)="catalog.create(item)">
-                Map {{ item.name }} ({{ item.language }})
-              </button>
+                <button brnButton type="button" [attr.data-pick]="$index" (click)="catalog.create(item)">
+                  Map template<span class="sr-only"> {{ item.name }} ({{ item.language }})</span>
+                </button>
               }
             </div>
-            <pre>{{ item.components | json }}</pre>
-          </div>
-        } @empty { <p class="muted">No matches</p> }
+            @for (part of item.components; track $index) {
+              @if (part.type === 'BODY') { <p class="whitespace-pre-wrap">{{ part.text }}</p> }
+              @else if (part.text || part.format) { <small>{{ part.text || part.format }}</small> }
+              @for (button of part.buttons; track $index) { <small>{{ button.text }}</small> }
+            }
+          </article>
+        } @empty { <p class="muted">No approved templates found.</p> }
+        @if (pageData.after; as after) {
+          <button brnButton type="button" (click)="catalog.search(pageData.name ?? '', after)">Load more</button>
+        }
       }
     </section>
   }

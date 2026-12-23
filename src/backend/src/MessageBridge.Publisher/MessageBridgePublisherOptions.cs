@@ -11,7 +11,7 @@ public sealed class MessageBridgePublisherOptions
     public string UtilityConnectionVariable { get; set; } = "";
     public string UtilityKeyVariable { get; set; } = "";
 
-    [Required]
+    public bool ApplicationOnly { get; set; }
     public string DefaultTenantId { get; set; } = string.Empty;
 
     public IReadOnlyCollection<string> AllowedTenantIds { get; set; } = Array.Empty<string>();

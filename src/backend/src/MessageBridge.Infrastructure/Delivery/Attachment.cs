@@ -103,7 +103,7 @@ internal sealed class AzureFiles(CatalogSettings settings) : IPrivateFiles
 
     public async Task<byte[]> ReadAsync(RegisteredFile file, CancellationToken token)
     {
-        var binding = settings.Bindings[file.ApplicationId];
+        var binding = settings.Route(file.ApplicationId) ?? throw new CatalogError(403, "DocumentDenied");
         if (!Uri.TryCreate(binding.Container, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
             !uri.Host.EndsWith(".blob.core.windows.net", StringComparison.Ordinal) || uri.Segments.Length != 2 ||
             uri.Query.Length != 0 || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || !uri.IsDefaultPort ||
@@ -112,7 +112,8 @@ internal sealed class AzureFiles(CatalogSettings settings) : IPrivateFiles
             throw new CatalogError(403, "DocumentDenied");
         }
         var container = new BlobContainerClient(uri, Credential, Options);
-        var blob = container.GetBlobClient($"{binding.Prefix}/{file.TenantId}/{file.ObjectRef}");
+        var path = binding.Managed ? $"{binding.Prefix}/{file.ObjectRef}" : $"{binding.Prefix}/{file.TenantId}/{file.ObjectRef}";
+        var blob = container.GetBlobClient(path);
         var response = await blob.DownloadStreamingAsync(new BlobDownloadOptions
         {
             Conditions = new BlobRequestConditions { IfMatch = new ETag(file.ETag) }

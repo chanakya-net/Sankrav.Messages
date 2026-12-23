@@ -29,7 +29,7 @@ internal sealed class RestrictedProducer(IOptions<MessageBridgePublisherOptions>
         ArgumentNullException.ThrowIfNull(update);
         var settings = options.Value;
         var productWide = update is { Kind: "Withdraw", Tenant: "*", Purpose: "*" };
-        if (!productWide && (update.Tenant == "*" ||
+        if (!productWide && ((settings.ApplicationOnly && update.Tenant.Length != 0) || update.Tenant == "*" ||
             settings.AllowedTenantIds.Count > 0 && !settings.AllowedTenantIds.Contains(update.Tenant)))
         {
             throw new InvalidDataException("Unbound control tenant");

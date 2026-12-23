@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Azure;
+using MessageBridge.Contracts.V2;
 using MessageBridge.Application.Templates;
 using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Delivery;
@@ -61,6 +62,68 @@ public sealed class DeliveryTests
         components[0].GetProperty("parameters").EnumerateArray().Select(x => x.GetProperty("text").GetString()).ShouldBe(fields);
         components[1].GetProperty("parameters")[0].GetProperty("text").GetString().ShouldBe(suffix);
         s.Reads.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_pause_during_managed_media_upload_defers_the_request_without_submitting_it()
+    {
+        using var s = new Scenario();
+        await s.SetupAsync(Attachment);
+        var app = await s.Catalog.Registered.SingleAsync(p => p.ApplicationId == "retail");
+        app.CredentialVersion = 1;
+        s.Db.Add(new ApplicationKey
+        {
+            Scope = app.Scope,
+            ApplicationId = app.ApplicationId,
+            Version = 1,
+            Master = "test",
+            Wrapped = [],
+            BrokerUser = "test",
+            BrokerHash = "hash",
+            ControlHash = "control",
+            ReadHash = "read"
+        });
+        await s.Db.SaveChangesAsync();
+        var secret = s.Binding.Secret(1)!;
+        s.Settings.Bindings.Remove("retail");
+        s.Settings.Runtime["retail"] = new Binding { Policy = "Allow", Secrets = { [1] = secret } };
+        await s.Catalog.RegisterAsync("retail", s.File() with { Tenant = "" });
+        var c = Scenario.Request(Attachment);
+        c.ApplicationOnly = true;
+        c.ClearTenantId();
+        s.DuringRead = async () =>
+        {
+            s.Db.Add(new SenderIncident { Scope = app.Scope, Sender = s.Settings.Sender.PhoneNumberId, Code = 190 });
+            await s.Db.SaveChangesAsync();
+        };
+        s.Responses.Enqueue("""{"id":"654321"}""");
+        (await s.SendAsync(c)).ShouldBe("Queued");
+        s.Db.ChangeTracker.Clear();
+        var worker = s.Sender((_, _, _) => throw new InvalidOperationException("Unexpected send"));
+        (await worker.RunNextAsync(default)).ShouldBeTrue();
+        var dispatch = await s.Db.Set<WhatsAppDispatch>().SingleAsync();
+        dispatch.State.ShouldBe("Deferred");
+        dispatch.Reason.ShouldBe("SenderPaused");
+        (await s.Db.Set<WhatsAppAttempt>().AnyAsync()).ShouldBeFalse();
+        s.Requests.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_legacy_message_is_not_quarantined_by_an_unrelated_managed_message_id()
+    {
+        using var s = new Scenario();
+        await s.SetupAsync(Attachment);
+        var c = Scenario.Request(Attachment);
+        s.Db.Add(new MessageProcessingRecord
+        {
+            DispatchScope = s.Settings.Scope,
+            ApplicationId = "alerts",
+            TenantId = "",
+            MessageId = c.MessageId,
+            MessageType = nameof(SendUtilityCommand)
+        });
+        await s.Db.SaveChangesAsync();
+        (await s.SendAsync(c)).ShouldBe("DocumentDenied");
     }
 
     [Theory]
