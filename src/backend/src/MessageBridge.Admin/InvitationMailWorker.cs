@@ -18,9 +18,12 @@ internal sealed class InvitationMailWorker(IServiceScopeFactory scopes, ILogger<
             {
                 await using var scope = scopes.CreateAsyncScope();
                 var services = scope.ServiceProvider;
-                sent = await ProcessAsync(services.GetRequiredService<InvitationService>(),
-                    services.GetRequiredService<IInvitationClient>(),
-                    services.GetRequiredService<CatalogSettings>(), stoppingToken);
+                var client = services.GetRequiredService<IInvitationClient>();
+                if (client is not AssignedIdentity { Current: null })
+                {
+                    sent = await ProcessAsync(services.GetRequiredService<InvitationService>(), client,
+                        services.GetRequiredService<CatalogSettings>(), stoppingToken);
+                }
             }
             catch (Exception e) when (e is NpgsqlException or DbUpdateException or TimeoutException or InvalidOperationException)
             {

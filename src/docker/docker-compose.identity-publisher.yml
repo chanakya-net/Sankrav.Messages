@@ -1,0 +1,49 @@
+# Layer after docker-compose.identity-sim.yml. The server and client keys are different certificates.
+services:
+  admin:
+    environment: !override
+      Database__Host: postgres
+      Database__Port: 5432
+      Database__Database: ${Database__Database:-messagebridge_dev}
+      Database__Username: ${Database__Username:-dev}
+      Database__Password: ${Database__Password:-dev}
+      Database__UseEntraAuth: "false"
+      Database__MaxPoolSize: 12
+      Database__PrepareFrequentQueries: "true"
+      Utility__Environment: local
+      MessageBridge__WhatsApp__Mode: Simulated
+      Admin__LocalDirectory: /local
+      Admin__KeyDirectory: /local/keys
+      ASPNETCORE_URLS: "https://+:8443;https://+:5187"
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /run/operator-identity/tls.crt
+      ASPNETCORE_Kestrel__Certificates__Default__KeyPath: /run/operator-identity/tls.key
+      SSL_CERT_FILE: /run/operator-identity/ca.pem
+      OperatorAccess__LocalInbox: "true"
+      OperatorAccess__IssuanceEnabled: ${OPERATOR_INVITATIONS:-false}
+      OperatorAccess__RedemptionEnabled: ${OPERATOR_REDEMPTION:-false}
+      OperatorIdentity__Issuer: https://accounts.sankrav.test:8443
+      OperatorIdentity__PublicOrigin: https://messages.sankrav.test:5187
+      OperatorIdentity__Product: messages-sim
+      OperatorIdentity__ClientId: messages-sim-web-local
+      OperatorIdentity__ReceiverPort: "5187"
+      OperatorIdentity__ReportApplication: "true"
+      OperatorIdentity__Mode: Publisher
+      OperatorIdentity__ActivationUntil: ${OPERATOR_ACTIVATION_UNTIL:-}
+      OperatorIdentity__Publisher: https://identity-publisher.sankrav.test:8443
+      OperatorIdentity__Workload: messages-sim
+      OperatorIdentity__ReceiverOrigin: https://messages-receiver.sankrav.test:5187
+      OperatorIdentity__ClientCertificate: /run/operator-identity/workload.crt
+      OperatorIdentity__ClientPrivateKey: /run/operator-identity/workload.key
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - --cacert
+        - /run/operator-identity/ca.pem
+        - --connect-to
+        - messages.sankrav.test:5187:127.0.0.1:8443
+        - https://messages.sankrav.test:5187/health/ready
+    networks:
+      identity:
+        aliases: [messages-receiver.sankrav.test]

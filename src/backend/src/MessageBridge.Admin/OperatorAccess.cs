@@ -134,7 +134,10 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, CatalogSettings 
         {
             return Results.Json(new { error = "InvalidCSRF" }, statusCode: 403);
         }
-        await c.CancelSankravIdentityAsync();
+        if (c.RequestServices.GetService<AssignedIdentity>() is not { Current: null })
+        {
+            await c.CancelSankravIdentityAsync();
+        }
         var pending = id.HasValue && await store.LogoutAsync(id.Value, Clock.GetUtcNow(), c.RequestAborted);
         c.Response.Cookies.Delete(Cookie, Options);
         return Results.Ok(new { pending });

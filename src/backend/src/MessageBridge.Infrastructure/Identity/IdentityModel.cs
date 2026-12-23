@@ -27,16 +27,7 @@ internal static class IdentityModel
             .HasFilter("\"State\" NOT IN ('disabled', 'disconnected')");
         model.Entity<IdentityProductSubject>().HasKey(s => new { s.Scope, s.Issuer, s.Product, s.Subject });
         model.Entity<IdentityStream>().HasKey(s => new { s.Scope, s.Issuer, s.Product });
-        var request = model.Entity<IdentityEnrollment>();
-        request.HasIndex(r => new { r.Scope, r.Issuer, r.Product, r.Subject }).IsUnique()
-            .HasFilter("\"State\" = 'pending'");
-        request.HasIndex(r => new { r.Scope, r.State, r.Expires });
-        var attempt = model.Entity<IdentityAttempt>();
-        attempt.HasIndex(a => new { a.Scope, a.HandleHash }).IsUnique();
-        attempt.HasIndex(a => a.Expires);
-        var proof = model.Entity<IdentityProof>();
-        proof.HasIndex(p => new { p.Scope, p.HandleHash }).IsUnique();
-        proof.HasIndex(p => p.Expires);
+        ConfigureAdmission(model);
         var inbox = model.Entity<IdentityEventInbox>();
         inbox.HasKey(e => new { e.Scope, e.Issuer, e.Product, e.EventId });
         inbox.HasIndex(e => new { e.Scope, e.Issuer, e.Product, e.Position }).IsUnique();
@@ -54,5 +45,22 @@ internal static class IdentityModel
         var termination = model.Entity<IdentityTerminationWork>();
         termination.HasIndex(w => new { w.Scope, w.Issuer, w.Product, w.Subject, w.Sid }).IsUnique();
         termination.HasIndex(w => new { w.Scope, w.State, w.Due });
+    }
+
+    private static void ConfigureAdmission(ModelBuilder model)
+    {
+        var activation = model.Entity<IdentityActivation>();
+        activation.HasIndex(a => new { a.Scope, a.Issuer, a.Product, a.ClientId, a.Generation, a.Subject }).IsUnique();
+        activation.HasIndex(a => new { a.Scope, a.Expires });
+        var request = model.Entity<IdentityEnrollment>();
+        request.HasIndex(r => new { r.Scope, r.Issuer, r.Product, r.Subject }).IsUnique()
+            .HasFilter("\"State\" = 'pending'");
+        request.HasIndex(r => new { r.Scope, r.State, r.Expires });
+        var attempt = model.Entity<IdentityAttempt>();
+        attempt.HasIndex(a => new { a.Scope, a.HandleHash }).IsUnique();
+        attempt.HasIndex(a => a.Expires);
+        var proof = model.Entity<IdentityProof>();
+        proof.HasIndex(p => new { p.Scope, p.HandleHash }).IsUnique();
+        proof.HasIndex(p => p.Expires);
     }
 }

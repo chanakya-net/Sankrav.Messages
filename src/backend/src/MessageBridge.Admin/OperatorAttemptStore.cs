@@ -6,7 +6,8 @@ using Sankrav.Identity.AspNetCore;
 
 namespace MessageBridge.Admin;
 
-internal sealed class OperatorAttemptStore(MessageBridgeDbContext db, CatalogSettings settings, TimeProvider clock)
+internal sealed class OperatorAttemptStore(MessageBridgeDbContext db, CatalogSettings settings, TimeProvider clock,
+    AssignedIdentity? assignment = null)
     : IIdentityAttemptStore
 {
     internal DateTimeOffset? Started { get; set; }
@@ -24,6 +25,7 @@ internal sealed class OperatorAttemptStore(MessageBridgeDbContext db, CatalogSet
             InvitationId = Invitation?.Id,
             InvitationVersion = Invitation?.Version,
             Expires = expires,
+            SessionGeneration = assignment?.RequireCurrent().Generation,
             Purpose = "login"
         });
         await db.SaveChangesAsync(ct);
@@ -93,7 +95,8 @@ internal sealed class OperatorAttemptStore(MessageBridgeDbContext db, CatalogSet
     private Task<IdentityAttempt?> FindAsync(string handleHash, DateTimeOffset now, CancellationToken ct)
     {
         db.ChangeTracker.Clear();
+        var generation = assignment?.RequireCurrent().Generation;
         return db.Set<IdentityAttempt>().SingleOrDefaultAsync(a => a.Scope == settings.Scope && a.Purpose == "login"
-            && a.HandleHash == handleHash && a.Expires > now, ct);
+            && a.SessionGeneration == generation && a.HandleHash == handleHash && a.Expires > now, ct);
     }
 }

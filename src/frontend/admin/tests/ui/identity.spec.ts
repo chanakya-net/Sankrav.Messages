@@ -37,6 +37,7 @@ test('stale operation proof never submits the reviewed command after fresh sign-
     body: '<!doctype html><meta http-equiv="refresh" content="0; url=https://admin.test/sign-in?complete=1">',
   }));
   await page.route('**/auth/identity/start', route => {
+    expect(route.request().postDataJSON().requireMfa).toBe(true);
     expect(route.request().postDataJSON().forceFresh).toBe(true);
     return route.fulfill({ json: { navigationUrl: 'https://accounts.test/connect/authorize?state=synthetic' } });
   });

@@ -81,6 +81,15 @@ internal sealed class IdentityReconciliationWorker(
         var store = scope.ServiceProvider.GetRequiredService<IdentityWorkStore>();
         var client = scope.ServiceProvider.GetRequiredService<IProductIdentityClient>();
         await store.ExpireAsync(stoppingToken);
+        if (client is AssignedIdentity { Current: null })
+        {
+            return false;
+        }
+        if (client is AssignedIdentity assigned)
+        {
+            await store.ReportSignInAsync(assigned, stoppingToken);
+            await scope.ServiceProvider.GetRequiredService<PublisherSignIns>().FlushAsync(assigned, stoppingToken);
+        }
         var started = Stopwatch.GetTimestamp();
         var snapshotFailed = false;
         for (var count = 0; count < 32 && Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(30); count++)

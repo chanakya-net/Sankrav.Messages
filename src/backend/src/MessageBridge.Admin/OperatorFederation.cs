@@ -40,7 +40,7 @@ internal sealed class AdminSecretSource(IConfiguration config, IOptions<Identity
 }
 
 internal sealed class OperatorFederation(
-    IOptions<IdentityClientOptions> options,
+    OperatorProfile profile,
     IdentityOperatorStore store, IProductIdentityClient product, TimeProvider clock, IConfiguration config)
     : IIdentityCompletion, IIdentityInvitationCompletion
 {
@@ -48,21 +48,15 @@ internal sealed class OperatorFederation(
         ["/overview", "/applications", "/templates", "/usage", "/budgets", "/exceptions", "/people"];
     internal TimeProvider Clock => clock;
     internal TimeSpan Idle => TimeSpan.FromMinutes(Math.Clamp(config.GetValue("Admin:IdleMinutes", 30), 1, 240));
-    internal string Issuer => options.Value.Issuer;
+    internal string Issuer => profile.Issuer;
     internal bool SensitiveActionsPaused => config.GetValue<bool>("OperatorIdentity:SensitiveActionsPaused");
-    internal int Freshness => options.Value.StatusFreshnessSeconds;
+    internal int Freshness => profile.StatusFreshnessSeconds;
 
     internal static void Register(WebApplicationBuilder builder, CatalogSettings deployment)
     {
         var services = builder.Services;
         BrowserSecurity.AddAttemptLimits(services);
-        services.AddSankravIdentity(builder.Configuration.GetSection("OperatorIdentity"),
-            new IdentityWebRoutes(Pages, "/sign-in", "/sign-in"));
-        services.AddOptions<IdentityClientOptions>().Validate(o => Matches(o, deployment), "Identity deployment mismatch.");
-        services.AddOptions<IdentityClientOptions>().Validate(o =>
-            deployment.Sender.Mode != WhatsAppMode.MetaLive && o.ReceiverOrigin == null
-            || builder.Configuration.GetValue<int>("OperatorIdentity:ReceiverPort") is > 0 and <= 65535,
-            "A dedicated private receiver listener is required.");
+        PublisherIdentity.Register(builder, deployment, new IdentityWebRoutes(Pages, "/sign-in", "/sign-in"));
         services.AddScoped<IdentityOperatorStore>();
         services.AddScoped<OperatorAttemptStore>();
         services.AddScoped<IIdentityAttemptStore>(sp => sp.GetRequiredService<OperatorAttemptStore>());
@@ -70,7 +64,6 @@ internal sealed class OperatorFederation(
         services.AddScoped<IIdentityCompletion>(sp => sp.GetRequiredService<OperatorFederation>());
         services.AddScoped<IIdentityInvitationCompletion>(sp => sp.GetRequiredService<OperatorFederation>());
         services.AddScoped<OperationProofs>();
-        services.AddSingleton<IIdentityCredentialSource, AdminSecretSource>();
         services.AddScoped<IdentityProvisioning>();
         services.AddScoped<IIdentityInbox, IdentityInbox>();
         services.AddIdentityReconciliation();
@@ -139,12 +132,17 @@ internal sealed class OperatorFederation(
         {
             return Results.Ok(new { outcome = "denied", returnPage });
         }
-        if (attempt is null || verified.Iss != Issuer || verified.Aud != options.Value.ClientId || !verified.Amr.Contains("mfa"))
+        if (attempt is null || verified.Iss != Issuer || verified.Aud != profile.ClientId || !verified.Amr.Contains("mfa"))
         {
             return Results.Unauthorized();
         }
-        var auth = new IdentityLogin(verified.Iss, options.Value.Product, verified.Aud, verified.Sub, verified.Sid,
+        var auth = new IdentityLogin(verified.Iss, profile.Product, verified.Aud, verified.Sub, verified.Sid,
             verified.SecurityRevision, DateTimeOffset.FromUnixTimeSeconds(verified.AuthTime), verified.Amr, attempt);
+        var assigned = context.RequestServices.GetService<AssignedIdentity>();
+        if (assigned != null)
+        {
+            auth = auth with { AssignmentGeneration = assigned.RequireCurrent().Generation };
+        }
         if (handoff != null)
         {
             var proof = await ResolveAsync(context, auth, handoff, ct);
@@ -164,8 +162,18 @@ internal sealed class OperatorFederation(
             ? await store.JoinAsync(auth, status, lifetime, token => RecheckAsync(auth, token), ct,
                 context.RequestServices.GetRequiredService<IdentityWorkWakeup>().Notify)
             : await store.EstablishAsync(auth, status, clock.GetUtcNow(), lifetime, ct);
+        assigned?.RequireCurrent();
+        if (assigned != null && decision.Outcome is "verified" or "provisioning")
+        {
+            context.RequestServices.GetRequiredService<IdentityWorkWakeup>().Notify();
+        }
         if (decision.Outcome == "approved" && decision.SessionId.HasValue)
         {
+            if (assigned != null)
+            {
+                context.RequestServices.GetRequiredService<PublisherSignIns>().Record(assigned.RequireCurrent().Generation);
+                context.RequestServices.GetRequiredService<IdentityWorkWakeup>().Notify();
+            }
             access.Issue(context, decision.SessionId.Value);
             return Results.Ok(new { outcome = "authenticated", returnPage = joining ? "/templates" : returnPage });
         }

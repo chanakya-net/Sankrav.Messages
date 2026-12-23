@@ -11,7 +11,7 @@ test('federated sign-in retry navigates and completes only with the original tab
   await page.route('**/auth/identity/start', route => {
     const body = route.request().postDataJSON();
     expect(route.request().headers()['x-csrf']).toBe('anonymous');
-    expect(Object.keys(body).sort()).toEqual(['forceFresh', 'returnPage', 'tabDigest']);
+    expect(Object.keys(body).sort()).toEqual(['forceFresh', 'requireMfa', 'returnPage', 'tabDigest']);
     digest = body.tabDigest;
     expect(digest).toMatch(/^[A-Za-z0-9_-]{43}$/);
     return route.fulfill({ json: { navigationUrl: 'https://accounts.test/connect/authorize?state=synthetic' } });

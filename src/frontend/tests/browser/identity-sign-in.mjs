@@ -20,10 +20,13 @@ export function browserOptions() {
   const pin = path => createHash('sha256')
     .update(new X509Certificate(readFileSync(path)).publicKey.export({type:'spki', format:'der'}))
     .digest('base64')
+  const port = process.env.MB_TEST_IDENTITY_LOOPBACK_PORT || '8443'
+  assert.match(port, /^[1-9]\d{0,4}$/)
+  assert.ok(Number(port) <= 65535)
   return {
     ...options,
     args: [
-      '--host-resolver-rules=MAP accounts.sankrav.test 127.0.0.1, MAP messages.sankrav.test 127.0.0.1',
+      '--host-resolver-rules=MAP accounts.sankrav.test:8443 127.0.0.1:' + port + ', MAP messages.sankrav.test 127.0.0.1',
       '--ignore-certificate-errors-spki-list=' + [pin(identityCertificate), pin(adminCertificate)].join(','),
     ],
   }

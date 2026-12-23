@@ -10,7 +10,8 @@ internal sealed record IdentityWorkCycle(
     IdentityPartition Partition, Guid Lease, long After, IdentitySignalWork? Signal, IdentityTerminationWork? Termination,
     IdentityEventInbox? Application, long KnownThrough, bool SnapshotDue);
 
-internal sealed class IdentityWorkStore(MessageBridgeDbContext db, CatalogSettings settings, IConfiguration config, TimeProvider clock)
+internal sealed partial class IdentityWorkStore(MessageBridgeDbContext db, CatalogSettings settings, IConfiguration config,
+    TimeProvider clock, IIdentityAssignment? assignment = null)
 {
     private IdentityPartition Partition => new(
         settings.Scope, config["OperatorIdentity:Issuer"] ?? "", config["OperatorIdentity:Product"] ?? "");
@@ -238,7 +239,7 @@ internal sealed class IdentityWorkStore(MessageBridgeDbContext db, CatalogSettin
 
     private async Task ApplySignalReceiptAsync(IdentitySignalWork work, DateTimeOffset now, CancellationToken ct)
     {
-        if (!await LinkCurrentAsync(work, ct))
+        if (await ApplyActivationAsync(work, now, ct) || !await OperatorLinkCurrentAsync(work, ct))
         {
             return;
         }
@@ -401,6 +402,7 @@ internal sealed class IdentityWorkStore(MessageBridgeDbContext db, CatalogSettin
             .OrderBy(a => a.Expires).ThenBy(a => a.Id).Take(500).ToListAsync(ct));
         db.RemoveRange(await db.Set<IdentitySessionTombstone>().Where(t => t.Scope == settings.Scope && t.RetainUntil <= now)
             .OrderBy(t => t.RetainUntil).ThenBy(t => t.Sid).Take(500).ToListAsync(ct));
+        await ExpireActivationsAsync(now, ct);
         var cutoff = now.AddDays(-37);
         db.RemoveRange(await db.Set<IdentityLogoutInbox>().Where(l => l.Scope == settings.Scope && l.Received <= cutoff)
             .OrderBy(l => l.Received).ThenBy(l => l.Jti).Take(500).ToListAsync(ct));
@@ -414,9 +416,13 @@ internal sealed class IdentityWorkStore(MessageBridgeDbContext db, CatalogSettin
         return state.Lease == cycle.Lease && state.LeaseUntil > now ? state : null;
     }
 
-    private Task<bool> LinkCurrentAsync(IdentitySignalWork work, CancellationToken ct) =>
-        db.Set<OperatorIdentityLink>().AnyAsync(l => l.Id == work.LinkId && l.Generation == work.Generation && l.State == "provisioning"
-            && l.Scope == work.Scope && l.Issuer == work.Issuer && l.Product == work.Product && l.Subject == work.Subject
+    private async Task<bool> LinkCurrentAsync(IdentitySignalWork work, CancellationToken ct) =>
+        await OperatorLinkCurrentAsync(work, ct) || await ActivationLinkAsync(work, clock.GetUtcNow(), ct) != null;
+
+    private Task<bool> OperatorLinkCurrentAsync(IdentitySignalWork work, CancellationToken ct) =>
+        db.Set<OperatorIdentityLink>().AnyAsync(l => l.Id == work.LinkId && l.Generation == work.Generation
+            && l.State == "provisioning" && l.Scope == work.Scope && l.Issuer == work.Issuer
+            && l.Product == work.Product && l.Subject == work.Subject
             && db.Set<OperatorAccount>().Any(a => a.Id == l.AccountId && a.Scope == work.Scope
                 && (a.Enabled && a.Role == "Admin" || a.Role == "TemplateManager") && a.Generation == work.Generation), ct);
 

@@ -10,9 +10,9 @@ public interface IIdentityBaselineVerifier
     Task<bool> ExistsAsync(long position, CancellationToken ct);
 }
 
-public sealed class IdentityProvisioning(
+public sealed partial class IdentityProvisioning(
     MessageBridgeDbContext db, CatalogSettings settings, TimeProvider clock, IConfiguration? config = null,
-    IIdentityBaselineVerifier? verifier = null)
+    IIdentityBaselineVerifier? verifier = null, IIdentityAssignment? assignment = null)
 {
     private string Scope => settings.Scope;
 
@@ -23,6 +23,11 @@ public sealed class IdentityProvisioning(
         var now = clock.GetUtcNow();
         switch (args)
         {
+            case ["identity-approve-test" or "identity-cancel-test", var reference, var scope, var actor, var reason]:
+                RequireScope(scope);
+                await DecideTestAsync(Guid.Parse(reference), args[0] == "identity-approve-test",
+                    new ProvisioningDecision(actor, reason, now), ct);
+                break;
             case ["identity-pending"]:
                 await PendingAsync(output, now, ct);
                 break;
@@ -94,7 +99,7 @@ public sealed class IdentityProvisioning(
         await output.WriteLineAsync(FormattableString.Invariant(
             $"Signals pending: {signals}; terminations pending: {terms}; gaps: {gaps}; quarantined streams: {quarantined}"));
         await output.WriteLineAsync(FormattableString.Invariant(
-            $"Missing event payloads requiring replay: {replay}; deletion reviews pending: {review}"));
+            $"Positions known only from snapshots: {replay}; deletion reviews pending: {review}"));
         await output.WriteLineAsync(FormattableString.Invariant($"Oldest pending signal: {oldest:O}; oldest gap: {gapSince:O}"));
         if (config?.GetValue<bool>("OperatorIdentity:ReportApplication") != true)
         {
