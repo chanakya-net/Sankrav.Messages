@@ -355,6 +355,23 @@ public sealed class TemplateCategoryTests
     }
 
     [Fact]
+    public void Standard_otp_requires_the_original_code_slot_and_no_library_proof()
+    {
+        foreach (var draft in new[]
+        {
+            Otp with { BodyFields = [] },
+            Otp with { BodyFields = [new("2", "Text", 15, "123456")] },
+            Otp with { BodyFields = [new("1", "Amount", 15, "123456")] },
+            Otp with { BodyFields = [new("1", "Text", 16, "123456")] },
+            Otp with { LibraryProof = "unrelated" }
+        })
+        {
+            TemplateSchema.Inspect(draft, [], false).ShouldContain(i => i.Field == "category" && i.BlocksSave);
+            TemplateSchema.Validate(draft, new([], [new("1", "123456")], [], null), []).ShouldBe("InvalidComponents");
+        }
+    }
+
+    [Fact]
     public async Task Copy_code_inventory_matches_rendered_components_and_rejects_other_button_types()
     {
         using var s = new Scenario();
