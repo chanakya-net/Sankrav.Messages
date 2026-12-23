@@ -15,7 +15,7 @@ export const session = {
 };
 const apps = ['garage', 'retail'];
 const draft = {
-  name: 'Receipt', key: 'receipt', purpose: 'Payments', locale: 'en-IN', variant: 'Text', named: true,
+  category: 'UTILITY', name: 'Receipt', key: 'receipt', purpose: 'Payments', locale: 'en-IN', variant: 'Text', named: true,
   header: '', body: 'Thank you', footer: '', headerFields: [], bodyFields: [], buttons: [], proposed: [],
 };
 export const revision = {
@@ -55,7 +55,8 @@ async function handle(route: Route, failures: string[]): Promise<void> {
   const url = new URL(route.request().url());
   const key = url.pathname;
   if (url.origin === 'https://admin.test') {
-    const pages = ['/', '/templates', '/sign-in', '/join', '/people', '/overview', '/applications', '/usage', '/budgets', '/exceptions'];
+    const pages = ['/', '/templates', '/test-send', '/sign-in', '/join', '/people',
+      '/overview', '/applications', '/usage', '/budgets', '/exceptions'];
     if (pages.includes(key)) {
       return route.fulfill({ path: join(root, 'index.html'), headers: { 'Content-Security-Policy': policy } });
     }
@@ -91,6 +92,13 @@ export const test = base.extend({
 });
 
 export { expect };
+
+export async function navigate(page: Page, name: string): Promise<void> {
+  await page.locator('.mb-topbar').waitFor();
+  const toggle = page.getByRole('button', { name: 'Open navigation' });
+  if (await toggle.isVisible()) await toggle.click();
+  await page.getByRole('navigation').getByRole('button', { name, exact: true }).click();
+}
 
 // Opt-in, fixture-only screenshots. Never capture credentials or real Identity pages.
 export async function captureAccess(page: Page, info: TestInfo, name: string): Promise<void> {

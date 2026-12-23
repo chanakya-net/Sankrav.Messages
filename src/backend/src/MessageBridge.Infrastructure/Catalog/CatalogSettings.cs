@@ -1,6 +1,7 @@
 using MessageBridge.Application.Templates;
 using MessageBridge.Infrastructure.Persistence;
 using MessageBridge.Infrastructure.Providers;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
@@ -69,7 +70,8 @@ public sealed class CatalogError(int status, string code, object? details = null
 public sealed record DraftEdit(Draft Draft, int Version = 0, string? Sample = null, string? Mime = null);
 public sealed record Decision(Guid Revision, string Variant, int Version, string Action, string Reason, DateTimeOffset? Effective);
 
-public sealed partial class TemplateCatalog(MessageBridgeDbContext db, CatalogSettings settings)
+public sealed partial class TemplateCatalog(MessageBridgeDbContext db, CatalogSettings settings,
+    IDataProtectionProvider? libraryKeys = null)
 {
     public IQueryable<Revision> Revisions => db.Set<Revision>().Where(r => r.Scope == settings.Scope);
     public IQueryable<Product> Registered => db.Set<Product>().Where(p => p.Scope == settings.Scope);

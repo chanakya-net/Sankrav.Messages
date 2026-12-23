@@ -45,7 +45,9 @@ internal static class CatalogApi
         api.MapGet("/template-operations/{id:guid}", async (Guid id, TemplateCatalog repo, HttpContext c) =>
             CatalogViews.Operation(c, await repo.Operations.SingleOrDefaultAsync(x => x.Id == id))
                 ?? throw new CatalogError(404, "Operation not found"));
-        api.MapGet("/provider-templates", InventoryAsync);
+        api.MapGet("/template-library", (string locale, CatalogClient client, HttpContext c) =>
+            client.LibraryAsync(locale, c.RequestAborted));
+        api.MapGet("/provider-templates", CatalogViews.InventoryAsync);
     }
 
     private static void MapWrites(RouteGroupBuilder api)
@@ -71,6 +73,7 @@ internal static class CatalogApi
             return new
             {
                 Revision = CatalogViews.RevisionView(c, r, settings),
+                Advice = TemplateSchema.Advice(r.Draft),
                 Issues = await repo.InspectAsync(r.Draft, r.SampleType != null, forSubmission: r.Status == "Draft"),
                 Operation = CatalogViews.Operation(c, await repo.Operations.Where(x => x.RevisionId == id)
                     .OrderByDescending(x => x.Created).FirstOrDefaultAsync())
@@ -98,38 +101,12 @@ internal static class CatalogApi
     private static async Task<object> PreviewAsync(Draft draft, TemplateCatalog repo) => new
     {
         Issues = await repo.InspectAsync(draft, false),
+        Advice = TemplateSchema.Advice(draft),
         Header = TemplateSchema.Preview(draft.Header, draft.HeaderFields),
-        Body = TemplateSchema.Preview(draft.Body, draft.BodyFields),
+        Body = TemplateSchema.PreviewBody(draft),
         draft.Footer,
         draft.Buttons
     };
-
-    private static async Task<object[]> InventoryAsync(string name, CatalogClient client, CancellationToken ct)
-    {
-        var rows = await client.SearchAsync(name, ct);
-        return [.. rows.Select(x => new
-        {
-            x.Id,
-            x.Name,
-            x.Language,
-            x.Status,
-            x.Category,
-            x.Format,
-            Components = x.Components.EnumerateArray().Select(c => new
-            {
-                type = c.GetProperty("type").GetString(),
-                format = c.TryGetProperty("format", out var format) ? format.GetString() : null,
-                text = c.TryGetProperty("text", out var text) ? text.GetString() : null,
-                buttons = c.TryGetProperty("buttons", out var buttons) ? buttons.EnumerateArray().Select(b => new
-                {
-                    type = b.GetProperty("type").GetString(),
-                    text = b.GetProperty("text").GetString(),
-                    url = b.TryGetProperty("url", out var url) && url.GetString()!.EndsWith("{{1}}", StringComparison.Ordinal)
-                        ? url.GetString() : null
-                }) : null
-            })
-        })];
-    }
 
     private static async Task<Revision> ImportAsync(Import input, CatalogClient client, TemplateCatalog repo, HttpContext c)
     {
@@ -297,13 +274,15 @@ internal static class CatalogApi
             var latest = group.MaxBy(x => x.Number)!;
             var active = grants.Where(g => group.Any(r => r.Id == g.Current))
                 .ToDictionary(g => g.ApplicationId, g => group.Single(x => x.Id == g.Current).Number);
-            var name = System.Text.Json.JsonSerializer.Deserialize<Draft>(latest.Content)!.Name;
+            var draft = System.Text.Json.JsonSerializer.Deserialize<Draft>(latest.Content)!;
+            var name = draft.Name;
             return new
             {
                 latest.Id,
                 latest.Key,
                 latest.Locale,
                 latest.Variant,
+                draft.Category,
                 latest.Number,
                 Name = name,
                 State = latest.Stop ?? latest.Status,

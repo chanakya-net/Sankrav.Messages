@@ -53,14 +53,14 @@ public sealed class ManagerProjectionTests
     }
 
     [Theory]
-    [InlineData("Rejected", "INCORRECT_CATEGORY", "utility purpose")]
+    [InlineData("Rejected", "INCORRECT_CATEGORY", "template category")]
     [InlineData("Rejected", "INVALID_FORMAT", "format")]
     [InlineData("Rejected", "error_subcode 2388293", "variables")]
     [InlineData("Rejected", null, "examples")]
     [InlineData("Disabled", Sensitive, "restricted")]
     [InlineData("Paused", Sensitive, "restricted")]
-    [InlineData("Incompatible", Sensitive, "approved utility")]
-    [InlineData("Reclassified", Sensitive, "approved utility")]
+    [InlineData("Incompatible", Sensitive, "approved category")]
+    [InlineData("Reclassified", Sensitive, "approved category")]
     [InlineData("Unavailable", Sensitive, "refreshing")]
     public async Task Manager_receives_safe_actionable_provider_feedback(string status, string? reason, string advice)
     {

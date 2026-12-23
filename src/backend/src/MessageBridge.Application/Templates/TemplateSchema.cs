@@ -12,6 +12,10 @@ public sealed record Draft(
     string Key, string Name, string Purpose, string Locale, string Variant, string Header, string Body, string Footer,
     bool Named, Variable[] HeaderFields, Variable[] BodyFields, ActionButton[] Buttons, string[] Proposed)
 {
+    // Older stored revisions have no category and were exclusively utility templates.
+    public string Category { get; init; } = "UTILITY";
+    public string? LibraryProof { get; init; }
+    public AuthenticationOptions? Authentication { get; init; }
     public string ProviderLocale => Locale.Replace('-', '_');
     public string HeaderType => Variant switch
     {
@@ -35,7 +39,16 @@ public static partial class TemplateSchema
         }
         if (string.IsNullOrWhiteSpace(d.Name) || d.Name.Length > 100 || string.IsNullOrWhiteSpace(d.Purpose) || d.Purpose.Length > 240)
         {
-            issues.Add(new("name", "Supply a friendly name (100) and transaction purpose (240).", true));
+            issues.Add(new("name", "Supply a friendly name (100) and message purpose (240).", true));
+        }
+        if (d.Category == "AUTHENTICATION")
+        {
+            InspectAuthentication(d, issues);
+            return issues;
+        }
+        if (d.Category is not ("UTILITY" or "MARKETING") || d.Authentication != null)
+        {
+            issues.Add(new("category", "Choose Utility, Marketing or Authentication. Only authentication uses OTP settings.", true));
         }
         if (d.Variant is not ("Text" or "Attachment" or "SecureLink" or "Image"))
         {
@@ -54,7 +67,7 @@ public static partial class TemplateSchema
         }
         if (string.IsNullOrWhiteSpace(d.Body) || d.Body.Length > 1024)
         {
-            issues.Add(new("body", "Enter a transactional body of 1–1024 characters."));
+            issues.Add(new("body", "Enter a message of 1–1024 characters."));
         }
         if (d.Header.Length > 60 || d.HeaderFields.Length > 1)
         {
@@ -64,11 +77,7 @@ public static partial class TemplateSchema
         {
             issues.Add(new("footer", "Use up to 60 characters of static text."));
         }
-        var copy = string.Join(" ", d.Name, d.Purpose, d.Body, d.Header, d.Footer, string.Join(" ", d.Buttons.Select(b => b.Label)));
-        if (Prohibited().IsMatch(Placeholder().Replace(copy, " ")) || copy.Contains("://", StringComparison.Ordinal))
-        {
-            issues.Add(new("body", "Only utility wording is allowed. Remove promotions, codes and inline links."));
-        }
+        CheckCopy(d, issues);
         CheckFields(d.Header, d.HeaderFields, "header", d.Named, issues);
         CheckFields(d.Body, d.BodyFields, "body", d.Named, issues);
         CheckButtons(d, prefixes, issues);
@@ -178,7 +187,11 @@ public static partial class TemplateSchema
     {
         ArgumentNullException.ThrowIfNull(d);
         ArgumentNullException.ThrowIfNull(values);
-        if (!Matches(d.HeaderFields, values.Header) || !Matches(d.BodyFields, values.Body))
+        if (d.Category == "AUTHENTICATION")
+        {
+            return ValidAuthentication(d, values) ? null : "InvalidComponents";
+        }
+        if (d.Category is not ("UTILITY" or "MARKETING") || !Matches(d.HeaderFields, values.Header) || !Matches(d.BodyFields, values.Body))
         {
             return "InvalidComponents";
         }
@@ -237,13 +250,15 @@ public static partial class TemplateSchema
     private static partial Regex Name();
     [GeneratedRegex(@"\{\{([a-z0-9_]+)\}\}")]
     private static partial Regex Placeholder();
-    private const string AuthenticationPhrases = @"\b(otp|one.time (password|code)|verification code)\b";
+    private const string AuthenticationPhrases =
+        @"\b(otp|one[ -]?time (password|code|passcode)|verification code|login code|sign[ -]?in code)\b";
     [GeneratedRegex(AuthenticationPhrases, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Authentication();
-    [GeneratedRegex(AuthenticationPhrases +
-        @"|\b(offers?|sale now|buy now|upsell|promo\w*|discount[\s-]+codes?|free gift|coupon|shop now|subscribe)\b|%\s*off",
+    [GeneratedRegex(@"\b(special offers?|limited[ -]time offers?|sale now|buy now|upsell|" +
+        @"promo codes?|discount[\s-]+codes?|free gift|use (?:your |this )?coupon|shop now|subscribe now|" +
+        @"order now|claim (?:your |this )?offer|limited time only|buy one get one)\b|%\s*off",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Prohibited();
+    private static partial Regex Promotion();
     [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9_:.\-]*\z")]
     private static partial Regex Reference();
     [GeneratedRegex(@"\A(?:[a-zA-Z0-9_~.!$&'()*+,;=:@/?\-]|%[0-9a-fA-F]{2})+\z")]

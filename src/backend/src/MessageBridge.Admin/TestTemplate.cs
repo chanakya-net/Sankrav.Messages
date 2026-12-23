@@ -9,6 +9,9 @@ namespace MessageBridge.Admin;
 
 internal static class TestTemplate
 {
+    private static Timestamp TestExpiry(Draft draft, DateTimeOffset now) =>
+        Timestamp.FromDateTimeOffset(now.AddMinutes(Math.Min(5, draft.Authentication?.ExpirationMinutes ?? 5)));
+
     internal static async Task<SendUtilityCommand> CreateAsync(TestRequest request, Revision revision, TemplateCatalog catalog,
         CatalogSettings settings, IConfiguration config)
     {
@@ -21,6 +24,10 @@ internal static class TestTemplate
             throw new CatalogError(409, "Refresh approval and publish this exact revision to metatest first.");
         }
         var draft = revision.Draft;
+        if (!string.Equals(request.Template, draft.Category, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new CatalogError(409, "Confirm the selected template category.");
+        }
         var reference = request.RequestId.ToString();
         var command = new SendUtilityCommand
         {
@@ -31,11 +38,12 @@ internal static class TestTemplate
             TransactionRef = reference,
             ConsentRef = "operator-" + reference,
             TemplateId = revision.Key,
+            TemplateCategory = draft.Category,
             TemplateRevision = revision.Number,
             LanguageCode = revision.Locale,
             PhoneNumber = settings.Sender.AllowedTestRecipient,
             RequestedAtUtc = Timestamp.FromDateTimeOffset(now),
-            ExpiresAtUtc = Timestamp.FromDateTimeOffset(now.AddMinutes(5)),
+            ExpiresAtUtc = TestExpiry(draft, now),
             HeaderParameters = { draft.HeaderFields.Select(f => new ComponentValue { Name = f.Name, Value = f.Example }) },
             BodyParameters = { draft.BodyFields.Select(f => new ComponentValue { Name = f.Name, Value = f.Example }) }
         };

@@ -1,0 +1,22 @@
+<section class="panel stack">
+  <div class="row">
+    <h2>Change history</h2>
+    <button type="button" (click)="show()">{{ entries() ? 'Refresh history' : 'View history' }}</button>
+  </div>
+  @if (entries(); as history) {
+    @for (entry of history; track $index) {
+      <div class="mb-ledger-item">
+        <div class="row">
+          <strong>{{ entry.action }} @if (entry.version !== null) { · edit {{ entry.version }} }</strong>
+          <small>{{ entry.actor }} · {{ time(entry.at) }}</small>
+        </div>
+        @if (session.can('Publication')) {
+          <p>{{ entry.applicationId }} {{ entry.reason }}</p>
+          <small>{{ entry.before || 'None' }} to {{ entry.after || 'None' }}</small>
+        }
+      </div>
+    } @empty { <p class="muted">No changes recorded.</p> }
+  } @else {
+    <small>Viewing history requires recent account verification.</small>
+  }
+</section>

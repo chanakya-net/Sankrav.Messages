@@ -37,17 +37,22 @@ public sealed class SubmissionTests
         (await s.Catalog.InspectAsync(draft, false)).ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task Refusal_retains_safe_subcode_and_guidance_in_history()
+    [Theory]
+    [InlineData(2388293, "Add fixed words")]
+    [InlineData(2388148, "exactly one OTP button")]
+    public async Task Refusal_retains_safe_subcode_and_guidance_in_history(int subcode, string guidance)
     {
         using var s = new Scenario();
         var r = await s.Catalog.SaveAsync(new(CatalogFixtures.Receipt), "alpha", s.Keys);
         await s.Catalog.QueueAsync(r.Id, 1, true, "alpha");
-        s.Responses.Enqueue("""{"error":{"message":"private sample","code":100,"error_subcode":2388293}}""");
+        s.Responses.Enqueue(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            error = new { message = "private sample", code = 100, error_subcode = subcode }
+        }));
         await s.Catalog.ProcessAsync(s.Client, default);
         var reason = (await s.Catalog.History.SingleAsync(x => x.Action == "Rejected")).Reason.ShouldNotBeNull();
-        reason.ShouldContain("2388293");
-        reason.ShouldContain("Add fixed words");
+        reason.ShouldContain(subcode.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        reason.ShouldContain(guidance);
         reason.ShouldNotContain("private");
     }
 

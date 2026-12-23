@@ -95,8 +95,8 @@ internal static class Hosting
         app.MapGet("/health/ready", async (MessageBridgeDbContext db) =>
             await db.Database.CanConnectAsync() && !(await db.Database.GetPendingMigrationsAsync()).Any()
                 ? Results.Ok() : Results.StatusCode(503));
-        foreach (var route in new[] { "/", "/templates", "/sign-in", "/overview", "/applications", "/usage", "/budgets", "/exceptions",
-            "/join", "/people" })
+        foreach (var route in new[] { "/", "/templates", "/sign-in", "/overview", "/applications", "/test-send", "/usage", "/budgets",
+            "/exceptions", "/join", "/people" })
         {
             app.MapGet(route, () => Results.File(Path.Combine(app.Environment.WebRootPath, "index.html"), "text/html"));
         }

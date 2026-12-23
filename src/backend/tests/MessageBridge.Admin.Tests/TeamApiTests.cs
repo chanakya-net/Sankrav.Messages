@@ -102,7 +102,7 @@ public sealed class TeamApiTests
         var request = new
         {
             method = "GET",
-            target = "/v1/template-revisions/" + Guid.NewGuid(),
+            target = "/v1/template-revisions/" + Guid.NewGuid() + "/history",
             body = (string?)null,
             requestId = Guid.NewGuid()
         };

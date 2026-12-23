@@ -77,6 +77,7 @@ test('verification interruption hides a draft but preserves it after the same se
 test('pending shared sign-out clears local access and does not reopen dashboard', async ({ page }) => {
   await page.route('**/auth/sign-out', route => route.fulfill({ json: { pending: true } }));
   await page.goto('/templates');
+  await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('button', { name: 'Sign out on this device' }).click();
   await page.getByRole('dialog').getByText('Sign out', { exact: true }).click();
   await expect(page.getByText(/Shared Sankrav session termination is pending/)).toBeVisible();
@@ -92,6 +93,7 @@ test('an interrupted sign-out stays signed out locally after reload until explic
     return signouts === 1 ? route.fulfill({ status: 503 }) : route.fulfill({ json: { pending: false } });
   });
   await page.goto('/templates');
+  await page.getByRole('button', { name: 'Account menu' }).click();
   await page.getByRole('button', { name: 'Sign out on this device' }).click();
   await page.getByRole('dialog').getByText('Sign out', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Retry sign-out' })).toBeEnabled();

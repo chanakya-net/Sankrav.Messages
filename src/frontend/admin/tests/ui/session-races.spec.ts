@@ -34,7 +34,7 @@ test('verification loss closes a pending irreversible confirmation and refuses t
     sent++;
     return route.fulfill({ status: 202, json: { state: 'Queued' } });
   });
-  await page.goto('/templates');
+  await page.goto('/test-send');
   await page.getByRole('button', { name: 'Send Test Message', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   unavailable = true;

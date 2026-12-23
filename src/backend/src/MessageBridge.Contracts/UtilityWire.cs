@@ -15,10 +15,16 @@ public static partial class UtilityWire
     public static bool ValidId(string? value) => value != null && Identifier().IsMatch(value);
     public static bool ValidApp(string? value) => value != null && App().IsMatch(value);
 
+    public static string Category(SendUtilityCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return command.HasTemplateCategory ? command.TemplateCategory : "UTILITY";
+    }
+
     public static bool Valid(SendUtilityCommand c, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(c);
-        if (!Identity(c) ||
+        if (!Identity(c) || Category(c) is not ("UTILITY" or "AUTHENTICATION" or "MARKETING") ||
             !ValidId(c.ConsentRef) || !ValidId(c.TransactionRef) || !ValidId(c.TemplateId) || !ValidId(c.LanguageCode) ||
             !Phone().IsMatch(c.PhoneNumber) || (c.HasTemplateRevision && c.TemplateRevision <= 0) ||
             c.RequestedAtUtc == null || c.ExpiresAtUtc == null || c.CalculateSize() > 65536)

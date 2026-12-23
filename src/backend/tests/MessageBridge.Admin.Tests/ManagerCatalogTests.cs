@@ -40,6 +40,33 @@ public sealed class ManagerCatalogTests
         return JsonSerializer.Deserialize<JsonElement>(body);
     }
 
+    [Theory]
+    [InlineData("UTILITY", "service_reminder")]
+    [InlineData("AUTHENTICATION", "vehicle_pickup")]
+    public async Task Shared_library_starters_preview_save_and_reconcile_in_simulation(string category, string key)
+    {
+        await using var host = new AdminHost();
+        using var manager = await SignInAsync(host);
+        const string library = "/v1/template-library?locale=";
+        (await manager.GetAsync(library + "unknown")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var rows = await manager.GetFromJsonAsync<LibraryItem[]>(library + "en-US");
+        var starter = rows!.Single(i => i.Category == category).Draft!;
+        var draft = starter with { Key = key, Purpose = "Garage service" };
+        if (starter.Authentication is { } options)
+        {
+            draft = draft with { Authentication = options with { FixedPurpose = "Vehicle pickup" }, BodyFields = [draft.BodyFields[0]] };
+        }
+        var preview = await SafeAsync(await manager.PostAsJsonAsync("/v1/template-preview", draft));
+        preview.GetProperty("issues").GetArrayLength().ShouldBe(0);
+        preview.GetProperty("body").GetString()!.ShouldContain(category == "UTILITY" ? "Monday" : "Vehicle pickup");
+        var saved = await SafeAsync(await manager.PostAsJsonAsync(Templates, new DraftEdit(draft)));
+        var resource = Revisions + saved.GetProperty("id").GetGuid();
+        await SafeAsync(await manager.PostAsJsonAsync(resource + "/submit", new Change(1)));
+        await host.ProcessAsync();
+        var detail = await SafeAsync(await manager.GetAsync(resource));
+        detail.GetProperty("revision").GetProperty("status").GetString().ShouldBe("Approved");
+    }
+
     [Fact]
     public async Task Shared_draft_submission_keeps_published_version_until_Admin_releases_it()
     {
@@ -115,7 +142,7 @@ public sealed class ManagerCatalogTests
         var template = variant == "SecureLink" ? CatalogFixtures.Examples().First(x => x.Variant == variant) : CatalogFixtures.Receipt;
         var draft = template with { Key = "test_case", Variant = variant };
         var preview = await SafeAsync(await manager.PostAsJsonAsync("/v1/template-preview", draft));
-        Only(preview, "header body footer buttons issues");
+        Only(preview, "header body footer buttons issues advice");
         using var invoice = typeof(ManagerCatalogTests).Assembly.GetManifestResourceStream("invoice.pdf")!;
         using var sample = new MemoryStream();
         await invoice.CopyToAsync(sample);

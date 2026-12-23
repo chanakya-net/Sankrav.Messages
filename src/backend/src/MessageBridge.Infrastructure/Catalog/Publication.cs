@@ -114,6 +114,8 @@ public sealed partial class TemplateCatalog
             r.Locale,
             r.Variant,
             r.Number,
+            r.Draft.Category,
+            r.Draft.Authentication,
             r.Draft.Named,
             Header = r.Draft.HeaderFields.Select(f => new { f.Name, f.Type, f.Limit }),
             Body = r.Draft.BodyFields.Select(f => new { f.Name, f.Type, f.Limit }),

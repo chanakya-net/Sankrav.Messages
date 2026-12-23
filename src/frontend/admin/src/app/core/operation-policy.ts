@@ -3,7 +3,7 @@
 const proofPaths: Readonly<Record<string, readonly RegExp[]>> = {
   GET: [
     /^\/v1\/team$/,
-    /^\/v1\/template-revisions\/[^/]+(?:\/(?:impact|history))?$/,
+    /^\/v1\/template-revisions\/[^/]+\/history$/,
     /^\/v1\/applications\/[^/]+\/(?:budget|ledger)$/,
     /^\/v1\/statements$/,
     /^\/v1\/deliveries\/[^/]+$/,

@@ -1,0 +1,97 @@
+<section class="stack" [attr.inert]="session.pending() ? '' : null">
+  <div><button class="link" type="button" (click)="catalog.list()">← Templates</button></div>
+  <div class="mb-page-header">
+    <div class="mb-page-header__copy">
+      <h1>Meta template library</h1>
+      <p class="mb-page-header__meta">Preview examples and start a draft. Meta reviews submissions for your account.</p>
+    </div>
+    <button type="button" (click)="catalog.create()">+ New template</button>
+  </div>
+  @if (session.account()?.simulation) { <small class="pill warn">Simulation · Local examples</small> }
+  <div class="panel stack">
+    <div class="actions">
+      @for (value of categories; track value) {
+        <button type="button" [class.primary]="category() === value" [attr.aria-pressed]="category() === value"
+          (click)="category.set(value); search.set(''); topic.set('')">
+          {{ value === 'UTILITY' ? 'Utility' : 'Authentication (OTP)' }}
+          @if (rows()) { · {{ count(value) }} }
+        </button>
+      }
+    </div>
+    <div class="filters">
+      <label>Search library
+        <input #query type="search" [value]="search()" placeholder="Try order, delivery or login" (input)="search.set(query.value)">
+      </label>
+      <label>Topic
+        <select #filter [value]="topic()" (change)="topic.set(filter.value)">
+          <option value="">All topics</option>
+          @for (value of topics(); track value) { <option [value]="value">{{ human(value) }}</option> }
+        </select>
+      </label>
+      <label>Language
+        <select #languageSelect [value]="locale()" (change)="load(languageSelect.value)">
+          @for (value of session.account()?.locales; track value) { <option [value]="value">{{ language(value) }}</option> }
+        </select>
+      </label>
+    </div>
+  </div>
+  @if (!rows()) {
+    @if (session.pending()) { <p role="status">Loading templates…</p> }
+    @else { <div><button (click)="load(locale())">Retry library</button></div> }
+  } @else if (selected(); as item) {
+    <div class="browse">
+      <section class="panel stack">
+        <strong role="status">{{ matches().length }} results</strong>
+        <div class="choices">
+          @for (option of matches(); track option.name) {
+            <button type="button" [attr.aria-pressed]="item === option" (click)="selected.set(option)">
+              <strong>{{ human(option.name) }}</strong>
+              <small>{{ option.body }}</small>
+            </button>
+          }
+        </div>
+      </section>
+      <section class="panel stack">
+        <div>
+          <h2>{{ human(item.name) }}</h2>
+          <small>{{ item.name }} · {{ human(item.useCase || item.topic) }}</small>
+        </div>
+        <div class="phone">
+          <div class="phone__chat">
+            <div class="bubble">
+              @if (item.header) { <strong>{{ item.header }}</strong> }
+              <div>{{ item.body }}</div>
+              @if (item.footer) { <small>{{ item.footer }}</small> }
+              @if (item.category === 'AUTHENTICATION' && item.draft) { <div class="bubble__action">Copy code</div> }
+              @for (button of item.buttons; track $index) {
+                <div class="bubble__action">{{ button.label || human(button.type) }}</div>
+              }
+            </div>
+          </div>
+        </div>
+        <small>Sample values · Buttons are inactive</small>
+        <div class="actions">
+          @for (industry of item.industries; track industry) { <span class="pill">{{ human(industry) }}</span> }
+        </div>
+        @if (item.category === 'UTILITY') {
+          <small>Start an editable copy for separate review. Check the examples and configure any website links.</small>
+          @if (item.buttons.length !== item.draft?.buttons?.length) {
+            <small class="mb-warn-box">Only website and quick reply buttons can be copied. Other actions will be omitted.</small>
+          }
+        } @else {
+          <small>Meta sets the wording. Availability depends on your account and region.</small>
+          @if (item.name === 'verify_otp_usecase') {
+            <strong>Use a fixed purpose or supply a different purpose with each code.</strong>
+          }
+        }
+        @if (item.draft; as draft) {
+          <button type="button" id="use-library" class="primary" (click)="catalog.create(undefined, undefined, draft)">
+            {{ item.category === 'UTILITY' ? 'Use editable copy' : 'Use OTP template' }}
+          </button>
+        } @else { <small>This format is available for preview only.</small> }
+      </section>
+    </div>
+  } @else {
+    <p class="panel">No matches. Try a different search, topic or language.</p>
+  }
+</section>

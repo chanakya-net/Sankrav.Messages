@@ -27,13 +27,15 @@ internal static class CatalogViews
 
     private static string? Reason(Revision r) => r.Status switch
     {
+        "Rejected" when r.Reason?.Contains("error_subcode 2388148", StringComparison.Ordinal) == true =>
+            "Authentication requires exactly one OTP button. Create a corrected revision.",
         "Rejected" when r.Reason?.Contains("error_subcode 2388293", StringComparison.Ordinal) == true =>
             "Too many variables. Add fixed words or remove variables in a new draft.",
-        "Rejected" when r.Reason == "INCORRECT_CATEGORY" => "Check the utility purpose in a new draft.",
+        "Rejected" when r.Reason == "INCORRECT_CATEGORY" => "Check the template category and purpose in a new draft.",
         "Rejected" when r.Reason == "INVALID_FORMAT" => "Correct the template format in a new draft.",
         "Rejected" => "Review the content and examples in a new draft before submitting again.",
         "Paused" or "Disabled" => "The provider has restricted this version. Refresh to check its current status.",
-        "Incompatible" or "Reclassified" => "This version no longer matches the approved utility format.",
+        "Incompatible" or "Reclassified" => "This version no longer matches the approved category or format.",
         "Unavailable" => "The provider status is unavailable. Try refreshing later.",
         _ => null
     };
@@ -93,5 +95,33 @@ internal static class CatalogViews
             Rows = apps.Select(a => new Assignment(a.ApplicationId, published.GetValueOrDefault(a.ApplicationId),
                 repo.Compatible(revision, a), a.Enabled))
         };
+    }
+
+    internal static async Task<object[]> InventoryAsync(string name, CatalogClient client, CancellationToken ct)
+    {
+        var rows = await client.SearchAsync(name, ct);
+        return [.. rows.Select(x => new
+        {
+            x.Id,
+            x.Name,
+            x.Language,
+            x.Status,
+            x.Category,
+            Authentication = x.Category == "AUTHENTICATION" ? AuthenticationTemplate.Read(x.Components) : null,
+            x.Format,
+            Components = x.Components.EnumerateArray().Select(c => new
+            {
+                type = c.GetProperty("type").GetString(),
+                format = c.TryGetProperty("format", out var format) ? format.GetString() : null,
+                text = c.TryGetProperty("text", out var text) ? text.GetString() : null,
+                buttons = c.TryGetProperty("buttons", out var buttons) ? buttons.EnumerateArray().Select(b => new
+                {
+                    type = b.GetProperty("type").GetString(),
+                    text = b.TryGetProperty("text", out var label) ? label.GetString() : null,
+                    url = b.TryGetProperty("url", out var url) && url.GetString()!.EndsWith("{{1}}", StringComparison.Ordinal)
+                        ? url.GetString() : null
+                }) : null
+            })
+        })];
     }
 }

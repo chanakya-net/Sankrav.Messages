@@ -15,6 +15,9 @@
   @if (r.reason?.includes('error_subcode 2388293') && !r.reason?.includes('Too many variables')) {
     <p class="mb-warn-box">Too many variables for this body. Add fixed words or remove variables in a corrected revision.</p>
   }
+  @if (r.reason?.includes('error_subcode 2388148') && !r.reason?.includes('exactly one OTP button')) {
+    <p class="mb-warn-box">WhatsApp requires exactly one OTP button. Create a corrected revision and choose how customers use the code.</p>
+  }
   @if (operation(); as op) {
     @let limited = op.state === 'RateLimited';
     <small>
@@ -26,6 +29,9 @@
   @if (refreshRequired()) {
     <p class="mb-warn-box" role="status">Review details may be out of date.</p>
     <button type="button" [disabled]="session.dirty()" (click)="refreshReview()">Refresh review details</button>
+  }
+  @if (r.status === 'Draft' && !session.dirty() && detail().advice) {
+    <small class="mb-warn-box" role="status">{{ detail().advice }}</small>
   }
   @if (r.status === 'Draft' && detail().issues.length && !session.dirty()) {
     <div class="mb-warn-box" role="status">

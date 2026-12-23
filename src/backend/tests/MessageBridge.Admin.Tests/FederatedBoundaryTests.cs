@@ -82,6 +82,29 @@ public sealed class FederatedBoundaryTests
     }
 
     [Fact]
+    public async Task Reading_a_revision_with_older_mfa_checks_identity_online_and_history_stays_protected()
+    {
+        await using var host = new AdminHost();
+        await host.SeedAsync();
+        using var browser = host.Browser(false);
+        await AdminHost.SignInAsync(browser, "alpha");
+        await host.UpdateAsync(async db =>
+        {
+            var session = await db.Set<OperatorSession>().SingleAsync();
+            db.Entry(session).Property(s => s.AuthTime).CurrentValue = DateTimeOffset.UtcNow.AddMinutes(-6);
+        });
+        var catalog = await browser.GetFromJsonAsync<JsonElement>("/v1/templates");
+        var url = "/v1/template-revisions/" + catalog.GetProperty("rows")[0].GetProperty("id").GetGuid();
+        (await browser.GetAsync(url)).EnsureSuccessStatusCode();
+        (await browser.GetAsync(url + "/impact")).EnsureSuccessStatusCode();
+        (await browser.GetAsync(url + "/history")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await browser.PostAsJsonAsync(url + "/submit", new Change(1))).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        host.Services.GetRequiredService<FederatedTestProtocol>().FailStatus = true;
+        (await browser.GetAsync(url)).StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        (await browser.GetAsync(url + "/impact")).StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+    }
+
+    [Fact]
     public async Task Callback_requires_original_tab_and_strict_state_and_cannot_be_replayed()
     {
         await using var host = new AdminHost();

@@ -38,6 +38,9 @@ public sealed class PolicyCatalogTests
     [InlineData("POST", "/v1/applications/retail/register", "FreshProof")]
     [InlineData("GET", "/v1/messages/export?cursor=synthetic", "FreshProof")]
     [InlineData("GET", "/v1/messages/aaaaaaaa-bbbb-cccc-dddd-000000000001", "FreshProof")]
+    [InlineData("GET", "/v1/template-revisions/aaaaaaaa-bbbb-cccc-dddd-000000000001", "Online")]
+    [InlineData("GET", "/v1/template-revisions/aaaaaaaa-bbbb-cccc-dddd-000000000001/impact", "Online")]
+    [InlineData("POST", "/v1/template-revisions/aaaaaaaa-bbbb-cccc-dddd-000000000001/submit", "FreshProof")]
     [InlineData("GET", "/v1/template-revisions/aaaaaaaa-bbbb-cccc-dddd-000000000001/history", "FreshProof")]
     [InlineData("POST", "/v1/statements/42/release", "FreshProof")]
     public void Concrete_operation_resolves_to_expected_policy(string method, string target, string kind) =>

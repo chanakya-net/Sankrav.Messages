@@ -45,7 +45,7 @@ internal sealed class OperatorFederation(
     : IIdentityCompletion, IIdentityInvitationCompletion
 {
     private static readonly string[] Pages =
-        ["/overview", "/applications", "/templates", "/usage", "/budgets", "/exceptions", "/people"];
+        ["/overview", "/applications", "/templates", "/test-send", "/usage", "/budgets", "/exceptions", "/people"];
     internal TimeProvider Clock => clock;
     internal TimeSpan Idle => TimeSpan.FromMinutes(Math.Clamp(config.GetValue("Admin:IdleMinutes", 30), 1, 240));
     internal string Issuer => profile.Issuer;

@@ -43,7 +43,7 @@ public sealed partial class TemplateCatalog
         r.Category = observation.Category;
         r.Reason = observation.Reason;
         var previous = r.Status;
-        r.Status = observation.Category != "UTILITY" ? "Reclassified" : observation.Status switch
+        r.Status = observation.Category != r.Draft.Category ? "Reclassified" : observation.Status switch
         {
             "APPROVED" => ProviderSchema.Matches(r, observation) ? "Approved" : "Incompatible",
             "PENDING" => "Pending",

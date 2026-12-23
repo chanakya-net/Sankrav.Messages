@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, session, test } from './fixtures';
+import { navigate, expect, session, test } from './fixtures';
 
 const wwwroot = join(process.cwd(), '../../backend/src/MessageBridge.Admin/wwwroot');
 
@@ -17,14 +17,14 @@ function findChunk(marker: string): string {
 
 test('branched history after Back preserves editor and restores /templates on Stay', async ({ page }) => {
   await page.goto('/applications');
-  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  await navigate(page, 'Overview');
   await expect(page).toHaveURL('/overview');
-  await page.getByRole('button', { name: 'Usage and history', exact: true }).click();
+  await navigate(page, 'Usage and history');
   await expect(page).toHaveURL('/usage');
   await page.goBack();
   await expect(page).toHaveURL('/overview');
 
-  await page.getByRole('button', { name: 'Templates', exact: true }).click();
+  await navigate(page, 'Templates');
   await page.locator('#new').click();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await page.locator('#body').fill('Branched draft text');
@@ -34,7 +34,7 @@ test('branched history after Back preserves editor and restores /templates on St
   await page.goBack();
   await page.getByRole('dialog').getByRole('button', { name: 'Stay', exact: true }).click();
   await expect(page).toHaveURL('/templates');
-  await expect(page.getByRole('heading', { name: 'New utility template' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'New template' })).toBeVisible();
   await expect(page.locator('#body')).toHaveValue('Branched draft text');
 
   await page.goBack();

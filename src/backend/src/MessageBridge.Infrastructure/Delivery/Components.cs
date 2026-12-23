@@ -7,6 +7,20 @@ namespace MessageBridge.Infrastructure.Delivery;
 
 public static class Components
 {
+    internal static bool MatchesRequest(SendUtilityCommand c, Revision revision)
+    {
+        if (UtilityWire.Category(c) != revision.Category)
+        {
+            return false;
+        }
+        if (revision.Category != "AUTHENTICATION")
+        {
+            return true;
+        }
+        var maximum = TimeSpan.FromMinutes(revision.Draft.Authentication?.ExpirationMinutes ?? 90);
+        return c.ExpiresAtUtc.ToDateTimeOffset() - c.RequestedAtUtc.ToDateTimeOffset() <= maximum;
+    }
+
     public static Inputs Map(SendUtilityCommand c)
     {
         ArgumentNullException.ThrowIfNull(c);
@@ -31,7 +45,21 @@ public static class Components
             components.Add(new { type = "header", parameters = new[] { parameter } });
         }
         AddText("header", values.Header);
-        AddText("body", values.Body);
+        AddText("body", schema.Authentication?.FixedPurpose is { } purpose
+            ? [.. values.Body, new("2", purpose)] : values.Body);
+        if (schema.Category == "AUTHENTICATION")
+        {
+            // Library codes can appear after other body fields. Never copy a purpose or reference into the button.
+            var codeIndex = schema.Authentication?.LibraryTemplateName is null or TemplateSchema.PurposeTemplate
+                ? 0 : Array.FindIndex(schema.BodyFields, f => f.Type is "Code" or "NumericCode");
+            components.Add(new
+            {
+                type = "button",
+                sub_type = "url",
+                index = "0",
+                parameters = new[] { new { type = "text", text = values.Body[codeIndex].Value } }
+            });
+        }
         foreach (var b in schema.Buttons)
         {
             var value = b.Type == "URL" && values.Url != null

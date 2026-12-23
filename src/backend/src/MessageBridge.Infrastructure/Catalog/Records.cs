@@ -89,7 +89,8 @@ public sealed class Revision
     }
 
     public bool Eligible(DateTimeOffset now, int minutes) =>
-        Stop == null && Status == "Approved" && Category == "UTILITY" && !string.IsNullOrEmpty(ProviderId)
+        Stop == null && Status == "Approved" && Category is "UTILITY" or "MARKETING" or "AUTHENTICATION"
+        && !string.IsNullOrEmpty(ProviderId) && Category == Draft.Category
         && Observed > now.AddMinutes(-minutes) && Observed <= now;
 }
 

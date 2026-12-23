@@ -1,0 +1,65 @@
+<section class="stack">
+  <div class="mb-page-header__copy">
+    <h1>Test send</h1>
+    <p class="mb-page-header__meta">Review a WhatsApp message before sending it to the verified test number.</p>
+  </div>
+  <div class="split">
+    <div class="stack">
+      <div class="panel stack">
+        <h2>Message details</h2>
+        @let choice = selected();
+        <label>Template
+          <select #picker [disabled]="session.pending()" (change)="choose(picker.value)">
+            <option disabled value="" [selected]="!choice">Select a template</option>
+            <option value="greeting" [selected]="choice === 'greeting'">Meta greeting · hello_world</option>
+            @if (choice && choice !== 'greeting') {
+              @let active = choice.saved.revision;
+              <option [value]="choice.id" selected>{{ active.draft.name }} · {{ active.locale }} · {{ active.variant }} · v{{ active.number }}</option>
+            }
+            @for (row of rows(); track row.id) {
+              @if (!choice || choice === 'greeting' || choice.id !== row.id) {
+                <option [value]="row.id">{{ row.name }} · {{ row.locale }} · {{ row.variant }} · v{{ row.active['metatest'] }}</option>
+              }
+            }
+          </select>
+        </label>
+        @if (more()) {
+          <button class="link" type="button" [disabled]="session.pending()" (click)="load(rows().length)">Load more templates</button>
+        }
+        <small>Only templates published to metatest are listed. Test sends use saved examples.</small>
+      </div>
+      @if (choice) {
+        <mb-test-message [saved]="saved()" />
+      }
+    </div>
+    <aside class="stack">
+      <h2>Message preview</h2>
+      @if (choice) {
+        <div class="phone">
+          <div class="phone__header">WhatsApp · MetaTest</div>
+          <div class="phone__chat">
+            <div class="bubble">
+              @if (preview(); as sample) {
+                @let draft = sample.draft;
+                <strong>{{ sample.media ? draft.variant : sample.header }}</strong>
+                {{ sample.body }}
+                <small>{{ sample.footer }}</small>
+                @if (draft.authentication; as otp) {
+                  <div class="bubble__action">{{ otpAction(otp) }}</div>
+                }
+                @for (button of draft.buttons; track button) {
+                  <div class="bubble__action">{{ button.label || button.type }}</div>
+                }
+              } @else {
+                <strong>Hello World</strong>
+                Meta’s standard WhatsApp test greeting
+              }
+            </div>
+          </div>
+        </div>
+      } @else {
+        <p class="muted">Choose a template to preview its saved examples.</p>
+      }
+    </aside>
+  </div>
+</section>

@@ -62,6 +62,21 @@ public abstract class GovernanceFixture
 
 public sealed class GovernanceTests : GovernanceFixture
 {
+    [Theory]
+    [InlineData("MARKETING", "Marketing")]
+    [InlineData("AUTHENTICATION", "Authentication")]
+    public async Task Category_pricing_does_not_use_a_utility_rate(string category, string rate)
+    {
+        using var s = new Scenario(simulate: true, trackTransactions: true);
+        var c = await SetupAsync(s);
+        c.TemplateCategory = category;
+        var auth = new Authorization(s.Db, s.Settings);
+        await using var tx = await s.Catalog.LockAsync();
+        (await auth.AuthorizeAsync(c, null)).Reason.ShouldBe("PricingUnavailable");
+        s.Settings.Rules.Rates = [Price, Price with { Category = rate, Ceiling = 0.5m }];
+        (await auth.AuthorizeAsync(c, null)).Reason.ShouldBeNull();
+    }
+
     [Fact]
     public async Task Dispatch_needs_a_transaction_and_preflight_never_spends()
     {

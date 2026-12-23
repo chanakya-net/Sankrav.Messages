@@ -2,6 +2,7 @@ import { Failure } from './api';
 import type { Session } from './session.store';
 
 export const sections = [
+  ['test-send', 'Test send'],
   ['overview', 'Overview'],
   ['applications', 'Applications'],
   ['templates', 'Templates'],
@@ -31,9 +32,14 @@ export function sameAccount(current: Account, previous: Account): boolean {
     && (current.sessionId ?? current.expires) === (previous.sessionId ?? previous.expires);
 }
 
+export function canTest(account: Account | null): boolean {
+  return !!account?.testRecipient && can(account, 'Test') && can(account, 'Templates');
+}
+
 export function navigation(account: Account | null): [string, string][] {
   const choices: [string, string][] = [];
   for (const [key, label] of sections) {
+    if (key === 'test-send') continue;
     if (key === 'templates' && !can(account, 'Templates')) continue;
     if (key === 'people' && !can(account, 'People')) continue;
     if (key === 'budgets' && !can(account, 'Finance')) continue;

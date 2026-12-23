@@ -10,7 +10,8 @@ import { base, CatalogFacade } from '../store/catalog.facade';
 type Action = 'Publish' | 'Withdraw' | 'Disable' | 'Retire';
 type Selection = Product & { selected: boolean; result: string; readonly diff: readonly (keyof Draft)[] };
 
-const DIFF_KEYS: readonly (keyof Draft)[] = ['header', 'body', 'headerFields', 'bodyFields', 'buttons', 'footer', 'named'];
+const DIFF_KEYS: readonly (keyof Draft)[] =
+  ['category', 'authentication', 'header', 'body', 'headerFields', 'bodyFields', 'buttons', 'footer', 'named'];
 
 function computeDiff(previous: Draft | null, current: Draft): readonly (keyof Draft)[] {
   if (!previous) return [];
@@ -47,7 +48,7 @@ export class Publication {
 
   eligible(): boolean {
     const r = this.saved().revision;
-    return !r.stop && r.status === 'Approved' && r.category === 'UTILITY'
+    return !r.stop && r.status === 'Approved' && r.category === r.draft.category
       && Date.now() - Date.parse(r.observed ?? '') < (this.session.account()?.freshMinutes ?? 0) * 60000;
   }
 

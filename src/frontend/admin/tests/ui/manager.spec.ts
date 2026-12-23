@@ -46,6 +46,7 @@ test('manager can review a draft with restricted impact and history, without any
   const paused = page.locator('.row').filter({ hasText: 'garage' });
   await expect(paused).toContainText('Paused');
   await expect(paused).toContainText('v3');
+  await page.getByRole('button', { name: 'View history' }).click();
   await expect(page.getByText('Created · edit 1')).toBeVisible();
   await page.locator('#submit').click();
   await expect(page.getByRole('dialog')).toContainText('local simulation');

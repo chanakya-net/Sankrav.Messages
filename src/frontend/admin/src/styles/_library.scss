@@ -1,0 +1,57 @@
+mb-library {
+  .filters, .browse {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr));
+  }
+
+  .browse {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    overflow-wrap: anywhere;
+  }
+
+  .choices {
+    max-height: 54vh;
+    overflow: auto;
+  }
+
+  .choices button {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    padding: .75rem;
+    gap: .25rem;
+    text-align: left;
+    white-space: normal;
+    justify-items: start;
+    justify-content: stretch;
+    border: 1px solid transparent;
+    border-bottom-color: var(--sk-border);
+    background: transparent;
+    color: var(--sk-ink);
+  }
+
+  .choices button:hover { background: var(--sk-surface-2); }
+  .choices button[aria-pressed=true] {
+    border-color: var(--sk-primary-border);
+    background: var(--sk-primary-soft);
+    color: var(--sk-primary-ink);
+  }
+
+  .choices small {
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .phone__chat {
+    min-height: 0;
+    border-radius: 1.15rem;
+  }
+  @media (max-width: 760px) {
+    .filters, .browse { grid-template-columns: minmax(0, 1fr); }
+    .choices { max-height: 12rem; }
+  }
+}

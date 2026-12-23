@@ -2,7 +2,7 @@ import { DestroyRef, inject, Injectable } from '@angular/core';
 import { Api, Failure } from '../../../core/api';
 import { SessionStore } from '../../../core/session.store';
 import { blank, fromInventory } from '../draft';
-import type { Catalog, Detail, Draft, Entry, Impact, Provider, Summary } from '../models';
+import type { Catalog, Detail, Draft, Impact, Provider, Summary } from '../models';
 import { CatalogStore } from './catalog.store';
 
 export const base = (id: string) => '/v1/template-revisions/' + encodeURIComponent(id);
@@ -17,6 +17,7 @@ export class CatalogFacade {
   restore(): void {
     const id = new URLSearchParams(location.search).get('revision');
     if (id && /^[0-9a-f-]{36}$/.test(id)) this.open(id);
+    else if (this.session.can('Author') && location.hash === '#otp-library') this.state.show({ kind: 'library', otp: true });
     else this.list();
   }
 
@@ -88,14 +89,17 @@ export class CatalogFacade {
     });
   }
 
-  create(provider?: Provider, copy?: Draft): void {
+  create(provider?: Provider, copy?: Draft, starter?: Draft): void {
     void this.session.run(async () => {
       const epoch = this.session.epoch();
       const { apps } = await this.api.request<Catalog>('/v1/templates');
       if (!this.session.active(epoch, !this.destroy.destroyed)) return;
-      const draft = copy ? structuredClone(copy) : provider ? fromInventory(provider) : blank(this.session.account()?.locales[0] ?? '');
+      const draft = starter ?? (copy ? structuredClone(copy) : provider
+        ? fromInventory(provider) : blank(this.session.account()?.locales[0] ?? ''));
+      if (copy && draft.authentication?.otpType === 'ZERO_TAP') draft.authentication.zeroTapTermsAccepted = false;
       this.navigate({ revision: '' });
-      this.state.show({ kind: 'editor', data: { apps, draft, copy: !!copy, provider } });
+      this.state.show({ kind: 'editor', data: { apps, draft, copy: !!copy, provider,
+        library: starter?.name } });
       this.session.dirtyState(false);
     });
   }
@@ -110,17 +114,16 @@ export class CatalogFacade {
     const read = <T>(url: string) => this.api.request<T>(url, 'GET', undefined, background);
     const detail = await read<Detail>(path);
     if (!this.session.active(epoch, !this.destroy.destroyed)) return;
-    const [revisions, impact, history] = await Promise.all([
+    const [revisions, impact] = await Promise.all([
       read<Summary[]>('/v1/templates/' + encodeURIComponent(detail.revision.key) + '/revisions'),
       read<Impact>(path + '/impact'),
-      read<Entry[]>(path + '/history'),
     ]);
     if (!this.session.active(epoch, !this.destroy.destroyed)) return;
     this.navigate({ revision: id });
     const apps = impact.rows.filter(row => row.enabled !== false).map(row => row.applicationId);
     this.state.show({ kind: 'editor', data: {
       apps, draft: detail.revision.draft,
-      saved: { ...detail, revisions, impact, history },
+      saved: { ...detail, revisions, impact },
     } });
     this.session.dirtyState(false);
   }

@@ -16,6 +16,7 @@ page.setDefaultTimeout(15000)
 try {
   await page.goto(origin.href)
   await signInWithIdentity(page, origin)
+  await button('Open navigation').click()
   await button('Overview').waitFor()
   const session = await page.evaluate(async () => {
     const {simulation, scope} = await fetch('/v1/session', {cache:'no-store'}).then(r => r.json())
@@ -45,6 +46,7 @@ try {
   const download = page.waitForEvent('download')
   await button('Export CSV').click()
   assert.equal((await download).suggestedFilename(), 'usage.csv')
+  await button('Open navigation').click()
   await button('Applications').click()
   await page.getByText('Merchants: shop-demo').waitFor()
   await page.getByRole('combobox', {name:'Application'}).selectOption('garage')
@@ -108,12 +110,13 @@ try {
     await original.filter({hasText:'Released'}).waitFor()
     console.log('PASS statement preview, freeze, replacement and release')
   }
+  await button('Open navigation').click()
   await button('Exceptions and audit').click()
   await page.locator('summary').filter({hasText:'Operator audit'}).click()
   await page.getByText('Consent activity').waitFor()
   await page.setViewportSize({width:1280,height:900})
   await button('Templates').click()
-  await button('+ New utility template').waitFor()
+  await button('New template').waitFor()
   assert.deepEqual(errors, [])
   console.log('PASS six screens, keyboard, mobile, drill-down, CSV, merchant switch, budget preview/cancel/save and audit')
 } catch (error) {

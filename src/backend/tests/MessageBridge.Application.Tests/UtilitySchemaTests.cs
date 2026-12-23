@@ -88,7 +88,7 @@ public sealed class UtilitySchemaTests
             d with { Body = "" }, d with { Body = new string('a', 1025) }, d with { Header = new string('a', 61) },
             d with { HeaderFields = [Merchant, Merchant] }, d with { Footer = new string('a', 61) },
             d with { Footer = "{{bad}}" }, d with { Footer = "}" }, d with { Body = "20% off" },
-            d with { Name = "verification code" }, d with { Body = "https://bad" },
+            d with { Header = "verification code" }, d with { Body = "https://bad" },
             d with { Body = "{{" }, d with { Body = "}}" }, d with { BodyFields = [] },
             d with { BodyFields = [Merchant, Merchant] }, d with { BodyFields = [Merchant with { Name = "1" }] },
             d with { Named = false, BodyFields = [Merchant with { Name = "2" }] },

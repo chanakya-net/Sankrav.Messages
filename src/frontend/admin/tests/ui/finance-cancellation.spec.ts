@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { navigate, expect, test } from './fixtures';
 
 test('leaving finance while proof preparation is pending cancels the protected read', async ({ page }) => {
   let release!: () => void;
@@ -31,7 +31,7 @@ test('leaving finance while proof preparation is pending cancels the protected r
     && (req.postDataJSON().target as string).endsWith('/budget'));
   await page.goto('/budgets');
   await started;
-  await page.getByRole('button', {name:'Templates', exact:true}).click();
+  await navigate(page, 'Templates');
   await expect(page.getByRole('heading', {name:'Templates'})).toBeVisible();
   release();
   await completion;
