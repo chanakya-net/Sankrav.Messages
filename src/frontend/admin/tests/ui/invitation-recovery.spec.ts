@@ -26,7 +26,7 @@ test('Identity unavailability never replays a handoff on refresh or ordinary log
     return route.fulfill({ status: 503 });
   });
   await page.route('**/auth/identity/start', route => {
-    expect(Object.keys(route.request().postDataJSON()).sort()).toEqual(['forceFresh', 'returnPage', 'tabDigest']);
+    expect(Object.keys(route.request().postDataJSON()).sort()).toEqual(['forceFresh', 'requireMfa', 'returnPage', 'tabDigest']);
     expect(route.request().postDataJSON().returnPage).toBe('/templates');
     return route.fulfill({ status: 503, json: { error: 'Retry later' } });
   });

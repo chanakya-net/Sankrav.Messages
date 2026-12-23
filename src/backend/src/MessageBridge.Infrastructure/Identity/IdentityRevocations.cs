@@ -52,6 +52,12 @@ public static class IdentityRevocations
                 RetainUntil = now.AddDays(37)
             });
         }
+        foreach (var grant in await db.Set<IdentityActivation>().Where(a => a.Scope == partition.Scope && a.Issuer == partition.Issuer
+            && a.Product == partition.Product && a.Sid == sid && (subject == "" || a.Subject == subject)
+            && a.Ended == null).ToListAsync(ct))
+        {
+            grant.Ended = now;
+        }
         foreach (var session in sessions.Where(s => subject.Length == 0 || s.ProviderSubject == subject))
         {
             session.Revoked = true;

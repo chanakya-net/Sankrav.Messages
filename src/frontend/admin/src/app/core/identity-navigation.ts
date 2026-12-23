@@ -50,7 +50,7 @@ export function portalPage(origin: string | undefined, path: '/Account/Security'
 }
 
 export interface Completion {
-  outcome: 'authenticated' | 'pending' | 'denied' | 'provisioning' | 'retry';
+  outcome: 'authenticated' | 'pending' | 'denied' | 'provisioning' | 'retry' | 'verified' | 'verification-pending';
   returnPage: string;
   reference?: string;
 }
@@ -60,6 +60,13 @@ export function completionNotice(result: Completion): string {
   if (result.returnPage === '/join') {
     if (result.outcome === 'retry') return 'Sign-in is temporarily unavailable. Reopen the invitation email to try again.';
     return 'Messaging access could not be granted. Reopen your latest invitation email or ask for a replacement.';
+  }
+  if (result.outcome === 'verification-pending') {
+    return 'Connection test only. Ask the deployment administrator to verify request '
+      + (result.reference ?? '(reference unavailable)') + ' within 10 minutes, then sign in again.';
+  }
+  if (result.outcome === 'verified') {
+    return 'Identity connection verified. This test account has no access to Messages. Return to Identity Admin.';
   }
   if (result.outcome === 'pending') return 'Admin approval required. Ask the deployment administrator to verify request '
     + (result.reference ?? '(reference unavailable)') + ', then sign in again.';

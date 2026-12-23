@@ -60,9 +60,7 @@ internal static class TeamApi
 
     private static async Task<IResult> ExecuteAsync(HttpContext c, InvitationService service, TeamCommand command)
     {
-        var config = c.RequestServices.GetRequiredService<IConfiguration>();
-        if (command.Action is "create" or "replace"
-            && string.IsNullOrWhiteSpace(config["OperatorIdentity:CredentialReferences:Invitations"]))
+        if (command.Action is "create" or "replace" && !PublisherIdentity.CanInvite(c.RequestServices))
         {
             throw new CatalogError(503, "Identity invitations are not configured.");
         }

@@ -22,18 +22,18 @@ internal sealed class ReconciliationFixture(bool reportApplication = false) : IA
         .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
     internal CatalogSettings Settings { get; } = new();
     internal Clock Time { get; } = new();
-    private readonly IConfiguration _config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+    internal IConfiguration Config { get; } = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
     {
         ["OperatorIdentity:Issuer"] = Issuer,
         ["OperatorIdentity:Product"] = Product,
         ["OperatorIdentity:ClientId"] = Client,
         ["OperatorIdentity:ReportApplication"] = reportApplication.ToString()
     }).Build();
-    internal IdentityInbox Inbox => new(Db, Settings, _config, Time);
-    internal IdentityWorkStore Work => new(Db, Settings, _config, Time);
-    internal IdentityOperatorStore Store => new(Db, Settings, _config, Time);
-    internal IdentityProvisioning Provisioning => new(Db, Settings, Time, _config);
-    internal IdentityProvisioning WithVerifier(IIdentityBaselineVerifier verifier) => new(Db, Settings, Time, _config, verifier);
+    internal IdentityInbox Inbox => new(Db, Settings, Config, Time);
+    internal IdentityWorkStore Work => new(Db, Settings, Config, Time);
+    internal IdentityOperatorStore Store => new(Db, Settings, Config, Time);
+    internal IdentityProvisioning Provisioning => new(Db, Settings, Time, Config);
+    internal IdentityProvisioning WithVerifier(IIdentityBaselineVerifier verifier) => new(Db, Settings, Time, Config, verifier);
     internal IdentityLogin Login => new(Issuer, Product, Client, Subject, Sid, 1, Time.GetUtcNow(), ["mfa"]);
     internal IdentityStatus Status => new(true, 1, 1, Time.GetUtcNow().AddHours(1), Time.GetUtcNow());
 

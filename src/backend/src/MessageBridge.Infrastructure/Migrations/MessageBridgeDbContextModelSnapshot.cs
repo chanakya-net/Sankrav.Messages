@@ -17,7 +17,7 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220170707_SharedInvitations";
+    public override string LastMigrationId => "20261223081952_PublisherActivation";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -898,6 +898,67 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("AccessEvent");
+            });
+
+        modelBuilder.Entity("MessageBridge.Infrastructure.Identity.IdentityActivation", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset?>("Approved")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("ClientId")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset?>("Ended")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset>("Expires")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long>("Generation")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("Issuer")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset?>("Linked")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Product")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset?>("Reported")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Scope")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Sid")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset?>("Verified")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Scope", "Expires");
+
+                b.HasIndex("Scope", "Issuer", "Product", "ClientId", "Generation", "Subject")
+                    .IsUnique();
+
+                b.ToTable("IdentityActivation");
             });
 
         modelBuilder.Entity("MessageBridge.Infrastructure.Identity.IdentityAttempt", b =>

@@ -65,6 +65,20 @@ public sealed class InvitationFlowTests
         });
     }
 
+    [Theory]
+    [InlineData("recovery", "/sign-in?complete=1")]
+    [InlineData("pwd", "/sign-in?error=mfa_enrollment")]
+    public async Task InvitationRequiresFactorEvidence(string method, string redirect)
+    {
+        await using var host = new AdminHost();
+        var credential = await CreateAsync(host);
+        host.Services.GetRequiredService<FederatedTestProtocol>().Methods = ["mfa", method];
+        using var browser = host.Browser(false);
+        await AdminHost.TokenAsync(browser, "/auth/start");
+        await StageAsync(browser, credential, expected: redirect);
+        Assert.Equal(0, host.Services.GetRequiredService<TestInvitationClient>().ResolutionCount);
+    }
+
     [Fact]
     public async Task ValidInvitationUsesPinnedAdapterAndBothReceiptsWithoutApproval()
     {
@@ -232,7 +246,8 @@ public sealed class InvitationFlowTests
         return await TestInvitationClient.RegisterAsync(host);
     }
 
-    internal static async Task<string> StageAsync(HttpClient browser, InvitationHandoff credential, string account = "recipient")
+    internal static async Task<string> StageAsync(HttpClient browser, InvitationHandoff credential,
+        string account = "recipient", string expected = "/sign-in?complete=1")
     {
         var secret = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         using var start = await StartAsync(browser, secret, credential, "valid");
@@ -248,7 +263,7 @@ public sealed class InvitationFlowTests
             ["code"] = account
         });
         using var redirected = await browser.GetAsync(callback);
-        Assert.Equal("/sign-in?complete=1", redirected.Headers.Location!.OriginalString);
+        Assert.Equal(expected, redirected.Headers.Location!.OriginalString);
         await AdminHost.TokenAsync(browser, "/auth/start");
         return secret;
     }

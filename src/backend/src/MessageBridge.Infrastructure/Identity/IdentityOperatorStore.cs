@@ -9,6 +9,7 @@ public sealed record IdentityLogin(
     string Issuer, string Product, string ClientId, string Subject, string Sid, long Revision,
     DateTimeOffset AuthTime, string[] Methods, Guid? AttemptId = null)
 {
+    public long? AssignmentGeneration { get; init; }
     public VerifiedOffer? Invitation { get; init; }
     public override string ToString() => nameof(IdentityLogin);
 }
@@ -51,10 +52,10 @@ public sealed partial class IdentityOperatorStore(
         var link = await FindLinkAsync(login.Subject, ct);
         if (link == null)
         {
-            var request = await EnrollAsync(login, now, ct);
+            var result = await UnlinkedAsync(login, status, now, attempt, ct);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
-            return new("pending", RequestId: request);
+            return result;
         }
         var account = await db.Set<OperatorAccount>().SingleAsync(a => a.Id == link.AccountId && a.Scope == Scope, ct);
         if (link.Product != Product)

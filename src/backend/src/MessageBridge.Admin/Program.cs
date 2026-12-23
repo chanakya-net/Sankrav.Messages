@@ -4,7 +4,8 @@ using MessageBridge.Infrastructure.Catalog;
 
 var builder = WebApplication.CreateBuilder(args);
 Hosting.Register(builder);
-var app = builder.Build();
+await using var app = builder.Build();
+_ = app.Services.GetService<System.Security.Cryptography.X509Certificates.X509Certificate2>();
 if (args is ["product", ..])
 {
     if (args.Length != 2)
@@ -18,6 +19,10 @@ if (args is ["product", ..])
 if (args.Length > 0 && args[0].StartsWith("identity-", StringComparison.Ordinal))
 {
     await using var scope = app.Services.CreateAsyncScope();
+    if (args[0] is "identity-reconcile" or "identity-approve-test" && scope.ServiceProvider.GetService<AssignedIdentity>() is { } assigned)
+    {
+        await assigned.RefreshAsync(CancellationToken.None);
+    }
     await scope.ServiceProvider.GetRequiredService<IdentityProvisioning>().RunAsync(args, Console.Out, CancellationToken.None);
     return;
 }

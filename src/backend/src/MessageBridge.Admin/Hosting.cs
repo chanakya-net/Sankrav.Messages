@@ -6,7 +6,6 @@ using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Persistence;
 using MessageBridge.Infrastructure.Providers;
 using Microsoft.AspNetCore.DataProtection;
-using Sankrav.Identity.AspNetCore;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -91,8 +90,7 @@ internal static class Hosting
                     BrowserSecurity.StaticCacheControl(context.Context.Request.Path);
             },
         });
-        app.MapSankravIdentityWeb();
-        app.MapSankravIdentityReceivers();
+        PublisherIdentity.Map(app);
         app.MapGet("/auth/logout-callback", () => Results.LocalRedirect("/sign-in"));
         app.MapGet("/health/ready", async (MessageBridgeDbContext db) =>
             await db.Database.CanConnectAsync() && !(await db.Database.GetPendingMigrationsAsync()).Any()

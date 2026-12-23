@@ -10,6 +10,7 @@ internal sealed class FederatedTestProtocol(TimeProvider clock) : IIdentityProto
     internal const string Issuer = "https://accounts.sankrav.test:8443";
     internal const string Product = "messages-sim";
     internal const string Client = "messages-sim-web-local";
+    internal string[] Methods { get; set; } = ["pwd", "mfa", "totp"];
     internal bool FailStatus { get; set; }
     private readonly HashSet<string> _terminated = [];
     private readonly Dictionary<string, (string Subject, long Expires)> _sessions = [];
@@ -27,7 +28,7 @@ internal sealed class FederatedTestProtocol(TimeProvider clock) : IIdentityProto
         var now = clock.GetUtcNow();
         var result = new IdentityResult(Issuer, Client, Subject(request.Code), Guid.NewGuid().ToString("N"),
             now.ToUnixTimeSeconds(), now.AddHours(2).ToUnixTimeSeconds(), request.Nonce,
-            now.ToUnixTimeSeconds(), ["pwd", "mfa"], 1);
+            now.ToUnixTimeSeconds(), Methods, 1);
         lock (_terminated)
         {
             _sessions.Add(result.Sid, (result.Sub, result.Exp));

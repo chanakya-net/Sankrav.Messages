@@ -63,6 +63,7 @@ public sealed partial class IdentityOperatorStore
         var outcome = "denied";
         Continuation? next = null;
         if (ValidLogin(login, status, now) && login.Methods.Contains("mfa", StringComparer.Ordinal)
+            && !await VerificationOnlyAsync(login.Subject, ct)
             && await FindLinkAsync(login.Subject, ct) == null && !await Enrollments(login.Subject).AnyAsync(r => r.State == "denied", ct))
         {
             if (!await PermittedAsync(login, status, ct) || configuration.GetValue<bool>("OperatorIdentity:AdmissionPaused"))

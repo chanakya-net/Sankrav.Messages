@@ -14,12 +14,14 @@ WhatsApp delivery supports disabled, simulated and allowlisted MetaTest modes; M
 
 ## Dependencies
 
-- [Sankrav Identity](https://github.com/chanakya-net/Sankrav.Identity) provides the shared Sankrav Account, authentication, MFA and invitation services. Sankrav Messages maintains its own product access and operator roles. The Admin host uses the pinned Identity SDK packages in `eng/identity-feed`; run `sh eng/verify-identity-feed.sh` before restoring.
+- [Sankrav Identity](https://github.com/chanakya-net/Sankrav.Identity) provides the shared Sankrav Account, authentication, MFA and invitation services. Sankrav Messages maintains its own product access and operator roles. The Admin host uses [Identity SDK 1.1.0-preview.10](eng/identity-packages.md) from the local feed. Run `sh eng/verify-identity-feed.sh` before restoring.
 - **PostgreSQL** stores application state, delivery records and the outbox. **RabbitMQ** transports messages to the worker.
 - **Meta WhatsApp Cloud API** and an approved test sender are required for real MetaTest delivery. MetaTest setup requires the appropriate provider credentials and an isolated test environment.
 - Development requires the **.NET 11 SDK** pinned in `global.json`, **Node.js 24.15+ (24.x)**, **Bun 1.4.5**, and **Docker with Compose**. Integration tests use Testcontainers. Buf is used for Protobuf checks.
 
 ## Run locally
+
+Use the file-based setup below for local development. The [Identity Publisher guide](eng/identity-publisher.md) covers runtime credentials, isolated simulation, verification-only approval and rollout checks. Both modes require MFA. The current SDK is a CI candidate pending official release.
 
 The dashboard uses a separate local Sankrav Identity instance, a named HTTPS origin and scoped credentials. In the Sankrav Identity checkout, prepare the simulation first:
 
@@ -27,7 +29,7 @@ The dashboard uses a separate local Sankrav Identity instance, a named HTTPS ori
 export IDENTITY_PROJECT=identity-simulation
 export OPERATOR_IDENTITY_DIRECTORY="$HOME/.local/share/sankrav-messages-simulation/identity"
 bash scripts/dev/setup-local-https.sh
-docker compose -p "$IDENTITY_PROJECT" -f docker-compose.yml -f docker-compose.messages.yml --profile https up -d --build --wait
+docker compose -p "$IDENTITY_PROJECT" -f docker-compose.yml --profile https up -d --build --wait
 python3 scripts/dev/prepare-messaging.py "$IDENTITY_PROJECT" sim "$OPERATOR_IDENTITY_DIRECTORY"
 ```
 

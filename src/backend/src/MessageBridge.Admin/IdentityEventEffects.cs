@@ -74,6 +74,7 @@ internal sealed class IdentityEventEffects(MessageBridgeDbContext db, IdentityPa
         if (subject.LogoutFloor is null || subject.LogoutFloor < issued)
         {
             subject.LogoutFloor = issued;
+            await EndActivationsAsync(subjectId, ct);
             foreach (var session in await Sessions(subjectId).Where(s => s.AuthTime <= issued || s.AuthTime == null).ToListAsync(ct))
             {
                 Revoke(session, "provider_subject_logout");
@@ -113,6 +114,7 @@ internal sealed class IdentityEventEffects(MessageBridgeDbContext db, IdentityPa
         }
         if (subject.State != "active")
         {
+            await EndActivationsAsync(subject.Subject, ct);
             var creator = await db.Set<OperatorIdentityLink>().Where(l => l.Scope == partition.Scope && l.Issuer == partition.Issuer
                 && l.Product == partition.Product && l.Subject == subject.Subject).Select(l => (Guid?)l.AccountId).SingleOrDefaultAsync(ct);
             if (creator.HasValue)
@@ -126,6 +128,15 @@ internal sealed class IdentityEventEffects(MessageBridgeDbContext db, IdentityPa
             {
                 Revoke(session, "provider_revision_changed");
             }
+        }
+    }
+
+    private async Task EndActivationsAsync(string subject, CancellationToken ct)
+    {
+        foreach (var grant in await db.Set<IdentityActivation>().Where(a => a.Scope == partition.Scope
+            && a.Issuer == partition.Issuer && a.Product == partition.Product && a.Subject == subject && a.Ended == null).ToListAsync(ct))
+        {
+            grant.Ended = now;
         }
     }
 

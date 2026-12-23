@@ -113,7 +113,7 @@ export class SessionFacade {
       const result = handoff
         ? await this.api.startInvitation(attempt.digest, handoff, bootstrap.csrf)
         : await this.api.startIdentity<{ navigationUrl: string }>(
-          { tabDigest: attempt.digest, returnPage: returnPage(), forceFresh }, bootstrap.csrf);
+          { tabDigest: attempt.digest, returnPage: returnPage(), forceFresh, requireMfa: true }, bootstrap.csrf);
       if (this.state.epoch() !== epoch) return attempt.cancel();
       const target = authorizationUrl(result.navigationUrl, bootstrap.accountPortal);
       // Keep the dirty flag until pagehide so a cancelled navigation leaves the editor intact.

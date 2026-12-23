@@ -52,6 +52,10 @@ internal static partial class BrowserSecurity
             }
             await Failures.RunAsync(context, next);
         });
+        if (app.Services.GetService<Sankrav.Identity.Client.IdentityRuntime>() != null)
+        {
+            app.Use(PublisherIdentity.GuardAsync);
+        }
         app.Use(InvitationStart.BindAsync);
         app.Use(AccessRoutes.RequirePermissionAsync);
     }
