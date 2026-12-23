@@ -12,7 +12,8 @@ public sealed class ActivationTests
         public long? Generation { get; set; } = 7;
     }
 
-    private static async Task<IdentityAdmission> SignInAsync(ReconciliationFixture f, long generation = 7)
+    private static async Task<IdentityAdmission> SignInAsync(ReconciliationFixture f, long generation = 7,
+        DateTimeOffset? started = null)
     {
         f.Time.Advance(TimeSpan.FromSeconds(1));
         var now = f.Time.GetUtcNow();
@@ -21,7 +22,7 @@ public sealed class ActivationTests
             Scope = f.Settings.Scope,
             HandleHash = Guid.NewGuid().ToString(),
             Purpose = "login",
-            Created = now,
+            Created = started ?? now,
             Completed = now,
             Expires = now.AddMinutes(3)
         };
@@ -84,6 +85,75 @@ public sealed class ActivationTests
         await DecideAsync(f, new Assignment(), id);
         f.Config["OperatorIdentity:ActivationUntil"] = null;
         Assert.Equal("denied", (await SignInAsync(f)).Outcome);
+        Assert.Empty(f.Db.Set<IdentityEnrollment>());
+    }
+
+    [Theory]
+    [InlineData("Issuer", "https://other.test")]
+    [InlineData("Product", "other-product")]
+    [InlineData("ClientId", "other-client")]
+    [InlineData("ActivationUntil", null)]
+    [InlineData("AdmissionPaused", "true")]
+    public async Task ApprovalRequiresOriginalDeploymentAndOpenAdmissions(string setting, string? value)
+    {
+        await using var f = new ReconciliationFixture();
+        var id = await RequestAsync(f);
+        f.Config["OperatorIdentity:" + setting] = value;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DecideAsync(f, new Assignment(), id));
+        Assert.Null((await f.Db.Set<IdentityActivation>().SingleAsync()).Approved);
+        Assert.Empty(f.Db.Set<IdentitySignalWork>());
+    }
+
+    [Fact]
+    public async Task UnknownOrCancelledReferenceCannotBeApproved()
+    {
+        await using var f = new ReconciliationFixture();
+        var id = await RequestAsync(f);
+        var assignment = new Assignment();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DecideAsync(f, assignment, Guid.NewGuid()));
+        await DecideAsync(f, assignment, id, "identity-cancel-test");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DecideAsync(f, assignment, id));
+        Assert.Null((await f.Db.Set<IdentityActivation>().SingleAsync()).Approved);
+    }
+
+    [Fact]
+    public async Task ShortWindowCapsGrantAndRequiresANewAttemptAfterApproval()
+    {
+        await using var f = new ReconciliationFixture();
+        await f.SeedStreamAsync();
+        var until = f.Time.GetUtcNow().AddMinutes(2);
+        f.Config["OperatorIdentity:ActivationUntil"] = until.ToString("O");
+        var request = await SignInAsync(f);
+        Assert.Equal(until, (await f.Db.Set<IdentityActivation>().SingleAsync()).Expires);
+        var started = f.Time.GetUtcNow();
+        var assignment = new Assignment();
+        await DecideAsync(f, assignment, request.RequestId!.Value);
+        Assert.Equal("denied", (await SignInAsync(f, started: started)).Outcome);
+        Assert.Empty(f.Db.Set<IdentitySignalWork>());
+        Assert.Equal("provisioning", (await SignInAsync(f)).Outcome);
+        Assert.Equal("provisioning", (await SignInAsync(f)).Outcome);
+        Assert.Single(f.Db.Set<IdentitySignalWork>());
+        var work = new IdentityWorkStore(f.Db, f.Settings, f.Config, f.Time, assignment);
+        var cycle = (await work.ClaimAsync(default))!;
+        Assert.True(await work.CanSendSignalAsync(cycle, default));
+        f.Time.Advance(TimeSpan.FromMinutes(2));
+        Assert.False(await work.CanSendSignalAsync(cycle, default));
+        await work.ExpireAsync(default);
+        Assert.NotNull((await f.Db.Set<IdentityActivation>().SingleAsync()).Ended);
+    }
+
+    [Fact]
+    public async Task ActivationRequiresCompletedAttemptAndValidGeneration()
+    {
+        await using var f = new ReconciliationFixture();
+        await f.SeedStreamAsync();
+        var now = f.Time.GetUtcNow();
+        f.Config["OperatorIdentity:ActivationUntil"] = now.AddMinutes(10).ToString("O");
+        var missing = await f.Store.EstablishAsync(f.Login with { AssignmentGeneration = 7 }, f.Status, now,
+            TimeSpan.FromMinutes(30), default);
+        Assert.Equal("denied", missing.Outcome);
+        Assert.Equal("denied", (await SignInAsync(f, 0)).Outcome);
+        Assert.Empty(f.Db.Set<IdentityActivation>());
         Assert.Empty(f.Db.Set<IdentityEnrollment>());
     }
 
