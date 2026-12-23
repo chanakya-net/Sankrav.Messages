@@ -178,3 +178,32 @@ dialog.composer {
   .catalog-states button { font-size: .75rem; padding-inline: .2rem; }
   .composer-actions button { padding-inline: .35rem; }
 }
+
+dialog.app-modal {
+  width: min(40rem, calc(100vw - 1.5rem));
+  max-height: 92dvh;
+  padding: clamp(1rem, 3vw, 1.65rem);
+  overflow: auto;
+
+  .actions {
+    justify-content: flex-end;
+    padding-top: 1rem;
+    border-top: 1px solid var(--sk-border);
+  }
+}
+
+.app-summary, .app-limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 1rem;
+}
+
+.app-summary {
+  padding-block: 0.5rem;
+
+  strong {
+    display: block;
+    margin-top: 0.25rem;
+    font-size: 0.9375rem;
+  }
+}

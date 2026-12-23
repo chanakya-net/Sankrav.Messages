@@ -22,6 +22,7 @@ public static class MassTransitRegistration
             .Get<MessageBridgeTopologyOptions>() ?? new MessageBridgeTopologyOptions();
 
         var utility = Catalog.CatalogSettings.Load(configuration);
+        Delivery.ApplicationRoutes.Register(services, configuration, utility, true);
         Delivery.UtilityRoutes.Register(services, utility);
         RegisterDependencies(services, configuration);
         services.AddMassTransit(bus =>

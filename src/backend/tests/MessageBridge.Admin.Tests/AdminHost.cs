@@ -21,6 +21,7 @@ namespace MessageBridge.Admin.Tests;
 
 internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher? publisher = null) : WebApplicationFactory<OperatorAccess>
 {
+    internal IApplicationProtector? Protector { get; init; }
     internal TimeProvider? ReportClock { get; init; }
     private readonly string _name = Guid.NewGuid().ToString();
     internal const string Token = "synthetic-application-secret-not-a-real-token";
@@ -46,6 +47,10 @@ internal sealed class AdminHost(MessageBridge.Publisher.IMessageBridgePublisher?
         builder.UseSetting("OperatorIdentity:CredentialReferences:Delivery", "identity--event-delivery--messages-sim");
         builder.ConfigureServices(services =>
         {
+            if (Protector != null)
+            {
+                services.AddSingleton(Protector);
+            }
             if (ReportClock != null)
             {
                 services.AddSingleton(ReportClock);

@@ -97,10 +97,19 @@ internal static class CatalogViews
         };
     }
 
-    internal static async Task<object[]> InventoryAsync(string name, CatalogClient client, CancellationToken ct)
+    internal static async Task<object> InventoryAsync(
+        string? name, bool? approved, string? after, CatalogClient client, CancellationToken ct)
     {
-        var rows = await client.SearchAsync(name, ct);
-        return [.. rows.Select(x => new
+        if (approved == true)
+        {
+            var page = await client.ApprovedAsync(name, after, ct);
+            return new { Items = InventoryRows(page.Items), page.After };
+        }
+        return InventoryRows(await client.SearchAsync(name ?? "", ct));
+    }
+
+    private static object[] InventoryRows(ProviderTemplate[] rows) =>
+        [.. rows.Select(x => new
         {
             x.Id,
             x.Name,
@@ -123,5 +132,4 @@ internal static class CatalogViews
                 }) : null
             })
         })];
-    }
 }

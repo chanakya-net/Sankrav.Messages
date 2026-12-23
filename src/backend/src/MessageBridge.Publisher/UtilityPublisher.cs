@@ -24,18 +24,27 @@ internal sealed partial class DirectMessageBridgePublisher
     internal ErrorOr<MessageBridgePublisherEnvelope> PrepareUtility(SendUtilityCommand request)
     {
         if (request == null || request.ApplicationId != _options.UtilityApplication ||
+            (_options.ApplicationOnly ? request.TenantId.Length > 0 : request.ApplicationOnly) ||
             _options.EnvironmentPrefix.Length == 0 || string.IsNullOrWhiteSpace(_options.UtilityKeyVariable))
         {
             return Error.Validation("utility.binding", "Configure a dedicated utility test route.");
         }
-        var tenant = ResolveTenant(request.TenantId);
+        ErrorOr<string> tenant = _options.ApplicationOnly ? string.Empty : ResolveTenant(request.TenantId);
         if (tenant.IsError)
         {
             return tenant.Errors;
         }
         var now = DateTimeOffset.UtcNow;
         var command = request.Clone();
-        command.TenantId = tenant.Value;
+        if (_options.ApplicationOnly)
+        {
+            command.ApplicationOnly = true;
+            command.ClearTenantId();
+        }
+        else
+        {
+            command.TenantId = tenant.Value;
+        }
         command.CorrelationId = ResolveCorrelation(request.CorrelationId);
         command.PhoneNumber = request.PhoneNumber.Trim();
         command.RequestedAtUtc ??= Timestamp.FromDateTimeOffset(now);

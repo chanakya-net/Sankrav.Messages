@@ -26,12 +26,13 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
 
     public async Task<string> DeliverAsync(UtilityJob job, CancellationToken token)
     {
-        var binding = settings.Bindings[job.Application];
-        var c = UtilityRoutes.Open(job, binding);
-        if (job.Application != c.ApplicationId || !UtilityWire.ValidId(c.MessageId) || !UtilityWire.ValidId(c.TenantId))
+        var verified = await ApplicationAccess.OpenAsync(db, settings, job, token);
+        if (verified == null)
         {
-            throw new InvalidDataException("Invalid utility scope.");
+            return "AuthenticationFailed";
         }
+        var (c, version, binding) = verified.Value;
+        _version = binding.Managed ? version : null;
         if (settings.Rules.Enabled && job.Route != settings.Environment + ":" + UtilityWire.Route(c.ApplicationId))
         {
             throw new InvalidDataException("Invalid utility environment.");
@@ -106,6 +107,11 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
             UpdatedAt = now
         };
 
+    private async Task<bool> QuarantinedAsync(SendUtilityCommand c) =>
+        !c.ApplicationOnly && await db.MessageProcessingRecords.AnyAsync(x => (x.DispatchScope == null ||
+            !settings.Rules.Enabled && x.TenantId != "") &&
+            x.MessageType == nameof(SendUtilityCommand) && x.MessageId == c.MessageId);
+
     private async Task<(Claim?, string?)> IntakeAsync(SendUtilityCommand c, Binding binding)
     {
         await using var tx = await catalog.LockAsync();
@@ -130,8 +136,7 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
             await tx.CommitAsync();
             return (null, "Conflict");
         }
-        if (await db.MessageProcessingRecords.AnyAsync(x => (x.DispatchScope == null || !settings.Rules.Enabled) &&
-            x.MessageType == nameof(SendUtilityCommand) && x.MessageId == c.MessageId))
+        if (await QuarantinedAsync(c))
         {
             return (null, "LegacyQuarantine");
         }
@@ -147,6 +152,7 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
             ApplicationId = c.ApplicationId,
             TenantId = c.TenantId,
             Governed = settings.Rules.Enabled,
+            CredentialVersion = _version,
             Purpose = valid ? c.TemplateId : null,
             DestinationDigest = Digest(Encoding.UTF8.GetBytes(c.PhoneNumber)),
             TransactionReference = valid ? c.TransactionRef : "invalid",
@@ -165,7 +171,7 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
         {
             Complete(claim, "Blocked", result.Item2, now);
         }
-        else if (settings.Rules.Enabled)
+        else if (settings.Rules.Enabled || c.ApplicationOnly)
         {
             Queue(c, d, binding, now);
             await catalog.CommitAsync(tx);
@@ -182,7 +188,7 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
     {
         var d = claim.Dispatch;
         var product = await catalog.Registered.SingleOrDefaultAsync(p => p.ApplicationId == c.ApplicationId);
-        if (AccessError(product, c) is string denied)
+        if (await AccessErrorAsync(product, c, d) is string denied)
         {
             return (claim, denied);
         }
@@ -243,35 +249,6 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
         return (claim with { File = file, Revision = r, Media = upload }, null);
     }
 
-    private string? AccessError(Product? product, SendUtilityCommand c)
-    {
-        if (product == null || !product.Enabled)
-        {
-            return settings.Rules.Enabled ? "ApplicationDisabled" : "DocumentDenied";
-        }
-        return product.Tenants.Contains(c.TenantId) ? null : settings.Rules.Enabled ? "MerchantDenied" : "DocumentDenied";
-    }
-
-    internal bool MerchantMatches(SendUtilityCommand c)
-    {
-        if (!settings.Rules.Enabled)
-        {
-            return true;
-        }
-        if (UtilityWire.Category(c) == "AUTHENTICATION")
-        {
-            // Meta's preset cannot include a merchant field. Still require a configured merchant for this tenant.
-            return settings.Rules.Merchants.TryGetValue(c.ApplicationId, out var registered) &&
-                registered.TryGetValue(c.TenantId, out var merchantName) && !string.IsNullOrWhiteSpace(merchantName);
-        }
-        var parameter = settings.Rules.MerchantParameters.GetValueOrDefault(c.TemplateId, "merchant");
-        var fields = parameter.StartsWith("header.", StringComparison.Ordinal) ? c.HeaderParameters : c.BodyParameters;
-        var fieldName = parameter.StartsWith("header.", StringComparison.Ordinal) ? parameter[7..] : parameter;
-        var merchant = fields.Where(p => p.Name == fieldName).ToArray();
-        return merchant.Length == 1 && settings.Rules.Merchants.TryGetValue(c.ApplicationId, out var merchants) &&
-            merchants.TryGetValue(c.TenantId, out var name) && merchant.All(p => p.Value == name);
-    }
-
     private Task<RegisteredFile?> LookupAsync(SendUtilityCommand c) => db.Set<RegisteredFile>().AsNoTracking()
         .SingleOrDefaultAsync(f => f.Scope == settings.Scope && f.ApplicationId == c.ApplicationId &&
             f.TenantId == c.TenantId && f.ObjectRef == c.Document.ObjectRef);
@@ -326,7 +303,7 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
         var product = await catalog.Registered.SingleOrDefaultAsync(p => p.ApplicationId == c.ApplicationId);
         var grant = await catalog.Grants.SingleOrDefaultAsync(g => g.Id == d.GrantId);
         var r = await catalog.FindAsync(d.RevisionId!.Value);
-        if (AccessError(product, c) is string denied)
+        if (await AccessErrorAsync(product, c, d) is string denied)
         {
             return denied;
         }
@@ -343,7 +320,7 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
         {
             return "MerchantMismatch";
         }
-        if (!LivePolicy.Allowed(settings, c, r.Id) || settings.Bindings[c.ApplicationId].Policy != "Allow" || d.PrepareUntil <= now)
+        if (!CanSubmit(c, d, now))
         {
             return "SubmissionBlocked";
         }
@@ -390,6 +367,13 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
                 Media = await db.Set<MediaPreparation>().SingleOrDefaultAsync(x => x.DispatchId == d.Id && x.State != "Retired")
             };
             failure ??= await RecheckAsync(c, claim);
+            if (failure == "ApplicationRateLimited")
+            {
+                await PaceAsync(d);
+                await catalog.CommitAsync(tx);
+                return d.State;
+            }
+            attempt.StartedAt = await db.NowAsync();
             if (failure == null && settings.Rules.Enabled)
             {
                 var decision = await new Governance.Authorization(db, settings).AuthorizeAsync(c, attempt);
@@ -401,13 +385,13 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
                 }
                 failure = decision.Reason;
             }
-            if (settings.Rules.Enabled && failure == "SenderPaused")
+            if ((settings.Rules.Enabled || c.ApplicationOnly) && failure == "SenderPaused")
             {
                 await PauseAsync(d);
                 await catalog.CommitAsync(tx);
                 return d.State;
             }
-            if (settings.Rules.Enabled && !CanReview(failure))
+            if ((settings.Rules.Enabled || c.ApplicationOnly) && !CanReview(failure))
             {
                 await db.Set<ReadyWork>().Where(x => x.DispatchId == d.Id).ExecuteDeleteAsync();
             }

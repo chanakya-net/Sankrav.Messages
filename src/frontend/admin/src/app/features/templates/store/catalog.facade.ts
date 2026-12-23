@@ -76,16 +76,22 @@ export class CatalogFacade {
   }
 
   inventory(): void {
-    this.session.clear();
     this.state.show({ kind: 'import' });
+    this.search('');
   }
 
-  search(name: string): void {
+  search(name: string, after?: string): void {
     void this.session.run(async () => {
       const epoch = this.session.epoch();
-      const results = await this.api.request<Provider[]>('/v1/provider-templates?name=' + encodeURIComponent(name));
+      const current = this.state.page();
+      const query = new URLSearchParams({ approved: 'true' });
+      if (name.trim()) query.set('name', name.trim());
+      if (after) query.set('after', after);
+      const page = await this.api.request<{ items: Provider[]; after: string | null }>('/v1/provider-templates?' + query);
       if (!this.session.active(epoch, !this.destroy.destroyed)) return;
-      this.state.show({ kind: 'import', results });
+      const previous = after && current.kind === 'import' ? current.results ?? [] : [];
+      const rows = new Map([...previous, ...page.items].map(row => [row.id, row]));
+      this.state.show({ kind: 'import', name, results: [...rows.values()], after: page.after });
     });
   }
 

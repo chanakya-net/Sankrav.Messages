@@ -29,6 +29,7 @@ x-test: &test
   MB_META_ROUTE: ${MB_META_ROUTE:?Missing test route key}
   Delivery__Enabled: "true"
   Delivery__Callbacks: ${MB_CALLBACKS:-false}
+  Applications__LocalKeyFile: /application-keys/master
   Utility__Environment: metatest
   Utility__Bindings__metatest__KeyVariable: MB_META_ROUTE
   Utility__Bindings__metatest__Tenants__0: test-shop
@@ -84,8 +85,10 @@ services:
       - "127.0.0.1:${MB_META_WORKER_PORT:-5281}:8080"
     volumes:
       - worker-keys:/worker-keys
+      - application-keys:/application-keys
     environment:
       <<: *test
+      Applications__ManagementUri: http://rabbitmq:15672/api/
       Delivery__KeyDirectory: /worker-keys
       MessageBridge__Tenants__AllowedTenantIds: test-shop
       Utility__Bindings__metatest__Container: ${MB_META_BLOB_CONTAINER:-}
@@ -94,6 +97,8 @@ services:
   admin:
     extends: { file: docker-compose.yml, service: admin }
     command: ["metatest-bootstrap"]
+    volumes:
+      - application-keys:/application-keys:ro
     depends_on:
       worker:
         condition: service_healthy
@@ -127,3 +132,4 @@ volumes:
   broker:
   admin-local:
   worker-keys:
+  application-keys:

@@ -47,7 +47,8 @@ public static partial class UtilityWire
     }
 
     private static bool Identity(SendUtilityCommand c) =>
-        ValidApp(c.ApplicationId) && ValidId(c.TenantId) && ValidId(c.MessageId) && ValidId(c.CorrelationId);
+        ValidApp(c.ApplicationId) && (c.ApplicationOnly ? c.TenantId.Length == 0 : ValidId(c.TenantId)) &&
+        ValidId(c.MessageId) && ValidId(c.CorrelationId);
 
     private static bool Fields(Google.Protobuf.Collections.RepeatedField<ComponentValue> fields) =>
         fields.All(f => ValidId(f.Name) && Safe(f.Value)) && fields.DistinctBy(f => f.Name).Count() == fields.Count;

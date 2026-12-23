@@ -6,6 +6,7 @@ public sealed class WhatsAppDispatch
 {
     public Guid Id { get; set; }
     public string? Scope { get; set; }
+    public int? CredentialVersion { get; set; }
     public Guid? GrantId { get; set; }
     public int? GrantEpoch { get; set; }
     public Guid? RevisionId { get; set; }
@@ -37,6 +38,7 @@ public sealed class WhatsAppDispatch
     {
         var dispatch = model.Entity<WhatsAppDispatch>();
         dispatch.ToTable("whatsapp_dispatch");
+        dispatch.HasIndex(x => new { x.Scope, x.ApplicationId, x.Id });
         dispatch.HasIndex(x => new { x.Scope, x.ProjectionDue, x.Id });
         dispatch.HasIndex(x => new { x.Scope, x.TransactionReference });
         dispatch.HasOne<MessageProcessingRecord>().WithOne().HasForeignKey<WhatsAppDispatch>(d => d.ProcessingId)
@@ -47,6 +49,7 @@ public sealed class WhatsAppDispatch
         attempt.ToTable("whatsapp_attempt");
         attempt.HasOne<WhatsAppDispatch>().WithMany().HasForeignKey(a => a.DispatchId);
         attempt.HasKey(a => new { a.DispatchId, a.Number });
+        attempt.HasIndex(a => new { a.StartedAt, a.DispatchId });
         attempt.HasIndex(a => a.CallbackReference).IsUnique();
         attempt.HasIndex(a => new { a.SenderId, a.ProviderId }).IsUnique()
             .HasFilter("\"ProviderId\" IS NOT NULL");

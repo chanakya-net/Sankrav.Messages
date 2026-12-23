@@ -41,6 +41,14 @@ internal static class BudgetApi
         await using var tx = await catalog.LockAsync();
         var product = await db.Set<Product>().SingleOrDefaultAsync(p => p.Scope == settings.Scope && p.ApplicationId == app)
             ?? throw new CatalogError(404, "Unknown application");
+        if (product.CredentialVersion > 0 && body.Enabled && !product.Enabled)
+        {
+            if (!await catalog.Credentials.AnyAsync(k => k.ApplicationId == app && !k.Revoked && k.Until == null))
+            {
+                throw new CatalogError(409, "Issue a new key before allowing sending.");
+            }
+            product.AcceptAfter = DateTimeOffset.UtcNow;
+        }
         product.Enabled = body.Enabled;
         db.Add(new AuditEntry
         {

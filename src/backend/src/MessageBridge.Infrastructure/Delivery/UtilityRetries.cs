@@ -38,9 +38,9 @@ internal sealed partial class UtilityDelivery
         {
             if (payload == null)
             {
-                var binding = settings.Bindings[command.ApplicationId];
-                var key = Environment.GetEnvironmentVariable(binding.KeyVariable);
-                if (string.IsNullOrEmpty(key) || binding.KeyVersion < 1)
+                var binding = settings.Route(command.ApplicationId);
+                var key = binding?.Secret(binding.KeyVersion);
+                if (binding == null || string.IsNullOrEmpty(key) || binding.KeyVersion < 1)
                 {
                     Complete(claim, "Blocked", "RetryInputUnavailable", now);
                     return;
@@ -115,33 +115,29 @@ internal sealed partial class UtilityDelivery
                 return;
             }
             _identity = await IdentitySecret.LoadAsync(db, settings);
-            var scheduled = previous.NextEligibleAt;
-            previous.NextEligibleAt = null;
             var record = await db.MessageProcessingRecords.SingleAsync(x => x.Id == d.ProcessingId, token);
             var upload = await db.Set<MediaPreparation>()
                 .SingleOrDefaultAsync(x => x.DispatchId == id && x.State != "Retired", token);
             var payload = await db.Set<ProtectedWhatsAppPayload>().FindAsync([id], token);
+            if (payload != null && await KeyPendingAsync(d, payload.KeyVersion))
+            {
+                previous.NextEligibleAt = now.AddSeconds(4);
+                await catalog.CommitAsync(tx);
+                return;
+            }
             var data = await RestoreAsync(d, record, payload, previous, now);
             var revision = await catalog.Revisions.SingleOrDefaultAsync(x => x.Id == d.RevisionId, token);
             var file = data != null && upload != null ? await LookupAsync(data) : null;
             claim = new Claim(d, record, revision, file, upload);
             d.PrepareUntil = now.AddMinutes(2);
             var error = await ValidateRetryAsync(claim, data, now);
-            if (error == "SenderPaused")
-            {
-                previous.NextEligibleAt = scheduled;
-                return;
-            }
             if (error != null)
             {
-                Complete(claim, "Blocked", error, now);
-                if (payload != null)
-                {
-                    db.Remove(payload);
-                }
+                RejectRetry(claim, previous, payload, error, now);
                 await catalog.CommitAsync(tx);
                 return;
             }
+            previous.NextEligibleAt = null;
             command = data!;
             template = Components.Build(revision!, Components.Map(command), upload?.MediaId, file?.Filename);
             next = new WhatsAppAttempt
@@ -168,15 +164,31 @@ internal sealed partial class UtilityDelivery
         await PostAsync(command, claim, next, template, token);
     }
 
+    private void RejectRetry(Claim claim, WhatsAppAttempt previous, ProtectedWhatsAppPayload? payload,
+        string error, DateTimeOffset now)
+    {
+        if (error is "ApplicationRateLimited" or "SenderPaused")
+        {
+            previous.NextEligibleAt = now.AddSeconds(1);
+        }
+        else
+        {
+            Complete(claim, "Blocked", error, now);
+            previous.NextEligibleAt = null;
+            if (payload != null)
+            {
+                db.Remove(payload);
+            }
+        }
+    }
+
     private async Task<SendUtilityCommand?> RestoreAsync(WhatsAppDispatch d, MessageProcessingRecord record,
         ProtectedWhatsAppPayload? payload, WhatsAppAttempt previous, DateTimeOffset now)
     {
         if (payload == null || payload.ExpiresAt <= now || previous.Number >= 4 ||
             previous.Result != "Rejected" || previous.ProviderCode is not (130429 or 131056) || previous.ProviderId != null ||
-            previous.SenderId != settings.Sender.PhoneNumberId || !settings.Bindings.TryGetValue(d.ApplicationId, out var binding) ||
-            (payload.KeyVersion == binding.KeyVersion ? binding.KeyVariable :
-                binding.PreviousKeyVariables.GetValueOrDefault(payload.KeyVersion)) is not { Length: > 0 } variable ||
-            Environment.GetEnvironmentVariable(variable) is not { Length: > 0 } key ||
+            previous.SenderId != settings.Sender.PhoneNumberId ||
+            settings.StoredSecret(d.ApplicationId, payload.KeyVersion) is not { Length: > 0 } key ||
             await db.Set<DeliveryItem>().AnyAsync(i => i.DispatchId == d.Id || i.Reference == previous.CallbackReference))
         {
             return null;

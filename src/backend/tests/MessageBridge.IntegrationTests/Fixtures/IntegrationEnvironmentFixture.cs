@@ -83,6 +83,7 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
 
             _rabbitMq = new RabbitMqBuilder()
                 .WithImage("rabbitmq:4.0-management-alpine")
+                .WithPortBinding(15672, true)
                 .WithUsername(RabbitMqUsername)
                 .WithPassword(RabbitMqPassword)
                 .WithResourceMapping(delayedExchangePlugin, DelayedExchangePluginPath)
@@ -220,6 +221,13 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
     }
 
     /// <summary>Raw RabbitMQ connection string, for tests that need to connect to the broker.</summary>
+    internal void ConfigureManagement(IDictionary<string, string?> config)
+    {
+        config["Applications:ManagementUri"] = $"http://{_rabbitMq!.Hostname}:{_rabbitMq.GetMappedPublicPort(15672)}/api/";
+        config["RabbitMq:Username"] = RabbitMqUsername;
+        config["RabbitMq:Password"] = RabbitMqPassword;
+    }
+
     public string GetRabbitMqConnectionString() => _rabbitMq!.GetConnectionString();
 
     internal async Task AddProducerAsync(string principal, string password, string prefix, string app)

@@ -30,7 +30,7 @@ public sealed partial class TemplateCatalog
         }
         else
         {
-            if (!existing.Enabled || existing.Tenants.Except(tenants, StringComparer.Ordinal).Any() ||
+            if (existing.CredentialVersion > 0 || !existing.Enabled || existing.Tenants.Except(tenants, StringComparer.Ordinal).Any() ||
                 !prefixes.SequenceEqual(existing.Prefixes.Order(StringComparer.Ordinal)))
             {
                 throw new InvalidOperationException(

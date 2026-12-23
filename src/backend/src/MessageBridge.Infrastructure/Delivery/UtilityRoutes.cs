@@ -29,7 +29,7 @@ internal static class UtilityRoutes
         services.AddHttpClient<MediaClient>(c => c.Timeout = TimeSpan.FromSeconds(45))
             .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() =>
                 new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
-        if (settings.Bindings.Count > 0)
+        if (settings.Bindings.Count > 0 || services.Any(s => s.ServiceType == typeof(IApplicationProtector)))
         {
             services.AddHostedService<PreparationSweep>();
         }
@@ -49,9 +49,16 @@ internal static class UtilityRoutes
 
     internal static byte[] OpenBytes(UtilityEnvelope envelope, string route, Binding binding)
     {
-        foreach (var variable in binding.PreviousKeyVariables.Values.Prepend(binding.KeyVariable))
+        return OpenBytes(envelope, route, binding, out _);
+    }
+
+    internal static byte[] OpenBytes(UtilityEnvelope envelope, string route, Binding binding, out int version)
+    {
+        foreach (var number in binding.Managed ? binding.Secrets.Keys.AsEnumerable() :
+            binding.PreviousKeyVariables.Keys.Prepend(binding.KeyVersion))
         {
-            if (Environment.GetEnvironmentVariable(variable) is not string key)
+            version = number;
+            if (binding.Secret(version) is not string key)
             {
                 continue;
             }
@@ -109,23 +116,24 @@ internal static class UtilityRoutes
         }
     }
 
-    private static async Task ControlAsync(ConsumeContext<ContactEnvelope> c, IBusRegistrationContext context,
+    internal static async Task ControlAsync(ConsumeContext<ContactEnvelope> c, IBusRegistrationContext context,
         CatalogSettings settings, string app, string prefix)
     {
         ValidateHeaders(app, prefix, c.Headers.GetAll(), c.ResponseAddress, c.FaultAddress);
         var route = prefix + ":" + UtilityWire.Route(app) + ":contact";
-        var plain = OpenBytes(new UtilityEnvelope(c.Message.Payload), route, settings.Bindings[app]);
-        var input = System.Text.Json.JsonSerializer.Deserialize<ContactUpdate>(plain)
-            ?? throw new InvalidDataException("Invalid control envelope");
         using var scope = context.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<Persistence.MessageBridgeDbContext>();
-        await new Governance.ContactPolicy(db, settings).UpdateAsync(app, input);
+        var (plain, version, binding) = await ApplicationAccess.OpenEnvelopeAsync(db, settings, app,
+            new UtilityEnvelope(c.Message.Payload), route, c.CancellationToken);
+        var input = System.Text.Json.JsonSerializer.Deserialize<ContactUpdate>(plain)
+            ?? throw new InvalidDataException("Invalid control envelope");
+        await new Governance.ContactPolicy(db, settings).UpdateAsync(app, input, binding.Managed ? version : null);
     }
 
-    private static async Task ConsumeAsync(ConsumeContext<UtilityEnvelope> c, IBusRegistrationContext context,
+    internal static async Task ConsumeAsync(ConsumeContext<UtilityEnvelope> c, IBusRegistrationContext context,
         CatalogSettings settings, string app, string prefix)
     {
-        if (settings.Rules.Enabled)
+        if (settings.Rules.Enabled || settings.Runtime.ContainsKey(app))
         {
             ValidateHeaders(app, prefix, c.Headers.GetAll(), c.ResponseAddress, c.FaultAddress);
         }

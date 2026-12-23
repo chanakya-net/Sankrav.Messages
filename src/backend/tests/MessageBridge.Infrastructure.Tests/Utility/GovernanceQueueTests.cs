@@ -143,6 +143,28 @@ public sealed class GovernanceQueueTests : GovernanceFixture
     }
 
     [Fact]
+    public async Task Otp_presets_require_a_registered_merchant_only_for_tenant_routes()
+    {
+        using var s = new Scenario(true);
+        var command = await SetupAsync(s);
+        command.TemplateCategory = "AUTHENTICATION";
+        command.BodyParameters.Clear();
+        command.BodyParameters.Add(new ComponentValue { Name = "1", Value = "123456" });
+        var worker = s.Sender((_, _, _) => throw new InvalidOperationException("Unexpected provider call"));
+        var merchants = s.Settings.Rules.Merchants;
+        worker.MerchantMatches(command).ShouldBeTrue();
+        merchants[App][Tenant] = " ";
+        worker.MerchantMatches(command).ShouldBeFalse();
+        merchants[App].Remove(Tenant);
+        worker.MerchantMatches(command).ShouldBeFalse();
+        merchants.Remove(App);
+        worker.MerchantMatches(command).ShouldBeFalse();
+        command.ApplicationOnly = true;
+        command.ClearTenantId();
+        worker.MerchantMatches(command).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Intake_enforces_named_or_header_merchant_and_rejects_ungoverned_fallback()
     {
         using var s = new Scenario(true);

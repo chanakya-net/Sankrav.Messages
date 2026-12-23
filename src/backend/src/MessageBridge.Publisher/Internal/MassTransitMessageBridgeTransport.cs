@@ -58,7 +58,8 @@ internal sealed class MassTransitMessageBridgeTransport(
             case nameof(SendUtilityCommand) when envelope.RoutingKey == UtilityWire.Route(settings.UtilityApplication):
                 var utility = SendUtilityCommand.Parser.ParseFrom(envelope.Payload);
                 Validate(utility.MessageId, utility.CorrelationId, utility.TenantId);
-                if (utility.ApplicationId != settings.UtilityApplication || !UtilityWire.ValidApp(settings.UtilityApplication) ||
+                if (utility.ApplicationOnly != settings.ApplicationOnly ||
+                    utility.ApplicationId != settings.UtilityApplication || !UtilityWire.ValidApp(settings.UtilityApplication) ||
                     settings.EnvironmentPrefix.Length == 0 || string.IsNullOrEmpty(settings.UtilityKeyVariable))
                 {
                     throw new InvalidDataException("Invalid utility binding.");

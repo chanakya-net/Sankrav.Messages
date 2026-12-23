@@ -12,6 +12,7 @@ internal static class Management
 
     internal static void Map(RouteGroupBuilder api)
     {
+        ApplicationsApi.Map(api);
         ReportApi.Map(api);
         TeamApi.Map(api);
         api.MapGet("/applications", ApplicationsAsync);
@@ -77,8 +78,7 @@ internal static class Management
         {
             AsOf = now,
             Configured = settings.Bindings.Keys,
-            Products = await repo.Registered.OrderBy(p => p.ApplicationId)
-                .Select(p => new { p.ApplicationId, p.Enabled, p.Tenants }).ToListAsync(),
+            Products = await ApplicationsApi.ListAsync(repo, db, settings),
             Grants = await repo.Grants.AsNoTracking().ToListAsync(),
             Balances = balances,
             Periods = await db.Set<Allocation>().Where(p => p.Scope == settings.Scope)

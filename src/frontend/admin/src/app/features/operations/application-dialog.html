@@ -1,0 +1,93 @@
+<dialog #modal class="app-modal" aria-labelledby="application-title" (cancel)="$event.preventDefault()">
+  @if (credentials(); as key) {
+    <div class="stack">
+      <span class="pill good">Key v{{ key.version }} · {{ key.environment }}</span>
+      <h2 id="application-title">Save credentials for {{ key.app }}</h2>
+      <p>These secrets appear only once. Store them in your application's backend secret store before you close this window.</p>
+      <div class="grid">
+        <label>Application ID<input readonly [value]="key.app"></label>
+        <label>Broker username<input readonly [value]="key.brokerUser"></label>
+      </div>
+      <label>Broker password<input readonly autocomplete="off" [value]="key.brokerPassword"></label>
+      <label>Encryption key<input readonly autocomplete="off" [value]="key.encryptionKey"></label>
+      <label>Template and status token<input readonly autocomplete="off" [value]="key.manifestToken"></label>
+      <label>Contact and file token<input readonly autocomplete="off" [value]="key.controlToken"></label>
+      <small>Use the private broker for {{ key.environment }}. The connection becomes available when the Worker reports Ready.</small>
+      <div role="status">{{ copied() }}</div>
+      <div class="actions">
+        <button type="button" (click)="copy()">Copy credentials</button>
+        <button type="button" class="primary" (click)="done()">I've saved these credentials</button>
+      </div>
+    </div>
+  } @else if (activity(); as log) {
+    <div class="stack">
+      <h2 id="application-title">Activity · {{ id }}</h2>
+      <h3>Access and security</h3>
+      @for (entry of log.changes; track $index) {
+        <div><strong>{{ entry.action }}</strong> · {{ entry.actor }}<br><small>{{ time(entry.at) }} · {{ entry.reason }}</small></div>
+      } @empty { <small>No changes recorded.</small> }
+      <h3>Recent messages</h3>
+      @for (message of log.messages; track $index) {
+        <div>{{ message.purpose }} · {{ message.state }}<br><small>{{ time(message.createdAt) }} {{ message.reason }}</small></div>
+      } @empty { <small>No messages yet.</small> }
+      <button type="button" (click)="done()">Close</button>
+    </div>
+  } @else {
+    <form class="stack" (ngSubmit)="save()" ngNativeValidate>
+      <h2 id="application-title">{{ titles[mode()] }}</h2>
+      @if (mode() === 'create' || mode() === 'edit') {
+        <p class="muted">Connect a backend to {{ session.label() }}. Each application gets its own credentials and private route.</p>
+        <div class="grid">
+          <label>Display name
+            <input name="name" required maxlength="80" placeholder="Order service" [(ngModel)]="name" (ngModelChange)="suggest($event)">
+          </label>
+          <label>Application ID
+            <input name="id" required maxlength="40" pattern="[a-z][a-z0-9\-]*" [readOnly]="mode() !== 'create'"
+              [(ngModel)]="id" (input)="manual = true" placeholder="order-service">
+          </label>
+        </div>
+        <small>The permanent ID can contain lowercase letters, digits and hyphens. Start with a letter.</small>
+        <label>Description (optional)
+          <input name="description" maxlength="240" [(ngModel)]="description" placeholder="What will this application send?">
+        </label>
+        @if (mode() === 'create') {
+          <label>Sending
+            <select [(ngModel)]="enabled" name="enabled">
+              <option [ngValue]="true">Allow sending</option><option [ngValue]="false">Block sending</option>
+            </select>
+          </label>
+        }
+        <details>
+          <summary>Sending limits and trusted links</summary>
+          <div class="stack">
+            <small>Per-second limits queue excess messages until capacity is available or they expire. Daily and monthly limits block extra attempts until the next UTC period. Leave blank for platform defaults.</small>
+            <div class="app-limits">
+              <label>Per second<input type="number" name="second" min="1" max="100000" [(ngModel)]="second"></label>
+              <label>Per day<input type="number" name="day" min="1" max="2147483647" [(ngModel)]="day"></label>
+              <label>Per month<input type="number" name="month" min="1" max="2147483647" [(ngModel)]="month"></label>
+            </div>
+            <label>Trusted HTTPS prefixes
+              <textarea name="prefixes" rows="2" [(ngModel)]="prefixes" placeholder="https://example.com/documents/"></textarea>
+            </label>
+            <small>One per line, ending in a slash. Removing a prefix can prevent templates using it from sending.</small>
+          </div>
+        </details>
+      } @else if (mode() === 'rotate') {
+        <p>Issue a new credential set for <strong>{{ id }}</strong>. The current credentials stay valid for 15 minutes.
+          Previously revoked credentials stay revoked. This does not change sending access.</p>
+      } @else {
+        <p>Revoke all credentials for <strong>{{ id }}</strong> and block sending. To reconnect, rotate credentials and enable sending.</p>
+      }
+      <label>Audit reason
+        <input name="reason" required maxlength="160" [(ngModel)]="reason" placeholder="Briefly describe this change without customer data">
+      </label>
+      @if (error()) { <div class="alert" role="alert">{{ error() }}</div> }
+      <div class="actions">
+        <button type="button" [disabled]="session.pending()" (click)="done()">Cancel</button>
+        <button type="submit" [disabled]="session.pending()" [class.primary]="mode() !== 'revoke'" [class.danger]="mode() === 'revoke'">
+          {{ mode() === 'create' ? 'Create application' : mode() === 'edit' ? 'Save changes' : titles[mode()] }}
+        </button>
+      </div>
+    </form>
+  }
+</dialog>

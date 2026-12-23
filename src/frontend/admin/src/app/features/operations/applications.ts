@@ -17,6 +17,7 @@ import { SessionStore } from '../../core/session.store';
 import { Dialog } from '../../shared/dialog';
 import { time } from '../../shared/time';
 import { current, grants, type Grant, type Registry } from './models';
+import { ApplicationDialog } from './application-dialog';
 import { OperationsApi } from './operations-api';
 
 function hasControlChars(text: string): boolean {
@@ -67,6 +68,7 @@ export function describeGrant(grant: Grant): { readonly label: string; readonly 
 
 @Component({
   selector: 'mb-applications',
+  imports: [ApplicationDialog],
   templateUrl: './applications.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -75,16 +77,27 @@ export class Applications {
   readonly initial = input('');
   readonly balances = output<string>();
   readonly refresh = output<void>();
+  private created = '';
+  readonly time = time;
+  changed(id: string): void {
+    this.created = id;
+    this.refresh.emit();
+  }
   readonly app = linkedSignal<Registry, string>({
     source: this.registry,
-    computation: (registry, previous) =>
-      current(registry, previous?.value ?? this.initial())?.applicationId ?? registry.products[0]?.applicationId ?? '',
+    computation: (registry, previous) => {
+      const selected = this.created || previous?.value || this.initial();
+      if (registry.products.some(item => item.applicationId === selected)) this.created = '';
+      return current(registry, selected)?.applicationId ?? registry.products[0]?.applicationId ?? '';
+    },
   });
   readonly accessError = signal('');
   readonly registerError = signal('');
   readonly accessReasonInput = viewChild<ElementRef<HTMLInputElement>>('accessReason');
   readonly product = computed(() => current(this.registry(), this.app()));
   readonly grants = computed(() => grants(this.registry(), this.app()).map(g => ({ grant: g, view: describeGrant(g) })));
+  readonly unregistered = computed(() => this.registry().configured.filter(id =>
+    !this.registry().products.some(product => product.applicationId === id)));
   readonly grantCounts = computed(() => {
     const counts = new Map<string, { active: number; scheduled: number }>();
     for (const item of this.registry().grants) {

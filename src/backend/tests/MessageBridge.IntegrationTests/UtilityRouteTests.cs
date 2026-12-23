@@ -216,8 +216,16 @@ internal sealed class UtilityHost(IntegrationEnvironmentFixture fixture)
         values.Add("MessageBridge:Topology:EnvironmentPrefix", prefix);
         values.Add("MessageBridge:WhatsApp:Mode", "Simulated");
         values.Add("MessageBridge:WhatsApp:DigestKeyEnvironmentVariable", variable + "_digest");
-        values.Add($"Utility:Bindings:{app}:KeyVariable", variable);
-        values.Add($"Utility:Bindings:{app}:Policy", "Allow");
+        if (app == "")
+        {
+            fixture.ConfigureManagement(values);
+            values.Add("Applications:LocalKeyFile", Path.Combine(Path.GetTempPath(), variable));
+        }
+        else
+        {
+            values.Add($"Utility:Bindings:{app}:KeyVariable", variable);
+            values.Add($"Utility:Bindings:{app}:Policy", "Allow");
+        }
         if (governed)
         {
             values.Add("Utility:Environment", prefix);

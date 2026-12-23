@@ -56,6 +56,41 @@ public sealed class FederatedBoundaryTests
         });
     }
 
+    [Theory]
+    [InlineData(29)]
+    [InlineData(1)]
+    public async Task Proof_expires_at_two_minutes_or_the_mfa_boundary_whichever_comes_first(int age)
+    {
+        await using var host = new AdminHost();
+        await host.SeedAsync();
+        using var browser = host.Browser(false);
+        await AdminHost.SignInAsync(browser, "alpha");
+        var authenticated = DateTimeOffset.UtcNow.AddMinutes(-age);
+        await host.UpdateAsync(async db =>
+        {
+            var session = await db.Set<OperatorSession>().SingleAsync();
+            db.Entry(session).Property(s => s.AuthTime).CurrentValue = authenticated;
+        });
+        using var response = await ProofBrowserHandler.SendJsonAsync(browser, "/v1/session/proofs", new
+        {
+            method = "GET",
+            target = "/v1/audit",
+            body = (string?)null,
+            requestId = Guid.NewGuid()
+        });
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var expires = result.GetProperty("expires").GetDateTimeOffset();
+        if (age == 29)
+        {
+            expires.ShouldBe(authenticated.AddMinutes(30));
+        }
+        else
+        {
+            expires.ShouldBeInRange(authenticated.AddMinutes(age).AddSeconds(120), DateTimeOffset.UtcNow.AddSeconds(120));
+        }
+    }
+
     [Fact]
     public async Task Stale_mfa_denies_preparation_and_does_not_mutate_business_state()
     {
@@ -66,7 +101,7 @@ public sealed class FederatedBoundaryTests
         await host.UpdateAsync(async db =>
         {
             var session = await db.Set<OperatorSession>().SingleAsync();
-            db.Entry(session).Property(s => s.AuthTime).CurrentValue = DateTimeOffset.UtcNow.AddMinutes(-6);
+            db.Entry(session).Property(s => s.AuthTime).CurrentValue = DateTimeOffset.UtcNow.AddMinutes(-31);
         });
         using var denied = await ProofBrowserHandler.SendJsonAsync(browser, "/v1/session/proofs", new
         {
@@ -91,7 +126,7 @@ public sealed class FederatedBoundaryTests
         await host.UpdateAsync(async db =>
         {
             var session = await db.Set<OperatorSession>().SingleAsync();
-            db.Entry(session).Property(s => s.AuthTime).CurrentValue = DateTimeOffset.UtcNow.AddMinutes(-6);
+            db.Entry(session).Property(s => s.AuthTime).CurrentValue = DateTimeOffset.UtcNow.AddMinutes(-31);
         });
         var catalog = await browser.GetFromJsonAsync<JsonElement>("/v1/templates");
         var url = "/v1/template-revisions/" + catalog.GetProperty("rows")[0].GetProperty("id").GetGuid();

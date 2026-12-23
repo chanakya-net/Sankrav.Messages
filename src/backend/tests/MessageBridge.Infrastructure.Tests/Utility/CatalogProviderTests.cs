@@ -9,6 +9,26 @@ namespace MessageBridge.Infrastructure.Tests.Utility;
 public sealed class CatalogProviderTests
 {
     [Fact]
+    public async Task Browse_keeps_approved_templates_and_uses_only_the_cursor_for_more()
+    {
+        using var s = new Scenario();
+        s.Responses.Enqueue("""
+            {"data":[{"id":"1","status":"PENDING","components":[]},{"id":"2","status":"APPROVED","components":[]}],
+             "paging":{"next":"https://example.invalid/ignored","cursors":{"after":"abc+="}}}
+            """);
+        s.Responses.Enqueue("""{"data":[],"paging":{"cursors":{"after":"last"}}}""");
+        var first = await s.Client.ApprovedAsync(null, null, default);
+        first.Items.Single().Id.ShouldBe("2");
+        first.After.ShouldBe("abc+=");
+        var last = await s.Client.ApprovedAsync(null, first.After, default);
+        last.Items.ShouldBeEmpty();
+        last.After.ShouldBeNull();
+        await Assert.ThrowsAsync<CatalogError>(() => s.Client.ApprovedAsync("bad name", null, default));
+        await Assert.ThrowsAsync<CatalogError>(() => s.Client.ApprovedAsync(null, "bad\n", default));
+        s.Requests.Count.ShouldBe(2);
+    }
+
+    [Fact]
     public void Default_catalog_disables_provider_access()
     {
         using var config = new ConfigurationManager();

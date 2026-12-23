@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using ErrorOr;
 using MessageBridge.Contracts.V2;
 using MessageBridge.Application.Templates;
@@ -48,6 +49,10 @@ public sealed class TestMessageTests
         info.ShouldNotContain(Recipient);
         info.ShouldContain("0123");
         var request = Greeting;
+        foreach (var app in new[] { "alerts", "bad id" })
+        {
+            (await browser.PostAsJsonAsync(Endpoint, request with { ApplicationId = app })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
         (await browser.PostAsJsonAsync(Endpoint, request with { Confirmed = false })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await browser.PostAsJsonAsync(Endpoint, request with { Template = "other" })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var tampered = new { request.RequestId, request.Template, request.Version, request.Revision, request.Confirmed, phone = Recipient };
@@ -117,6 +122,7 @@ public sealed class TestMessageTests
             return Task.CompletedTask;
         });
         var request = new TestRequest(Guid.NewGuid(), template, revision.Id, 1, true);
+        await ManagedTemplateAsync(host, catalog, revision, request);
         (await browser.PostAsJsonAsync(Endpoint, request)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         await catalog.PublishAsync(TestMessages.Application, draft.Key, draft.Locale,
             new Decision(revision.Id, draft.Variant, 0, "Publish", "Synthetic test", null), "alpha");
@@ -133,6 +139,72 @@ public sealed class TestMessageTests
         await host.UpdateAsync(async db => (await db.Set<Revision>().SingleAsync()).Observed = DateTimeOffset.UtcNow.AddDays(-1));
         (await browser.PostAsJsonAsync(Endpoint, request with { RequestId = Guid.NewGuid() })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
         publisher.Count.ShouldBe(1);
+    }
+
+    private static async Task ManagedTemplateAsync(AdminHost host, TemplateCatalog catalog, Revision revision, TestRequest request)
+    {
+        var settings = host.Services.GetRequiredService<CatalogSettings>();
+        var config = host.Services.GetRequiredService<IConfiguration>();
+        var managed = request with { ApplicationId = "alerts" };
+        await host.UpdateAsync(db =>
+        {
+            db.Add(new Product { Scope = settings.Scope, ApplicationId = "alerts", CredentialVersion = 1 });
+            return Task.CompletedTask;
+        });
+        await catalog.PublishAsync("alerts", revision.Key, revision.Locale,
+            new Decision(revision.Id, revision.Variant, 0, "Publish", "Synthetic test", null), "alpha");
+        var command = await TestTemplate.CreateAsync(managed, revision, catalog, settings, config);
+        command.ApplicationOnly.ShouldBeTrue();
+        command.TenantId.ShouldBeEmpty();
+        command.ApplicationId.ShouldBe("alerts");
+        command.PhoneNumber.ShouldBe(Recipient);
+        await Assert.ThrowsAsync<CatalogError>(() => TestTemplate.CreateAsync(
+            managed with { Template = "other" }, revision, catalog, settings, config));
+    }
+
+    [Fact]
+    public async Task Only_the_granted_application_shows_waiting_work_and_other_routes_cannot_test_send()
+    {
+        var publisher = new Capture();
+        await using var host = new AdminHost(publisher);
+        using var browser = await ConfigureAsync(host);
+        await using var scope = host.Services.CreateAsyncScope();
+        var revision = await PublishVariantAsync(scope.ServiceProvider, "Text", "https://test.example.com/");
+        var catalog = scope.ServiceProvider.GetRequiredService<TemplateCatalog>();
+        var grant = await catalog.Grants.SingleAsync(g => g.Current == revision.Id);
+        await host.UpdateAsync(db =>
+        {
+            db.Add(new Product { Scope = revision.Scope, ApplicationId = "alerts", CredentialVersion = 1 });
+            db.Add(new Product { Scope = revision.Scope, ApplicationId = "legacy", Tenants = ["shop"] });
+            db.Add(new WhatsAppDispatch
+            {
+                Id = Guid.NewGuid(),
+                ProcessingId = Guid.NewGuid(),
+                Scope = revision.Scope,
+                GrantId = grant.Id,
+                RevisionId = revision.Id,
+                ApplicationId = grant.ApplicationId,
+                TenantId = TestMessages.Tenant,
+                TransactionReference = "waiting",
+                DestinationDigest = "synthetic",
+                TemplateRevision = "receipt:1",
+                Locale = revision.Locale,
+                Policy = "MetaTest",
+                State = "Preparing"
+            });
+            return Task.CompletedTask;
+        });
+        var impact = await browser.GetFromJsonAsync<JsonElement>($"/v1/template-revisions/{revision.Id}/impact");
+        var rows = impact.GetProperty("rows").EnumerateArray().ToDictionary(r => r.GetProperty("applicationId").GetString()!);
+        rows[grant.ApplicationId].GetProperty("waiting").GetInt32().ShouldBe(1);
+        rows["alerts"].GetProperty("waiting").GetInt32().ShouldBe(0);
+        foreach (var app in new[] { "alerts", "legacy", "unknown" })
+        {
+            var request = new TestRequest(Guid.NewGuid(), "utility", revision.Id, revision.Version, true, app);
+            (await browser.PostAsJsonAsync(Endpoint, request)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        }
+        publisher.Count.ShouldBe(0);
+        (await catalog.History.AnyAsync(a => a.Action == TestMessages.Action)).ShouldBeFalse();
     }
 
     [Fact]

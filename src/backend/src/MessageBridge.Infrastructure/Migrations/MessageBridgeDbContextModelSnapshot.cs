@@ -17,7 +17,7 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223081952_PublisherActivation";
+    public override string LastMigrationId => "20261223130517_ApplicationLimits";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,73 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("MessageBridge.Infrastructure.Catalog.ApplicationKey", b =>
+            {
+                b.Property<string>("Scope")
+                    .HasColumnType("text");
+
+                b.Property<string>("ApplicationId")
+                    .HasColumnType("text");
+
+                b.Property<int>("Version")
+                    .HasColumnType("integer");
+
+                b.Property<string>("BrokerHash")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("BrokerUser")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("ControlHash")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset>("Created")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Issue")
+                    .HasColumnType("text");
+
+                b.Property<string>("Master")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("ReadHash")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset?>("Ready")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("Removed")
+                    .HasColumnType("boolean");
+
+                b.Property<bool>("Revoked")
+                    .HasColumnType("boolean");
+
+                b.Property<DateTimeOffset?>("Until")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<byte[]>("Wrapped")
+                    .IsRequired()
+                    .HasColumnType("bytea");
+
+                b.HasKey("Scope", "ApplicationId", "Version");
+
+                b.HasIndex("BrokerUser")
+                    .IsUnique();
+
+                b.HasIndex("ControlHash")
+                    .IsUnique();
+
+                b.HasIndex("ReadHash")
+                    .IsUnique();
+
+                b.ToTable("ApplicationKey");
+            });
 
         modelBuilder.Entity("MessageBridge.Infrastructure.Catalog.AuditEntry", b =>
             {
@@ -375,12 +442,36 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ApplicationId")
                     .HasColumnType("text");
 
+                b.Property<DateTimeOffset?>("AcceptAfter")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("CredentialVersion")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Description")
+                    .HasColumnType("text");
+
+                b.Property<string>("DisplayName")
+                    .HasColumnType("text");
+
                 b.Property<bool>("Enabled")
                     .HasColumnType("boolean");
+
+                b.Property<int?>("PerDay")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("PerMonth")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("PerSecond")
+                    .HasColumnType("integer");
 
                 b.PrimitiveCollection<string[]>("Prefixes")
                     .IsRequired()
                     .HasColumnType("text[]");
+
+                b.Property<int>("SettingsVersion")
+                    .HasColumnType("integer");
 
                 b.PrimitiveCollection<string[]>("Tenants")
                     .IsRequired()
@@ -2118,6 +2209,8 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                     .IsUnique()
                     .HasFilter("\"ProviderId\" IS NOT NULL");
 
+                b.HasIndex("StartedAt", "DispatchId");
+
                 b.ToTable("whatsapp_attempt");
             });
 
@@ -2132,6 +2225,9 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text");
 
                 b.Property<int>("Conflicts")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("CredentialVersion")
                     .HasColumnType("integer");
 
                 b.Property<string>("DestinationDigest")
@@ -2227,6 +2323,8 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Scope", "TransactionReference");
 
                 b.HasIndex("Scope", "ApplicationId", "GrantId");
+
+                b.HasIndex("Scope", "ApplicationId", "Id");
 
                 b.HasIndex("Scope", "ProjectionDue", "Id");
 
@@ -2470,6 +2568,15 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("provider_statement");
+            });
+
+        modelBuilder.Entity("MessageBridge.Infrastructure.Catalog.ApplicationKey", b =>
+            {
+                b.HasOne("MessageBridge.Infrastructure.Catalog.Product", null)
+                    .WithMany()
+                    .HasForeignKey("Scope", "ApplicationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("MessageBridge.Infrastructure.Catalog.CatalogOperation", b =>

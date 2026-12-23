@@ -2,19 +2,22 @@
   <div class="mb-page-header">
     <div class="mb-page-header__copy">
       <h1>Applications</h1>
-      <p class="mb-page-header__meta">Registered products, merchant bindings, and active template grants</p>
+      <p class="mb-page-header__meta">Manage sending access, credentials and template grants.</p>
     </div>
+    <div class="actions">
     @if (product()) {
       <button type="button" (click)="balances.emit(app())">View balances</button>
     }
+    <button class="primary" type="button" (click)="editor.open('create')">New application</button>
+    </div>
   </div>
 
   @if (registry().products.length) {
     <section class="panel stack">
       <div class="panel__head panel__head--divided">
         <div>
-          <h2>Registered fleet</h2>
-          <p class="panel__sub">Compare product access, merchants, and active grants</p>
+          <h2>Applications by status</h2>
+          <p class="panel__sub">Select an application to review its connection and sending access.</p>
         </div>
       </div>
       <div class="mb-table-wrap">
@@ -23,7 +26,7 @@
             <tr>
               <th>Application</th>
               <th>Status</th>
-              <th>Merchants</th>
+              <th>Connection</th><th>Key</th><th>Attempts this month</th>
               <th>Active grants</th>
               <th class="mb-col-actions">Actions</th>
             </tr>
@@ -32,7 +35,8 @@
             @for (item of registry().products; track item.applicationId) {
               @let frozen = registry().freezes.includes('') || registry().freezes.includes(item.applicationId);
               <tr>
-                <td data-label="Application"><strong>{{ item.applicationId }}</strong></td>
+                <td data-label="Application"><strong>{{ item.displayName || item.applicationId }}</strong>
+                  @if (item.displayName) { <br><small>{{ item.applicationId }}</small> }</td>
                 <td data-label="Status">
                   <span
                     class="pill"
@@ -41,7 +45,15 @@
                     [class.warn]="!item.enabled"
                   >{{ !item.enabled ? 'Disabled' : frozen ? 'Finance hold' : 'Enabled' }}</span>
                 </td>
-                <td data-label="Merchants">{{ item.tenants.join(', ') || 'None' }}</td>
+                <td data-label="Connection">
+                  @if (item.credential; as k) {
+                    <span class="pill" [class.good]="k.ready && !k.issue && !k.revoked" [class.bad]="k.revoked || k.issue">
+                      {{ k.revoked ? 'Revoked' : k.issue ? 'Retrying' : k.ready ? 'Ready' : 'Provisioning' }}
+                    </span>
+                  } @else { <small>Preconfigured</small> }
+                </td>
+                <td data-label="Key">{{ item.credentialVersion ? 'v' + item.credentialVersion : '—' }}</td>
+                <td data-label="Attempts this month">{{ item.thisMonth ?? 0 }}{{ item.perMonth ? ' / ' + item.perMonth : '' }}</td>
                 @let grantSummary = grantCounts().get(item.applicationId);
                 <td data-label="Active grants" class="sk-num">
                   {{ grantSummary?.active ?? 0 }}
@@ -69,6 +81,7 @@
   }
 
   <section class="panel stack">
+    @if (registry().products.length) {
     <label>Application<select #productList (change)="selectApp(productList.value)">
       @for (p of registry().products; track p.applicationId) {
         <option [value]="p.applicationId" [selected]="p.applicationId === app()">
@@ -76,6 +89,9 @@
         </option>
       }
     </select></label>
+    } @else {
+      <p class="muted">Create your first application to connect a backend and manage its sending access.</p>
+    }
 
     @if (registry().freezes.includes('') || registry().freezes.includes(app())) {
       <div class="alert" role="alert">Statement discrepancy: submissions frozen</div>
@@ -84,14 +100,35 @@
     @if (product(); as p) {
       <div class="panel__head panel__head--divided">
         <div>
-          <h2>{{ p.applicationId }}</h2>
-          <p class="panel__sub">Merchants: {{ p.tenants.join(', ') }}</p>
+          <h2>{{ p.displayName || p.applicationId }}</h2>
+          @if (p.credentialVersion) {
+            <p class="panel__sub">{{ p.applicationId }} · {{ p.description || 'Application access' }}</p>
+          } @else {
+            <p class="panel__sub">Merchants: {{ p.tenants.join(', ') }}</p>
+          }
         </div>
         <span class="pill" [class.good]="p.enabled" [class.warn]="!p.enabled">
           {{ p.enabled ? 'Enabled' : 'Disabled' }}
         </span>
       </div>
 
+      @if (p.credential; as key) {
+        <div class="app-summary">
+          <div><small>Credentials</small><strong>Version {{ key.version }} · {{ key.revoked ? 'Revoked' : 'Issued' }}</strong></div>
+          <div><small>Issued</small><strong>{{ time(key.created) }}</strong></div>
+          <div><small>Daily limit</small><strong>{{ p.perDay || 'Default' }}</strong></div>
+          <div><small>Monthly limit</small><strong>{{ p.perMonth || 'Default' }}</strong></div>
+        </div>
+        @if (key.issue) { <p class="alert">{{ key.issue }}</p> }
+        <div class="actions">
+          <button type="button" (click)="editor.open('edit', p)">Settings</button>
+          <button type="button" (click)="editor.open('activity', p)">Activity</button>
+          <button type="button" (click)="editor.open('rotate', p)">Rotate credentials</button>
+          @if (!key.revoked) {
+            <button type="button" (click)="editor.open('revoke', p)">Revoke credentials</button>
+          }
+        </div>
+      }
       <div class="stack">
         <h3>Template grants</h3>
         @for (item of grants(); track $index) {
@@ -133,7 +170,7 @@
             [class.primary]="!p.enabled"
             (click)="access(app(), accessReason, !p.enabled)"
           >
-            {{ p.enabled ? 'Disable' : 'Enable' }} product
+            {{ p.credentialVersion ? (p.enabled ? 'Block sending' : 'Allow sending') : (p.enabled ? 'Disable product' : 'Enable product') }}
           </button>
         </div>
         @if (accessError()) {
@@ -142,11 +179,12 @@
       </div>
     }
 
+    @if (unregistered().length) {
     <details>
       <summary>Register from a provisioned binding</summary>
       <div class="stack">
         <div class="grid">
-          <label>Binding<select #binding>@for (id of registry().configured; track id) { <option>{{ id }}</option> }</select></label>
+          <label>Binding<select #binding>@for (id of unregistered(); track id) { <option>{{ id }}</option> }</select></label>
           <label>Registration reason
             <input
               #reason
@@ -167,5 +205,7 @@
         </div>
       </div>
     </details>
+    }
   </section>
 </div>
+<mb-application-dialog #editor (changed)="changed($event)" />

@@ -14,8 +14,9 @@ public sealed partial class TemplateCatalog
         ArgumentNullException.ThrowIfNull(input);
         await using var tx = await LockAsync();
         var product = await Products.SingleOrDefaultAsync(p => p.ApplicationId == app);
-        if (product == null || !product.Tenants.Contains(input.Tenant) || !UtilityWire.ValidId(input.ObjectRef) ||
-            !UtilityWire.ValidId(input.Tenant) || input.ETag.Length > 128 || !input.Sha256.All(char.IsAsciiHexDigit))
+        if (product == null || !product.Allows(input.Tenant) || !UtilityWire.ValidId(input.ObjectRef) ||
+            product.CredentialVersion == 0 && !UtilityWire.ValidId(input.Tenant) ||
+            input.ETag.Length > 128 || !input.Sha256.All(char.IsAsciiHexDigit))
         {
             throw new CatalogError(403, "DocumentDenied");
         }

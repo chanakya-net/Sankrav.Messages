@@ -20,6 +20,13 @@ public sealed class CatalogSettings
     public int Limit(string mime) => Math.Min(MaxBytes, (mime == "application/pdf" ? 10 : 5) * 1024 * 1024);
     public string MetaAppId { get; set; } = "";
     public Dictionary<string, Binding> Bindings { get; set; } = [];
+    internal System.Collections.Concurrent.ConcurrentDictionary<string, Binding> Runtime { get; } = new(StringComparer.Ordinal);
+    internal System.Collections.Concurrent.ConcurrentDictionary<(string App, int Version), string> Archived { get; } = new();
+    internal string? StoredSecret(string app, int version) =>
+        Route(app)?.Secret(version) ?? Archived.GetValueOrDefault((app, version));
+    public string? ActiveSecret(string app, int version) => Runtime.GetValueOrDefault(app)?.Secret(version);
+    internal Binding? Route(string app) => Bindings.GetValueOrDefault(app) ?? Runtime.GetValueOrDefault(app);
+    internal string[] Routes() => [.. Bindings.Keys, .. Runtime.Keys];
     public Governance.DispatchRules Rules { get; set; } = new();
     public bool ProviderWrites { get; set; }
     public bool Simulation => Sender.Mode == WhatsAppMode.Simulated;
@@ -49,6 +56,17 @@ public sealed class CatalogSettings
 
 public sealed class Binding
 {
+    internal Dictionary<int, string> Secrets { get; init; } = [];
+    internal bool Managed => Secrets.Count != 0;
+    internal string? Secret(int version)
+    {
+        if (Managed)
+        {
+            return Secrets.GetValueOrDefault(version);
+        }
+        var name = version == KeyVersion ? KeyVariable : PreviousKeyVariables.GetValueOrDefault(version);
+        return string.IsNullOrEmpty(name) ? null : System.Environment.GetEnvironmentVariable(name);
+    }
     public string[] Tenants { get; set; } = [];
     public string[] Prefixes { get; set; } = [];
     public int KeyVersion { get; set; } = 1;

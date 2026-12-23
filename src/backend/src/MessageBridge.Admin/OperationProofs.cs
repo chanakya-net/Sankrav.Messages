@@ -23,8 +23,10 @@ internal sealed class OperationProofs(
     private bool _consumed;
     private DateTimeOffset Now => federation.Clock.GetUtcNow();
 
+    private const int MfaWindowMinutes = 30;
+
     private static bool Fresh(OperatorSession session, DateTimeOffset now) =>
-        session.AuthenticationMethods.Contains("mfa") && EffectiveAuthTime(session) > now.AddMinutes(-5)
+        session.AuthenticationMethods.Contains("mfa") && EffectiveAuthTime(session) > now.AddMinutes(-MfaWindowMinutes)
         && session.AuthTime <= now.AddSeconds(60);
 
     private static DateTimeOffset? EffectiveAuthTime(OperatorSession session) =>
@@ -67,7 +69,7 @@ internal sealed class OperationProofs(
             throw new CatalogError(403, "Session changed.");
         }
         var grant = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var expires = new[] { now.AddSeconds(120), EffectiveAuthTime(session)!.Value.AddMinutes(5), session.Expires,
+        var expires = new[] { now.AddSeconds(120), EffectiveAuthTime(session)!.Value.AddMinutes(MfaWindowMinutes), session.Expires,
             session.ProviderExpires!.Value }.Min();
         var digest = Digest(input.Method, input.Target, input.Body);
         db.Add(new IdentityProof

@@ -1,8 +1,18 @@
 @if (recipient(); as destination) {
   <section class="panel stack" aria-label="MetaTest">
+    @if (!selectedApplication() && targets().length > 1) {
+      <label>Test application
+        <select #app [disabled]="session.pending()" (change)="application.set(app.value)">
+          <option disabled value="" [selected]="!application()">Select an application</option>
+          @for (target of targets(); track target) {
+            <option [value]="target" [selected]="target === application()">{{ target }}</option>
+          }
+        </select>
+      </label>
+    }
     <div class="row">
       <div>
-        <h3>MetaTest real WhatsApp send</h3>
+        <h3>MetaTest real WhatsApp send @if (application()) { · {{ application() }} }</h3>
         <p class="muted">{{ label() }} to {{ destination }}</p>
       </div>
       <button type="button" class="primary" (click)="confirm()" [disabled]="!!requirement() || session.pending()">

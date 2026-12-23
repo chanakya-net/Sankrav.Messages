@@ -55,7 +55,7 @@ test('unpublished or stale utility revisions cannot send', async ({ page }) => {
   const stale = { ...revision, observed: '2020-01-01T00:00:00Z' };
   await page.route('**' + path, route => route.fulfill({ json: { revision: stale, issues: [], operation: null } }));
   await page.reload();
-  await expect(page.getByText(/Refresh approval/)).toBeVisible();
+  await expect(page.getByText(/using Refresh status/)).toBeVisible();
   await expect(send(page)).toBeDisabled();
 });
 
@@ -113,7 +113,7 @@ test('row Test opens the published example without sending or falling back to a 
   await page.getByRole('button', { name: 'Test Receipt' }).click();
   await expect(page).toHaveURL('/test-send');
   await expect(page.locator('.bubble')).toContainText('Thank you');
-  await expect(page.getByRole('combobox')).toHaveValue(id);
+  await expect(page.getByRole('combobox', { name: 'Template' })).toHaveValue(id);
   await expect(send(page)).toBeEnabled();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });

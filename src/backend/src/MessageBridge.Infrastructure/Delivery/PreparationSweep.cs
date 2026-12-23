@@ -43,7 +43,7 @@ internal sealed class PreparationSweep(IServiceScopeFactory services, CatalogSet
                 .OrderBy(d => d.PrepareUntil).Take(100).ToListAsync(token);
             foreach (var d in abandoned)
             {
-                if (settings.Rules.Enabled && d.ExpiresAt > now &&
+                if ((settings.Rules.Enabled || d.CredentialVersion != null) && d.ExpiresAt > now &&
                     await db.Set<Governance.ReadyWork>().AnyAsync(w => w.DispatchId == d.Id, token) &&
                     !await db.Set<WhatsAppAttempt>().AnyAsync(a => a.DispatchId == d.Id, token))
                 {
