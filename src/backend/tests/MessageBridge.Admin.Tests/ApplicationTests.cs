@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 
@@ -69,6 +70,36 @@ public sealed class ApplicationTests
         (await caller.GetAsync("/product/manifest")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         (await browser.PutAsJsonAsync(Path + "access", new { enabled = true, reason = "test" }))
             .StatusCode.ShouldBe(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Restoring_sending_keeps_the_key_and_sets_a_cutoff_for_older_messages()
+    {
+        await using var host = new AdminHost { Protector = new Wrapper() };
+        await host.SeedAsync();
+        using var browser = host.Browser();
+        await AdminHost.SignInAsync(browser, "alpha");
+        const string access = Path + "access";
+        var block = new BudgetApi.Access(false, "Investigate traffic");
+        (await browser.PutAsJsonAsync(access, block)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await browser.PostAsJsonAsync(Path + "create", Edit)).EnsureSuccessStatusCode();
+        foreach (var reason in new[] { " ", "line\nbreak", new string('a', 161) })
+        {
+            (await browser.PutAsJsonAsync(access, block with { Reason = reason })).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        }
+        (await browser.PutAsJsonAsync(access, block)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await using var scope = host.Services.CreateAsyncScope();
+        var catalog = scope.ServiceProvider.GetRequiredService<TemplateCatalog>();
+        (await catalog.Products.AnyAsync(p => p.ApplicationId == "alerts")).ShouldBeFalse();
+        var before = DateTimeOffset.UtcNow;
+        var restore = new BudgetApi.Access(true, "Traffic reviewed");
+        (await browser.PutAsJsonAsync(access, restore)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var product = await catalog.Products.SingleAsync(p => p.ApplicationId == "alerts");
+        product.AcceptAfter.ShouldNotBeNull().ShouldBeInRange(before, DateTimeOffset.UtcNow);
+        product.CredentialVersion.ShouldBe(1);
+        var history = await browser.GetStringAsync(Path + "activity");
+        history.ShouldContain("Product disabled");
+        history.ShouldContain("Product enabled");
     }
 
     [Fact]
