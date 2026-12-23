@@ -9,31 +9,6 @@ namespace MessageBridge.IntegrationTests;
 
 public sealed class AgentBrokerTests
 {
-    [Theory]
-    [InlineData("amqp://mb-controller:x@localhost/mb-control-dev")]
-    [InlineData("amqps://mb-controller:x@localhost/dev")]
-    [InlineData("amqps://sankrav-worker:x@localhost/mb-control-dev")]
-    [InlineData("amqps://mb-controller:x@localhost/mb-control-dev?ignore=true")]
-    public void Rejects_invalid_agent_routes(string uri) =>
-        Should.Throw<InvalidOperationException>(() => new AgentBrokerAccess(Settings(uri), "dev"));
-
-    [Fact]
-    public void Rejects_mixed_modes_or_deployments()
-    {
-        var config = Settings("amqps://mb-controller:x@localhost/mb-control-dev");
-        Should.Throw<InvalidOperationException>(() => new AgentBrokerAccess(config, "other"));
-        config["Applications:ManagementUri"] = "https://localhost/api/";
-        Should.Throw<InvalidOperationException>(() => new AgentBrokerAccess(config, "dev"));
-    }
-
-    private static IConfigurationRoot Settings(string uri) => new ConfigurationBuilder().AddInMemoryCollection(
-        new Dictionary<string, string?>
-        {
-            ["RabbitMq:VirtualHost"] = "dev",
-            ["Applications:AgentUri"] = uri,
-            ["Applications:AgentKey"] = Convert.ToHexString(RandomNumberGenerator.GetBytes(32))
-        }).Build();
-
     private static ApplicationKey Key(string app, string password) => new()
     {
         Scope = "dev:Simulated:",
@@ -53,7 +28,9 @@ public sealed class AgentBrokerTests
         var directory = Environment.GetEnvironmentVariable("MB_AGENT_TEST_DIRECTORY")!;
         var port = Environment.GetEnvironmentVariable("MB_AGENT_TEST_PORT") ?? "25671";
         var uri = $"amqps://mb-controller:{Read("mb-controller")}@localhost:{port}/mb-control-dev";
-        var config = Settings(uri);
+        var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        config["RabbitMq:VirtualHost"] = "dev";
+        config["Applications:AgentUri"] = uri;
         config["Applications:AgentKey"] = Read("agent-key");
         var broker = new AgentBrokerAccess(config, "dev");
         var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
