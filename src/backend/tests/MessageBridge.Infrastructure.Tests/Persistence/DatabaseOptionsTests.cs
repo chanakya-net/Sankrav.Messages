@@ -57,7 +57,7 @@ public sealed class DatabaseOptionsTests
         var builder = NpgsqlDataSourceFactory.CreateConnectionStringBuilder(options);
 
         validResult.Succeeded.ShouldBeTrue();
-        builder.SslMode.ShouldBe(SslMode.Require);
+        builder.SslMode.ShouldBe(SslMode.VerifyFull);
         builder.Password.ShouldBeNull();
         builder.ConnectionString.ShouldNotContain("Password", Case.Insensitive);
 

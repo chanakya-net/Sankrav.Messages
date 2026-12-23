@@ -46,22 +46,7 @@ public static class ApplicationRoutes
             {
                 throw new InvalidOperationException("Check the application environment and sender digest.");
             }
-            services.AddHttpClient<BrokerAccess>(c =>
-            {
-                var url = new Uri(config["Applications:ManagementUri"]!);
-                if (url.Scheme != "https" && !(url.Scheme == "http" && settings.Environment is "metatest" or "local" &&
-                    settings.Sender.Mode is WhatsAppMode.MetaTest or WhatsAppMode.Simulated))
-                {
-                    throw new InvalidOperationException("Use HTTPS for broker management.");
-                }
-                c.BaseAddress = url;
-                c.Timeout = TimeSpan.FromSeconds(8);
-                var user = config["Applications:ManagementUser"] ?? config["RabbitMq:Username"];
-                var password = config["Applications:ManagementPassword"] ?? config["RabbitMq:Password"];
-                var credentials = $"{user}:{password}";
-                c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
-                    Convert.ToBase64String(Encoding.UTF8.GetBytes(credentials)));
-            }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+            RegisterBroker(services, config, settings);
         }
         if (!worker && !testSends)
         {
@@ -74,9 +59,41 @@ public static class ApplicationRoutes
         services.AddSingleton(new RouteCache(worker, config["Applications:FileContainer"] ?? ""));
         services.AddHostedService<ApplicationReconciler>();
     }
+
+    private static void RegisterBroker(IServiceCollection services, IConfiguration config, CatalogSettings settings)
+    {
+        if (settings.Environment == "dev" || !string.IsNullOrWhiteSpace(config["Applications:AgentUri"]) ||
+            !string.IsNullOrWhiteSpace(config["Applications:AgentKey"]))
+        {
+            services.AddSingleton<IBrokerAccess>(new AgentBrokerAccess(config, settings.Environment));
+            return;
+        }
+
+        services.AddHttpClient<IBrokerAccess, BrokerAccess>(c =>
+        {
+            var url = new Uri(config["Applications:ManagementUri"]!);
+            if (url.Scheme != "https" && !(url.Scheme == "http" && settings.Environment is "metatest" or "local" &&
+                settings.Sender.Mode is WhatsAppMode.MetaTest or WhatsAppMode.Simulated))
+            {
+                throw new InvalidOperationException("Use HTTPS for broker management.");
+            }
+            c.BaseAddress = url;
+            c.Timeout = TimeSpan.FromSeconds(8);
+            var user = config["Applications:ManagementUser"] ?? config["RabbitMq:Username"];
+            var password = config["Applications:ManagementPassword"] ?? config["RabbitMq:Password"];
+            var credentials = $"{user}:{password}";
+            c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
+                Convert.ToBase64String(Encoding.UTF8.GetBytes(credentials)));
+        }).RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+    }
 }
 
-internal sealed class BrokerAccess(HttpClient http, IConfiguration config)
+internal interface IBrokerAccess
+{
+    Task SetAsync(ApplicationKey key, string exchange, bool remove, CancellationToken ct);
+}
+
+internal sealed class BrokerAccess(HttpClient http, IConfiguration config) : IBrokerAccess
 {
     public async Task SetAsync(ApplicationKey key, string exchange, bool remove, CancellationToken ct)
     {
@@ -240,7 +257,7 @@ internal sealed class ApplicationReconciler(IServiceScopeFactory scopes, Catalog
         {
             return false;
         }
-        await sp.GetRequiredService<BrokerAccess>().SetAsync(key, exchange, remove, ct);
+        await sp.GetRequiredService<IBrokerAccess>().SetAsync(key, exchange, remove, ct);
         key.Removed = remove;
         if (!remove)
         {

@@ -8,6 +8,11 @@ using Microsoft.Extensions.Options;
 
 namespace MessageBridge.Infrastructure.Providers;
 
+internal sealed record GovernedDevTemplate(WhatsAppMessage Message, object Template, string Application)
+{
+    public override string ToString() => "Governed Dev template";
+}
+
 public sealed partial class MetaCloudApiSender(HttpClient client, IOptions<WhatsAppOptions> settings) : IWhatsAppMessageSender
 {
     private static readonly string[] OrderKeys = ["1", "2", "3"];
@@ -43,15 +48,7 @@ public sealed partial class MetaCloudApiSender(HttpClient client, IOptions<Whats
         {
             return new(WhatsAppOutcome.Simulated);
         }
-        var permitted = options.Mode switch
-        {
-            WhatsAppMode.MetaTest => message.RecipientPhoneNumber == options.AllowedTestRecipient,
-            WhatsAppMode.MetaLive => options.Live.Open && options.Live.Credentials(options) &&
-                message.CallbackReference != Guid.Empty && options.Live.Approvals.Any(a =>
-                    a.MessageId == message.MessageId && a.Until > DateTimeOffset.UtcNow),
-            _ => false
-        };
-        if (!permitted ||
+        if (!Permitted(options, message, template) ||
             new WhatsAppOptionsValidator().Validate(null, options).Failed)
         {
             return new(WhatsAppOutcome.Blocked, "WhatsApp.Policy");
@@ -65,7 +62,7 @@ public sealed partial class MetaCloudApiSender(HttpClient client, IOptions<Whats
             messaging_product = "whatsapp",
             to = message.RecipientPhoneNumber[1..],
             type = "template",
-            template,
+            template = template is GovernedDevTemplate approved ? approved.Template : template,
             biz_opaque_callback_data = message.CallbackReference.ToString("N")
         });
 
@@ -114,6 +111,19 @@ public sealed partial class MetaCloudApiSender(HttpClient client, IOptions<Whats
             return new(WhatsAppOutcome.Held, "WhatsApp.MalformedResponse");
         }
     }
+
+    private static bool Permitted(WhatsAppOptions options, WhatsAppMessage message, object template) =>
+        options.Mode switch
+        {
+            WhatsAppMode.MetaTest => message.RecipientPhoneNumber == options.AllowedTestRecipient,
+            WhatsAppMode.MetaDev => template is GovernedDevTemplate proof && ReferenceEquals(proof.Message, message) &&
+                message.CallbackReference != Guid.Empty && options.DevApplications.Contains(proof.Application) &&
+                Governance.ContactPolicy.Phone(message.RecipientPhoneNumber),
+            WhatsAppMode.MetaLive => options.Live.Open && options.Live.Credentials(options) &&
+                message.CallbackReference != Guid.Empty && options.Live.Approvals.Any(a =>
+                    a.MessageId == message.MessageId && a.Until > DateTimeOffset.UtcNow),
+            _ => false
+        };
 
     private static bool IsBlocked(WhatsAppMessage message, WhatsAppOptions options)
     {

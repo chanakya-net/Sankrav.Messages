@@ -221,7 +221,7 @@ public sealed class RabbitMqPublishConsumeTests(IntegrationEnvironmentFixture fi
         {
             var database = await MigratedDatabaseScenario.CreateAsync(fixture);
             var connectionString = database.DbContext.Database.GetConnectionString()!;
-            var settings = IntegrationEnvironmentFixture.CreateDatabaseSettings(connectionString);
+            var settings = IntegrationEnvironmentFixture.CreateWorkerSettings(connectionString);
             settings.Add("RabbitMq:ConnectionString", fixture.GetRabbitMqConnectionString());
             settings.Add(
                 "MessageBridge:Topology:EnvironmentPrefix",

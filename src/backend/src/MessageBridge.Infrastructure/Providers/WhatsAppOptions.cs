@@ -3,11 +3,12 @@ using Microsoft.Extensions.Options;
 
 namespace MessageBridge.Infrastructure.Providers;
 
-public enum WhatsAppMode { Disabled, Simulated, MetaTest, MetaLive }
+public enum WhatsAppMode { Disabled, Simulated, MetaTest, MetaLive, MetaDev }
 
 public sealed class WhatsAppOptions
 {
     public const string SectionName = "MessageBridge:WhatsApp";
+    public string[] DevApplications { get; set; } = [];
     public LivePolicy Live { get; set; } = new();
     public WhatsAppMode Mode { get; set; }
     public string GraphVersion { get; set; } = "";
@@ -39,6 +40,11 @@ public sealed partial class WhatsAppOptionsValidator : IValidateOptions<WhatsApp
             return ValidateOptionsResult.Success;
         }
 
+        if (options.Mode == WhatsAppMode.MetaDev)
+        {
+            return ValidateDev(options);
+        }
+
         if (options.Mode != WhatsAppMode.MetaTest)
         {
             return options.Mode == WhatsAppMode.MetaLive && (!options.Live.Enabled && options.Live.Identified(options) ||
@@ -60,6 +66,21 @@ public sealed partial class WhatsAppOptionsValidator : IValidateOptions<WhatsApp
         }
 
         return ValidateOptionsResult.Success;
+    }
+
+    private static ValidateOptionsResult ValidateDev(WhatsAppOptions options)
+    {
+        return options.GraphVersion == "v25.0" && LivePolicy.Asset(options.PhoneNumberId) &&
+            LivePolicy.Asset(options.WabaId) && options.AllowedTestSenderId.Length == 0 &&
+            options.AllowedTestRecipient.Length == 0 && !options.Live.Enabled &&
+            options.Live.Account.Length == 0 && options.Live.Sender.Length == 0 && options.Live.Release.Length == 0 &&
+            options.Live.CatalogTokenVariable.Length == 0 && options.Live.Approvals.Length == 0 &&
+            options.DevApplications.Length > 0 && options.DevApplications.All(Contracts.V2.UtilityWire.ValidApp) &&
+            !options.DevApplications.Contains("metatest") && options.DevApplications.Distinct().Count() == options.DevApplications.Length &&
+            options.Token is { Length: >= 32 } access && !access.Any(char.IsWhiteSpace) &&
+            options.DigestKey is { Length: >= 32 } digest && access != digest
+            ? ValidateOptionsResult.Success
+            : ValidateOptionsResult.Fail("Check the dedicated Dev Meta account, applications and credentials.");
     }
 
     [GeneratedRegex(@"\A\+[1-9][0-9]{1,14}\z")]

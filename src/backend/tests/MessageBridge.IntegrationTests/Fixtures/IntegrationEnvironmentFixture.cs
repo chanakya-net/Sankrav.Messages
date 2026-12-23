@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using DotNet.Testcontainers.Containers;
 using MessageBridge.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -18,13 +17,6 @@ namespace MessageBridge.IntegrationTests.Fixtures;
 /// </summary>
 public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
 {
-    private const string DelayedExchangePluginUrl =
-        "https://github.com/rabbitmq/rabbitmq-delayed-message-exchange/releases/download/"
-        + "v4.0.7/rabbitmq_delayed_message_exchange-v4.0.7.ez";
-    private const string DelayedExchangePluginPath =
-        "/opt/rabbitmq/plugins/rabbitmq_delayed_message_exchange-v4.0.7.ez";
-    private const string DelayedExchangePluginSha256 =
-        "9f746962d8f4e9ec2ce52fc86856859c30ed11abc67dd93cd80ebb3ef925d3fd";
     private const string PostgreSqlUsername = "messagebridge_postgres_user";
     private const string PostgreSqlPassword = "messagebridge-postgres-pass-36";
     private const string RabbitMqUsername = "messagebridge_rabbit_user";
@@ -74,7 +66,6 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
     {
         try
         {
-            var delayedExchangePlugin = await DownloadDelayedExchangePluginAsync();
             _postgres = new PostgreSqlBuilder()
                 .WithImage("postgres:17-alpine")
                 .WithUsername(PostgreSqlUsername)
@@ -82,16 +73,14 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
                 .Build();
 
             _rabbitMq = new RabbitMqBuilder()
-                .WithImage("rabbitmq:4.0-management-alpine")
+                .WithImage("rabbitmq:4.4.2-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5")
                 .WithPortBinding(15672, true)
                 .WithUsername(RabbitMqUsername)
                 .WithPassword(RabbitMqPassword)
-                .WithResourceMapping(delayedExchangePlugin, DelayedExchangePluginPath)
                 .Build();
 
             await WaitForReadyAsync(_postgres.StartAsync);
             await WaitForReadyAsync(_rabbitMq.StartAsync);
-            await EnableDelayedExchangePluginAsync(_rabbitMq);
         }
         catch
         {
@@ -245,6 +234,13 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
         }
     }
 
+    public static Dictionary<string, string?> CreateWorkerSettings(string connectionString)
+    {
+        var settings = CreateDatabaseSettings(connectionString);
+        settings.Add("MessageBridge:TransportRetry:UseQuorumRedelivery", "true");
+        return settings;
+    }
+
     public static Dictionary<string, string?> CreateDatabaseSettings(string connectionString)
     {
         var builder = new NpgsqlConnectionStringBuilder(connectionString);
@@ -384,37 +380,6 @@ public sealed class IntegrationEnvironmentFixture : IAsyncLifetime
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
             throw new TimeoutException($"Container did not become ready within {ReadinessTimeout}.");
-        }
-    }
-
-    private static async Task<byte[]> DownloadDelayedExchangePluginAsync()
-    {
-        using var cancellation = new CancellationTokenSource(ReadinessTimeout);
-        using var httpClient = new HttpClient();
-        var localPath = Environment.GetEnvironmentVariable("MESSAGEBRIDGE_RABBITMQ_PLUGIN");
-        var plugin = string.IsNullOrEmpty(localPath)
-            ? await httpClient.GetByteArrayAsync(DelayedExchangePluginUrl, cancellation.Token)
-            : await File.ReadAllBytesAsync(localPath, cancellation.Token);
-        var expectedHash = Convert.FromHexString(DelayedExchangePluginSha256);
-        var actualHash = SHA256.HashData(plugin);
-
-        if (!CryptographicOperations.FixedTimeEquals(expectedHash, actualHash))
-        {
-            throw new InvalidDataException("RabbitMQ delayed exchange plugin checksum mismatch.");
-        }
-
-        return plugin;
-    }
-
-    private static async Task EnableDelayedExchangePluginAsync(RabbitMqContainer rabbitMq)
-    {
-        var result = await rabbitMq.ExecAsync(
-                ["rabbitmq-plugins", "enable", "rabbitmq_delayed_message_exchange"])
-            .WaitAsync(AssertionTimeout);
-        if (result.ExitCode != 0)
-        {
-            throw new InvalidOperationException(
-                "RabbitMQ delayed exchange plugin could not be enabled.");
         }
     }
 

@@ -103,7 +103,7 @@ public sealed class WorkerIdempotencyTests(IntegrationEnvironmentFixture fixture
             var connectionString = database.DbContext.Database.GetConnectionString()!;
             var environmentPrefix = IntegrationEnvironmentFixture.CreateUniqueTopologyPrefix();
 
-            var settings = IntegrationEnvironmentFixture.CreateDatabaseSettings(connectionString);
+            var settings = IntegrationEnvironmentFixture.CreateWorkerSettings(connectionString);
             settings.Add("RabbitMq:ConnectionString", fixture.GetRabbitMqConnectionString());
             settings.Add("MessageBridge:Topology:EnvironmentPrefix", environmentPrefix);
             settings.Add("MessageBridge:TransportRetry:ImmediateRetryCount", "0");

@@ -53,7 +53,7 @@ public sealed class WhatsAppEvidenceTests(IntegrationEnvironmentFixture fixture)
     private HostApplicationBuilder CreateRecoveryHost(MessageBridgeDbContext db, FixtureHandler http)
     {
         var builder = Host.CreateApplicationBuilder();
-        var config = IntegrationEnvironmentFixture.CreateDatabaseSettings(db.Database.GetConnectionString()!);
+        var config = IntegrationEnvironmentFixture.CreateWorkerSettings(db.Database.GetConnectionString()!);
         config["RabbitMq:ConnectionString"] = fixture.GetRabbitMqConnectionString();
         config["MessageBridge:Topology:EnvironmentPrefix"] = IntegrationEnvironmentFixture.CreateUniqueTopologyPrefix();
         config["MessageBridge:Tenants:AllowedTenantIds"] = "test";
@@ -210,7 +210,7 @@ public sealed class WhatsAppEvidenceTests(IntegrationEnvironmentFixture fixture)
 
     internal HostApplicationBuilder ConfigureHost(string connectionString, string prefix, string scenario, HttpMessageHandler http)
     {
-        var config = IntegrationEnvironmentFixture.CreateDatabaseSettings(connectionString);
+        var config = IntegrationEnvironmentFixture.CreateWorkerSettings(connectionString);
         config["RabbitMq:ConnectionString"] = fixture.GetRabbitMqConnectionString();
         config["MessageBridge:Topology:EnvironmentPrefix"] = prefix;
         config["MessageBridge:Tenants:AllowedTenantIds"] = "test";

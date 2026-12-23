@@ -11,6 +11,9 @@ public sealed class DeploymentPolicyTests
     [InlineData(WhatsAppMode.Simulated, "messages-sim", "local", true)]
     [InlineData(WhatsAppMode.MetaTest, "messages-metatest", "local", true)]
     [InlineData(WhatsAppMode.MetaTest, "messages-sim", "local", false)]
+    [InlineData(WhatsAppMode.MetaDev, "messages-dev", "dev", true)]
+    [InlineData(WhatsAppMode.MetaDev, "messages-dev", "production", false)]
+    [InlineData(WhatsAppMode.MetaDev, "messages-sim", "dev", false)]
     [InlineData(WhatsAppMode.Disabled, "messages", "test", false)]
     [InlineData(WhatsAppMode.MetaLive, "messages-metatest", "production", false)]
     [InlineData(WhatsAppMode.MetaLive, "messages", "local", false)]
@@ -27,7 +30,7 @@ public sealed class DeploymentPolicyTests
             LogoutReturnPath = "/auth/logout-callback",
             ReceiverOrigin = "https://receiver.internal.example.org"
         };
-        var settings = new CatalogSettings { Sender = new WhatsAppOptions { Mode = mode } };
+        var settings = new CatalogSettings { Environment = suffix, Sender = new WhatsAppOptions { Mode = mode } };
         OperatorFederation.Matches(options, settings).ShouldBe(allowed);
         if (!allowed)
         {

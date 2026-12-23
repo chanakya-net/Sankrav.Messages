@@ -59,11 +59,11 @@ public sealed class ApplicationPolicyTests
         await using var provider = services.BuildServiceProvider();
         if (allowed)
         {
-            provider.GetRequiredService<BrokerAccess>().ShouldNotBeNull();
+            provider.GetRequiredService<IBrokerAccess>().ShouldNotBeNull();
         }
         else
         {
-            Should.Throw<InvalidOperationException>(() => provider.GetRequiredService<BrokerAccess>());
+            Should.Throw<InvalidOperationException>(() => provider.GetRequiredService<IBrokerAccess>());
         }
     }
 
@@ -175,7 +175,7 @@ public sealed class ApplicationPolicyTests
     private static ServiceProvider BrokerServices(Scenario s, HttpClient http)
     {
         var broker = new BrokerAccess(http, new ConfigurationBuilder().Build());
-        return new ServiceCollection().AddSingleton(s.Db).AddSingleton(broker).BuildServiceProvider();
+        return new ServiceCollection().AddSingleton(s.Db).AddSingleton<IBrokerAccess>(broker).BuildServiceProvider();
     }
 
     private static async Task<(Handoff, ApplicationKey, Governance.ReadyWork)> PrepareQueuedKeyAsync(

@@ -75,11 +75,16 @@ internal sealed class OperatorFederation(
         {
             WhatsAppMode.Simulated => "messages-sim",
             WhatsAppMode.MetaTest => "messages-metatest",
+            WhatsAppMode.MetaDev when settings.Environment == "dev" => "messages-dev",
             WhatsAppMode.MetaLive => "messages",
             _ => ""
         };
         return product.Length > 0 && options.Product == product && options.ClientId.StartsWith(product + "-web-", StringComparison.Ordinal)
             && options.RequiredMethods.Contains("mfa", StringComparer.Ordinal) && options.LogoutReturnPath == "/auth/logout-callback"
+            && (settings.Sender.Mode != WhatsAppMode.MetaDev ||
+                (options.ClientId == "messages-dev-web-dev" && options.ReceiverOrigin != null &&
+                 !string.Equals(options.ReceiverOrigin, options.PublicOrigin, StringComparison.OrdinalIgnoreCase) &&
+                 Hosted(options.Issuer) && Hosted(options.PublicOrigin) && Hosted(options.ReceiverOrigin)))
             && (settings.Sender.Mode != WhatsAppMode.MetaLive
                 || (options.ClientId == "messages-web-production" && options.ReceiverOrigin != null
                     && !string.Equals(options.ReceiverOrigin, options.PublicOrigin, StringComparison.OrdinalIgnoreCase)

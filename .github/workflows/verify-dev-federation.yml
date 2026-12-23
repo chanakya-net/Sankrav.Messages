@@ -1,0 +1,60 @@
+name: Verify Azure Dev federation
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.repository_id == '1290173233'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - environment: dev-rabbitmq-plan
+            group: Sankrav-dev-RabbitMQ
+            identity: id-rabbitmq-plan-dev
+          - environment: dev-rabbitmq
+            group: Sankrav-dev-RabbitMQ
+            identity: id-rabbitmq-deploy-dev
+          - environment: dev-messaging-plan
+            group: Sankrav-dev-Messaging
+            identity: id-messaging-plan-dev
+          - environment: dev-messaging
+            group: Sankrav-dev-Messaging
+            identity: id-messaging-deploy-dev
+    environment: ${{ matrix.environment }}
+    env:
+      AZURE_CORE_OUTPUT: none
+    steps:
+      - name: Exchange the protected environment token
+        uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
+        with:
+          client-id: ${{ vars.DEV_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.DEV_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.DEV_AZURE_SUBSCRIPTION_ID }}
+      - name: Check the identity, group and workload state access
+        shell: bash
+        env:
+          EXPECTED_SUB: ${{ vars.DEV_AZURE_SUBSCRIPTION_ID }}
+          EXPECTED_TENANT: ${{ vars.DEV_AZURE_TENANT_ID }}
+          EXPECTED_CLIENT: ${{ vars.DEV_AZURE_CLIENT_ID }}
+          STATE_ACCOUNT: ${{ vars.DEV_STATE_STORAGE_ACCOUNT }}
+          TARGET_GROUP: ${{ matrix.group }}
+          IDENTITY: ${{ matrix.identity }}
+        run: |
+          set -euo pipefail
+          test "$(az account show --query id -o tsv)" = "$EXPECTED_SUB"
+          test "$(az account show --query tenantId -o tsv)" = "$EXPECTED_TENANT"
+          test "$(az identity show -g "$TARGET_GROUP" -n "$IDENTITY" --query clientId -o tsv)" = "$EXPECTED_CLIENT"
+          test "$(az storage account show -g "$TARGET_GROUP" -n "$STATE_ACCOUNT" --query name -o tsv)" = "$STATE_ACCOUNT"
+          test "$(az storage container show --auth-mode login --account-name "$STATE_ACCOUNT" \
+            --name workload --query name -o tsv)" = workload
+          az storage blob list --auth-mode login --account-name "$STATE_ACCOUNT" \
+            --container-name workload --num-results 1 --only-show-errors --output none
+          echo "Verified $IDENTITY in $TARGET_GROUP."

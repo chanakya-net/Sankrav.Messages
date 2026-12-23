@@ -119,7 +119,7 @@ public sealed class InfrastructureAdaptersTests
             connection.Host.ShouldBe("localhost");
             connection.Database.ShouldBe("messagebridge_dev");
             connection.Port.ShouldBe(5432);
-            connection.SslMode.ShouldBe(entra is null ? SslMode.Prefer : SslMode.Require);
+            connection.SslMode.ShouldBe(entra is null ? SslMode.Prefer : SslMode.VerifyFull);
             connection.Password.ShouldBeNull();
         }
         finally
