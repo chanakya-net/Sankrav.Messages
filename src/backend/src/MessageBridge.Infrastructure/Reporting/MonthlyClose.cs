@@ -72,11 +72,25 @@ public sealed class MonthlyClose(MessageBridgeDbContext db, CatalogSettings sett
         }
         var ids = periods.Select(p => p.Id).ToArray();
         var ledger = await db.Set<Posting>().Where(p => ids.Contains(p.Period)).SumAsync(p => p.SettledDelta);
-        var estimate = await db.Set<Coverage>().Where(h => ids.Contains(h.Period) &&
-            (h.Outcome == "Billable" || h.Outcome == "Reconciled")).SumAsync(h => h.Amount);
+        var holds = db.Set<Coverage>().Where(h => ids.Contains(h.Period));
+        ledger += await MarginAsync(holds);
+        var estimate = await holds.Where(h => h.Outcome == "Billable" || h.Outcome == "Reconciled").SumAsync(h => h.Cost ?? h.Amount);
+        var pending = await holds.Where(h => h.Outcome == null).SumAsync(h => h.Cost ?? h.Amount);
         var charges = input.Lines.Sum(l => l.Amount);
-        return new(charges, ledger, periods.Sum(p => p.Held), charges - ledger, input.Total, estimate);
+        return new(charges, ledger, pending, charges - ledger, input.Total, estimate);
     }
+
+    // Meta bills its own rate, not the price an application pays. Compare priced messages at Meta's cost so margin is not a variance.
+    // Charging or refunding a whole message adds or removes that cost. Any other correction adjusts Meta's cost by its own amount.
+    private Task<decimal> MarginAsync(IQueryable<Coverage> holds) =>
+        (from h in holds
+         from p in db.Set<Posting>()
+         where h.Cost != null && p.Period == h.Period && p.DispatchId == h.DispatchId && p.Attempt == h.Attempt
+         group new { p.SettledDelta, Fix = p.Kind == "Charge" || p.Kind == "Refund" ? p.SettledDelta : 0m }
+             by new { h.DispatchId, h.Attempt, h.Amount, Cost = h.Cost!.Value } into g
+         select new { g.Key.Amount, g.Key.Cost, Net = g.Sum(x => x.SettledDelta), Fix = g.Sum(x => x.Fix) })
+            .Where(x => x.Net != 0)
+            .SumAsync(x => (x.Net == x.Amount ? x.Cost : (x.Net - x.Fix > 0 ? x.Cost : 0m) + x.Fix) - x.Net);
 
     public async Task<Comparison> ImportAsync(Invoice input, string actor, bool preview)
     {

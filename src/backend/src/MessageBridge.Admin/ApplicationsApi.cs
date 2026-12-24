@@ -86,6 +86,7 @@ internal static class ApplicationsApi
                 p.PerSecond,
                 p.PerDay,
                 p.PerMonth,
+                Pricing = p.Priced ? new { p.UtilityPrice, p.AuthenticationPrice, p.MarketingPrice } : null,
                 p.CredentialVersion,
                 p.SettingsVersion,
                 Credential = key,

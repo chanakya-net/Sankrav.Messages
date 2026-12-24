@@ -31,6 +31,7 @@ test('issue an application credential once and change access without registering
   await dialog.getByLabel('Display name').fill('Order Service');
   await expect(dialog.getByLabel('Application ID')).toHaveValue('order-service');
   if (process.env['MB_APP_EVIDENCE']) await page.screenshot({ path: process.env['MB_APP_EVIDENCE'] + '/' + info.project.name + '.png' });
+  await dialog.getByLabel('Monthly balance in INR').fill('1000');
   await dialog.getByLabel('Audit reason').fill('Connect order updates');
   await dialog.getByRole('button', { name: 'Create application' }).click();
   await expect(dialog.getByLabel('Encryption key')).toHaveValue('synthetic-1');

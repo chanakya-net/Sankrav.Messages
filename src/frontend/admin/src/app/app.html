@@ -72,6 +72,7 @@
               @case ('templates') { <svg class="mb-nav-item__icon" lucideFileText [size]="17" aria-hidden="true" /> }
               @case ('usage') { <svg class="mb-nav-item__icon" lucideActivity [size]="17" aria-hidden="true" /> }
               @case ('budgets') { <svg class="mb-nav-item__icon" lucideWallet [size]="17" aria-hidden="true" /> }
+              @case ('meta-rates') { <svg class="mb-nav-item__icon" lucideIndianRupee [size]="17" aria-hidden="true" /> }
               @case ('people') { <svg class="mb-nav-item__icon" lucideUsers [size]="17" aria-hidden="true" /> }
               @default { <svg class="mb-nav-item__icon" lucideShieldAlert [size]="17" aria-hidden="true" /> }
             }
@@ -128,6 +129,15 @@
                   <p role="status">Loading people and access…</p>
                 } @error {
                   <button type="button" (click)="location.reload()">Reload people and access</button>
+                }
+              }
+              @case ('meta-rates') {
+                @defer (on immediate) {
+                  <mb-meta-rates #ratesView />
+                } @placeholder {
+                  <p role="status">Loading Meta's rates…</p>
+                } @error {
+                  <button type="button" (click)="location.reload()">Reload Meta rates</button>
                 }
               }
               @case ('history') {

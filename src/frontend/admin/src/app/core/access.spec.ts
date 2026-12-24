@@ -19,6 +19,9 @@ describe('dashboard access', () => {
     expect(can(account, 'Finance')).toBe(false);
     expect(can(account, 'Session')).toBe(true);
     expect(navigation(account).map(([key]) => key)).toEqual(['overview', 'applications', 'templates', 'usage', 'exceptions']);
+    expect(navigation({ ...account, role: 'Admin' }).map(([key]) => key)).toContain('meta-rates');
+    expect(needsOperationProof('POST', '/v1/meta-rates')).toBe(true);
+    expect(needsOperationProof('GET', '/v1/meta-rates')).toBe(false);
   });
 
   it('invalidates views on role, session, scope, capability or membership changes', () => {

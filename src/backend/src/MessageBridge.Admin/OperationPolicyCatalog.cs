@@ -65,6 +65,8 @@ internal static class OperationPolicyCatalog
         new("POST", "/v1/applications/{app}/adjustments", Proof, Capability.Finance),
         new("POST", "/v1/applications/{app}/review/{id:guid}", Proof, Capability.Finance),
         new("GET", "/v1/applications/{app}/ledger", Proof, Capability.Finance),
+        new("GET", "/v1/meta-rates", Read, Capability.Finance),
+        new("POST", "/v1/meta-rates", Proof, Capability.Finance),
         new("GET", "/v1/statements", Proof, Capability.Finance),
         new("POST", "/v1/statements/preview", Proof, Capability.Finance),
         new("POST", "/v1/statements", Proof, Capability.Finance),

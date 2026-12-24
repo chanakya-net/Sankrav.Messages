@@ -10,10 +10,12 @@ internal sealed class ProjectionBatch(MessageBridgeDbContext db, CatalogSettings
     private readonly List<(Guid Parent, Guid Child)> _pairs = [];
     private readonly List<DeliveryItem> _bindings = [];
     private readonly List<WhatsAppAttempt> _attempts = [];
+    private bool _balances;
 
     private async Task LockBudgetsAsync(IQueryable<WhatsAppDispatch> set, Guid[] ids)
     {
-        if (settings.Rules.Enabled)
+        _balances = await new Governance.Accounts(db, settings).ActiveAsync();
+        if (_balances)
         {
             var apps = await set.Where(d => d.Scope == _scope && ids.Contains(d.Id)).Select(d => d.ApplicationId)
                 .Distinct().OrderBy(app => app).ToArrayAsync(ct);
@@ -69,7 +71,7 @@ internal sealed class ProjectionBatch(MessageBridgeDbContext db, CatalogSettings
         {
             var evidence = new DeliveryProjection.Evidence(d, processing[d.ProcessingId], facts.Where(i => i.DispatchId == d.Id).ToList(),
                 attempts.Where(a => a.DispatchId == d.Id).ToList(), conflicts.Contains(d.Id));
-            if (settings.Rules.Enabled)
+            if (_balances)
             {
                 await new Governance.Accounts(db, settings).ApplyAsync(evidence);
             }

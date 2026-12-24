@@ -8,6 +8,7 @@ export const sections = [
   ['templates', 'Templates'],
   ['usage', 'Usage and history'],
   ['budgets', 'Budgets and reconciliation'],
+  ['meta-rates', 'Meta rates'],
   ['exceptions', 'Exceptions and audit'],
   ['people', 'People and access'],
 ] as const;
@@ -42,8 +43,8 @@ export function navigation(account: Account | null): [string, string][] {
     if (key === 'test-send') continue;
     if (key === 'templates' && !can(account, 'Templates')) continue;
     if (key === 'people' && !can(account, 'People')) continue;
-    if (key === 'budgets' && !can(account, 'Finance')) continue;
-    if (!['templates', 'people', 'budgets'].includes(key) && !can(account, 'Summaries')) continue;
+    if ((key === 'budgets' || key === 'meta-rates') && !can(account, 'Finance')) continue;
+    if (!['templates', 'people', 'budgets', 'meta-rates'].includes(key) && !can(account, 'Summaries')) continue;
     choices.push([key, key === 'exceptions' && !can(account, 'Reports') ? 'Exceptions' : label]);
   }
   return choices;

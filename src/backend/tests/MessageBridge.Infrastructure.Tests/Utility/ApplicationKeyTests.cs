@@ -25,6 +25,11 @@ public sealed class ApplicationKeyTests
         }
     }
 
+    private static ApplicationEdit Edit() => new("Order alerts", "", true, "Pilot")
+    {
+        Pricing = new(0.1357m, 0.1357m, 1.0185m, 100m)
+    };
+
     [Fact]
     public async Task A_warm_cache_serves_messages_without_unwrap_calls_and_revocation_evicts_keys()
     {
@@ -38,7 +43,7 @@ public sealed class ApplicationKeyTests
             await using var services = new ServiceCollection().AddSingleton(s.Db).BuildServiceProvider();
             using var worker = new ApplicationReconciler(services.GetRequiredService<IServiceScopeFactory>(),
                 s.Settings, reader, new RouteCache(false, ""), NullLogger<ApplicationReconciler>.Instance);
-            var edit = new ApplicationEdit("Order alerts", "", true, "Pilot");
+            var edit = Edit();
             var h = (await s.Catalog.ManageAsync("alerts", edit, "create", "admin", writer, default)).ShouldNotBeNull();
             await worker.SynchronizeAsync(default);
             var key = await s.Catalog.Credentials.SingleAsync();
@@ -82,7 +87,7 @@ public sealed class ApplicationKeyTests
         {
             using var s = new Scenario(simulate: true);
             var protector = new LocalProtector(file, true);
-            var edit = new ApplicationEdit("Alerts", "", true, "Pilot");
+            var edit = Edit();
             var old = (await s.Catalog.ManageAsync("alerts", edit, "create", "admin", protector, default)).ShouldNotBeNull();
             var current = (await s.Catalog.ManageAsync("alerts", edit with { Version = 1 }, "rotate",
                 "admin", protector, default)).ShouldNotBeNull();

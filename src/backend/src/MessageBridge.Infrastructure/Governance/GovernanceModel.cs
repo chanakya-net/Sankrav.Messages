@@ -94,6 +94,8 @@ public sealed class Allocation
     public decimal? Renewal { get; set; }
     public bool Paused { get; set; }
     public string? Freeze { get; set; }
+    /// <summary>Funded only through application prices, while the global dispatch rules were off.</summary>
+    public bool PricingOnly { get; set; }
     public int Version { get; set; }
     public decimal Available => Limit - Settled - Held;
     public int Threshold => Limit <= 0 ? 0 : Available <= 0 ? 100 :
@@ -107,6 +109,9 @@ internal sealed class Coverage
     public Guid Period { get; init; }
     public decimal Amount { get; init; }
     public required string Price { get; init; }
+    /// <summary>Meta's charge before tax. Null when the reserved amount is already the provider rate.</summary>
+    public decimal? Cost { get; init; }
+    public decimal? CostTax { get; init; }
     public DateTimeOffset Created { get; init; }
     public string? Outcome { get; set; }
 }
@@ -162,7 +167,8 @@ internal static class GovernanceModel
         ledger.HasOne<Allocation>().WithMany().HasForeignKey(x => x.Period).OnDelete(DeleteBehavior.Restrict);
         ledger.HasIndex(x => new { x.Period, x.Operation }).IsUnique();
         ledger.HasIndex(x => new { x.Period, x.Id });
-        foreach (var entity in new[] { typeof(Allocation), typeof(Coverage), typeof(Posting) })
+        model.Entity<MetaRate>().ToTable("meta_rate").HasIndex(x => new { x.Scope, x.Prefix, x.Category, x.Start });
+        foreach (var entity in new[] { typeof(Allocation), typeof(Coverage), typeof(Posting), typeof(MetaRate), typeof(Catalog.Product) })
         {
             foreach (var prop in entity.GetProperties().Where(p => p.CanWrite && (Nullable.GetUnderlyingType(p.PropertyType)
                 ?? p.PropertyType) == typeof(decimal)))

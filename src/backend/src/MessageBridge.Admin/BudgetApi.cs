@@ -27,6 +27,12 @@ internal static class BudgetApi
             accounts.ReviewAsync(app, id, context.User.Identity!.Name!, body.Reason));
         group.MapGet("/ledger", LedgerAsync);
         group.MapPut("/access", ChangeAccessAsync);
+        api.MapGet("/meta-rates", (MetaRates rates) => rates.ListAsync());
+        api.MapPost("/meta-rates", async (MetaRateEdit body, MetaRates rates, HttpContext c) =>
+        {
+            await rates.AddAsync(body, c.User.Identity!.Name!);
+            return Results.NoContent();
+        });
     }
 
     internal sealed record Access(bool Enabled, string Reason);

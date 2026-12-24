@@ -23,10 +23,8 @@ public sealed partial class Accounts
 
     public async Task<object> SummaryAsync(string app)
     {
-        if (!await new TemplateCatalog(db, settings).Registered.AnyAsync(p => p.ApplicationId == app))
-        {
-            throw new CatalogError(404, "Unknown application");
-        }
+        var product = await new TemplateCatalog(db, settings).Registered.AsNoTracking()
+            .SingleOrDefaultAsync(p => p.ApplicationId == app) ?? throw new CatalogError(404, "Unknown application");
         var now = await db.NowAsync();
         var current = await ReadAsync(app, now);
         var periods = Periods(app);
@@ -35,20 +33,29 @@ public sealed partial class Accounts
             .OrderBy(h => h.Created).Take(100).Select(h => new { h.Period, h.DispatchId, h.Attempt, h.Amount, h.Created }).ToListAsync();
         var prices = await db.Set<WhatsAppDispatch>().CountAsync(d => d.Scope == settings.Scope && d.ApplicationId == app &&
             d.State == "Blocked" && d.Reason == "PricingUnavailable");
-        var rates = settings.Rules.Rates.Where(r => r.Start <= now && now < r.End && r.FreshUntil > now)
-            .Select(r => new { r.Category, r.Prefix, r.Version, Price = Authorization.Quote(r) })
+        var rates = (await RatesAsync(product, now)).Select(r => new
+        {
+            r.Rate.Category,
+            r.Rate.Prefix,
+            r.Rate.Version,
+            Price = Authorization.Quote(r.Rate),
+            Cost = r.Cost?.Price + r.Cost?.Tax
+        })
             .Select(r => new
             {
                 r.Category,
                 r.Prefix,
                 r.Version,
                 r.Price,
+                r.Cost,
                 Insufficient = current != null && r.Price > current.Available,
                 Remaining = current != null && r.Price > 0 ? decimal.Floor(Math.Max(0, current.Available) / r.Price.Value) : (decimal?)null
             }).ToList();
         return new
         {
             Rates = rates,
+            product.Priced,
+            Enforced = settings.Rules.Enabled || product.Priced,
             Currency = "INR",
             Timezone = "Asia/Kolkata",
             Period = current,
@@ -60,9 +67,22 @@ public sealed partial class Accounts
         };
     }
 
+    private async Task<List<(Rate Rate, MetaRate? Cost)>> RatesAsync(Product product, DateTimeOffset now)
+    {
+        if (!product.Priced)
+        {
+            return settings.Rules.Rates.Where(r => r.Start <= now && now < r.End && r.FreshUntil > now)
+                .Select(r => (r, (MetaRate?)null)).ToList();
+        }
+        var costs = await new MetaRates(db, settings).CurrentAsync(now);
+        return costs.Values.Select(m =>
+            (ApplicationPrices.Describe(product, m.Category, product.Price(m.Category)!.Value, now), (MetaRate?)m)).ToList();
+    }
+
     public async Task ReviewAsync(string app, Guid id, string actor, string reason)
     {
-        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 160 || reason.Any(char.IsControl) || !settings.Rules.Enabled)
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 160 || reason.Any(char.IsControl) ||
+            !settings.Rules.Enabled && !await new TemplateCatalog(db, settings).PricedAsync(app))
         {
             throw new CatalogError(400, "Review reason required");
         }

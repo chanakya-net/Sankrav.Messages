@@ -87,7 +87,8 @@ internal sealed partial class UtilityDelivery
         }
         // Wait for projection to close the preceding rejection before competing for fresh funds.
         return !await db.Set<Coverage>().AnyAsync(h => h.DispatchId == previous.DispatchId &&
-            (!settings.Rules.Enabled || h.Attempt == previous.Number && h.Outcome == null), token);
+            (h.Attempt == previous.Number && h.Outcome == null ||
+                !settings.Rules.Enabled && !db.Set<Allocation>().Any(p => p.Id == h.Period && p.PricingOnly)), token);
     }
 
     internal async Task RetryAsync(Guid id, CancellationToken token)
@@ -149,7 +150,7 @@ internal sealed partial class UtilityDelivery
                 StartedAt = now,
                 LeaseUntil = now.AddMinutes(2)
             };
-            if (settings.Rules.Enabled && !await CoverRetryAsync(command, claim, previous, next))
+            if (!await CoverRetryAsync(command, claim, previous, next))
             {
                 await catalog.CommitAsync(tx);
                 return;

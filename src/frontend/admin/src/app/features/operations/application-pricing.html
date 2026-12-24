@@ -1,0 +1,54 @@
+<fieldset class="app-pricing stack">
+  <legend>Pricing</legend>
+  @if (product() && !original()) {
+    <label class="app-toggle">
+      <input #toggle type="checkbox" [checked]="enabled()" (change)="enabled.set(toggle.checked)">
+      Charge this application per message
+    </label>
+    <small>
+      @if (enabled()) {
+        After you save, every message needs enough balance. You can change prices later, but not turn charging off.
+      } @else {
+        No prices are set, so messages send without a balance check.
+      }
+    </small>
+  }
+  @if (enabled()) {
+    @if (failed()) {
+      <div class="alert" role="alert">
+        <span>Could not load Meta's rates.</span>
+        <button type="button" (click)="load()">Try again</button>
+      </div>
+    } @else if (!fields().length) {
+      <p class="muted" role="status">Loading Meta's rates…</p>
+    } @else {
+      <small>Price per delivered message to India (+91) in INR, including GST. Messages to other countries are blocked.</small>
+      <div class="app-limits">
+        @for (field of fields(); track field.key) {
+          <div class="app-price">
+            <label>{{ field.label }} price
+              <input #price required inputmode="decimal" autocomplete="off" [name]="'price-' + field.key" [value]="field.value"
+                [attr.aria-invalid]="!!field.error" [attr.aria-describedby]="'price-note-' + field.key"
+                (input)="setPrice(field.key, price.value)">
+            </label>
+            <small [id]="'price-note-' + field.key" [class.mb-field-error]="!!field.error">
+              @if (field.error) {
+                {{ field.error }}
+              } @else {
+                Minimum {{ field.cost }}. {{ field.atCost ? 'No margin at this price.' : 'Your margin ' + money(field.margin) + '.' }}
+              }
+            </small>
+          </div>
+        }
+      </div>
+      <label>Monthly balance in INR
+        <input #funds name="monthly-balance" [required]="!original()" inputmode="decimal" autocomplete="off" placeholder="1000"
+          [value]="monthly()" (input)="monthly.set(funds.value)">
+      </label>
+      <small>
+        Renews on the 1st, Asia/Kolkata time. Each delivered message uses its price. When the balance runs out, messages are blocked.
+        @if (capacity()) { This covers about {{ capacity() }} utility messages. }
+      </small>
+    }
+  }
+</fieldset>

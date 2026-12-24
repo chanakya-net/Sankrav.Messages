@@ -54,7 +54,10 @@ public sealed class ApplicationOnboardingTests(IntegrationEnvironmentFixture fix
         var catalog = new TemplateCatalog(db, settings);
         var app = "test" + Guid.NewGuid().ToString("N");
         var request = new ApplicationEdit("Test application", "", true, "Pilot", PerDay: 1,
-            Prefixes: ["https://retail.example.com/invoices/"]);
+            Prefixes: ["https://retail.example.com/invoices/"])
+        {
+            Pricing = new(0.2m, 0.1357m, 1.0185m, 100m)
+        };
         var key = (await catalog.ManageAsync(app, request, "create", "operator", protector, default)).ShouldNotBeNull();
         await Assert.ThrowsAsync<CatalogError>(() =>
             catalog.ManageAsync(app, request, "create", "operator", protector, default));
@@ -89,6 +92,7 @@ public sealed class ApplicationOnboardingTests(IntegrationEnvironmentFixture fix
         var publisher = provider.GetRequiredService<IMessageBridgePublisher>();
         var command = UtilityRouteTests.Link("retail");
         command.ApplicationId = key.App;
+        command.PhoneNumber = "+919876543210";
         (await publisher.PublishUtilityAsync(command)).IsError.ShouldBeTrue();
         command.ClearTenantId();
         (await publisher.PublishUtilityAsync(command)).IsError.ShouldBeFalse();
@@ -97,6 +101,7 @@ public sealed class ApplicationOnboardingTests(IntegrationEnvironmentFixture fix
             await db.Set<WhatsAppDispatch>().AsNoTracking().SingleOrDefaultAsync(x => x.State == "Simulated"), "First dispatch");
         first.TenantId.ShouldBeEmpty();
         first.Reason.ShouldBeNull();
+        (await db.Set<Infrastructure.Governance.Coverage>().SingleAsync(h => h.DispatchId == first.Id)).Amount.ShouldBe(0.2m);
         command.MessageId = Guid.NewGuid().ToString("N");
         (await publisher.PublishUtilityAsync(command)).IsError.ShouldBeFalse();
         await IntegrationEnvironmentFixture.PollUntilAssertedAsync(async () =>

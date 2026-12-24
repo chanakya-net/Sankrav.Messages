@@ -54,7 +54,8 @@ public sealed partial class Accounts
     {
         var holds = db.Set<Coverage>().Where(h => h.Period == period.Id);
         var entries = db.Set<Posting>().Where(p => p.Period == period.Id);
-        var dispatches = db.Set<WhatsAppDispatch>().Where(d => d.Governed && d.Scope == period.Scope && d.ApplicationId == period.App);
+        var dispatches = db.Set<WhatsAppDispatch>().Where(d => (d.Governed || d.Priced) &&
+            d.Scope == period.Scope && d.ApplicationId == period.App);
         // Assign a gap to the preceding period, or the first period for attempts predating all allocations.
         var periods = Periods(period.App);
         var first = !await periods.AnyAsync(p => p.Start < period.Start);

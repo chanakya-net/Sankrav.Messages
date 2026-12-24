@@ -119,9 +119,19 @@
           <div><small>Daily limit</small><strong>{{ p.perDay || 'Default' }}</strong></div>
           <div><small>Monthly limit</small><strong>{{ p.perMonth || 'Default' }}</strong></div>
         </div>
+        @if (p.pricing; as price) {
+          <div class="app-summary">
+            <div><small>Utility price</small><strong>{{ money(price.utilityPrice) }}</strong></div>
+            <div><small>OTP price</small><strong>{{ money(price.authenticationPrice) }}</strong></div>
+            <div><small>Marketing price</small><strong>{{ money(price.marketingPrice) }}</strong></div>
+            <div><small>Monthly balance</small><strong>{{ money(balance()) }}</strong></div>
+          </div>
+        } @else {
+          <p class="muted">No message prices set. Open Settings to charge this application per message.</p>
+        }
         @if (key.issue) { <p class="alert">{{ key.issue }}</p> }
         <div class="actions">
-          <button type="button" (click)="editor.open('edit', p)">Settings</button>
+          <button type="button" (click)="editor.open('edit', p, balance())">Settings</button>
           <button type="button" (click)="editor.open('activity', p)">Activity</button>
           <button type="button" (click)="editor.open('rotate', p)">Rotate credentials</button>
           @if (!key.revoked) {

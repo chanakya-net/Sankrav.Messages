@@ -118,11 +118,12 @@ internal sealed class DeliveryWorker(IDbContextFactory<MessageBridgeDbContext> f
                 {
                     await Reporting.OperationsMetrics.SampleAsync(db, settings, now, ct);
                     await Governance.DispatchMetrics.SampleAsync(db, settings, now, ct);
-                    if (now >= _nextAudit)
-                    {
-                        await new Governance.Accounts(db, settings).VerifyAsync();
-                        _nextAudit = now.AddDays(1);
-                    }
+                }
+                var accounts = new Governance.Accounts(db, settings);
+                if (now >= _nextAudit && await accounts.ActiveAsync())
+                {
+                    await accounts.VerifyAsync();
+                    _nextAudit = now.AddDays(1);
                 }
             }
             catch (Exception e) when (e is NpgsqlException or DbUpdateException or InvalidOperationException or TimeoutException)

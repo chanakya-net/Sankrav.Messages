@@ -68,6 +68,30 @@ public abstract class GovernanceFixture : IDisposable
         db.ChangeTracker.Clear();
     }
 
+    private protected async Task ConvertAsync(MessageBridgeDbContext db, string app)
+    {
+        _settings.Bindings.Remove(app);
+        _settings.Runtime[app] = new Binding { Policy = "Allow", Secrets = { [1] = Environment.GetEnvironmentVariable(_variable)! } };
+        var p = await db.Set<Product>().SingleAsync(p => p.ApplicationId == app);
+        p.CredentialVersion = 1;
+        p.Tenants = [];
+        p.PerSecond = 1;
+        db.Add(new ApplicationKey
+        {
+            Scope = p.Scope,
+            ApplicationId = app,
+            Version = 1,
+            BrokerUser = app,
+            BrokerHash = app,
+            ControlHash = app,
+            ReadHash = app,
+            Master = "test",
+            Wrapped = []
+        });
+        await db.SaveChangesAsync();
+        await new ContactPolicy(db, _settings).UpdateAsync(app, Grant(""), 1);
+    }
+
     private async Task GrantContactsAsync(MessageBridgeDbContext db, string app)
     {
         var contacts = new ContactPolicy(db, _settings);

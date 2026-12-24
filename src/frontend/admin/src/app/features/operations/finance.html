@@ -55,6 +55,9 @@
       </div>
 
       @if (b) {
+        @if (info.enforced === false) {
+          <p class="mb-warn-box">This balance is not used yet. Set message prices under Applications, Settings to apply it.</p>
+        }
         <div class="mb-metric-strip">
           <div class="mb-metric">
             <span class="mb-metric__label">Limit</span>
@@ -90,7 +93,7 @@
               <div class="mb-list-row">
                 <div>
                   <strong>{{ r.category }} · {{ r.prefix }}</strong>&nbsp;<small>({{ r.version }})</small>
-                  <br><small class="sk-num">{{ money(r.price) }} per message</small>
+                  <br><small class="sk-num">{{ money(r.price) }} per message@if (r.cost) {, Meta charges {{ money(r.cost) }} with GST}</small>
                 </div>
                 <span class="pill" [class.bad]="r.insufficient" [class.good]="!r.insufficient && r.remaining !== null">
                   {{ r.insufficient ? 'Insufficient funds' : r.remaining === null ? 'Capacity unavailable' : r.remaining + ' more sends' }}
@@ -115,7 +118,11 @@
           </div>
         </div>
       } @else {
-        <div class="mb-warn-box">Missing allocation: sending blocked</div>
+        @if (info.enforced === false) {
+          <p class="muted">No balance is set. This application has no message prices, so its messages send without a balance check.</p>
+        } @else {
+          <div class="mb-warn-box">No balance for this month, so messages are blocked. Set a limit below to resume sending.</div>
+        }
       }
 
       <details>
@@ -222,7 +229,9 @@
       <div class="panel__head panel__head--divided">
         <div>
           <h2>Provider statements</h2>
-          <p class="panel__sub">Use an empty application for account totals. Merchant allocations are internal estimates.</p>
+          <p class="panel__sub">Use an empty application for account totals. Merchant allocations are internal estimates.
+            Applications with their own prices are compared at Meta's cost before GST, not at the price they pay. Refund or charge a message's full price to
+            remove or add that cost. Any other amount changes Meta's cost directly, so use a credit for goodwill.</p>
         </div>
       </div>
       <label>

@@ -4,6 +4,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { SessionStore } from '../../core/session.store';
 import type { Product } from './models';
+import { ApplicationPricing } from './application-pricing';
 import { OperationsApi } from './operations-api';
 import { time } from '../../shared/time';
 
@@ -19,12 +20,13 @@ interface Activity {
 
 @Component({
   selector: 'mb-application-dialog',
-  imports: [FormsModule],
+  imports: [ApplicationPricing, FormsModule],
   templateUrl: './application-dialog.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ApplicationDialog {
   private readonly modal = viewChild.required<ElementRef<HTMLDialogElement>>('modal');
+  private readonly pricing = viewChild(ApplicationPricing);
   private readonly api = inject(OperationsApi);
   private readonly destroy = inject(DestroyRef);
   readonly session = inject(SessionStore);
@@ -32,6 +34,7 @@ export class ApplicationDialog {
   readonly credentials = signal<Credentials | null>(null);
   readonly activity = signal<Activity | null>(null);
   readonly mode = signal<Mode>('create');
+  readonly pricingFor = signal<{ product?: Product; balance: string | null } | null>(null);
   readonly error = signal('');
   readonly copied = signal('');
   readonly time = time;
@@ -52,7 +55,7 @@ export class ApplicationDialog {
   day?: number;
   month?: number;
 
-  open(mode: Mode, product?: Product): void {
+  open(mode: Mode, product?: Product, balance: string | null = null): void {
     this.session.clear();
     this.mode.set(mode);
     this.error.set('');
@@ -61,6 +64,7 @@ export class ApplicationDialog {
     this.copied.set('');
     this.enabled = product?.enabled ?? true;
     this.populate(product);
+    this.pricingFor.set(mode === 'create' || mode === 'edit' ? { product, balance } : null);
     if (mode === 'activity') {
       const epoch = this.session.epoch();
       void this.session.run(async () => {
@@ -101,6 +105,7 @@ export class ApplicationDialog {
   done(): void {
     this.credentials.set(null);
     this.activity.set(null);
+    this.pricingFor.set(null);
     this.modal().nativeElement.close();
   }
 
@@ -113,16 +118,19 @@ export class ApplicationDialog {
     }
   }
 
+  private problem(reason: string): string {
+    if (!reason || reason.includes('://')) return 'Enter an audit reason without links.';
+    if (this.day && this.month && this.day > this.month) return 'The daily limit cannot exceed the monthly limit.';
+    return this.pricing()?.error() ?? '';
+  }
+
   async save(): Promise<void> {
     const mode = this.mode();
     if (mode === 'activity' || this.session.pending() || this.credentials()) return;
     const reason = this.reason.trim();
-    if (!reason || reason.includes('://')) {
-      this.error.set('Enter an audit reason without links.');
-      return;
-    }
-    if (this.day && this.month && this.day > this.month) {
-      this.error.set('The daily limit cannot exceed the monthly limit.');
+    const problem = this.problem(reason);
+    if (problem) {
+      this.error.set(problem);
       return;
     }
     const data = { version: this.version, reason };
@@ -130,6 +138,7 @@ export class ApplicationDialog {
       ...data, settingsVersion: this.settingsVersion, name: this.name.trim(), description: this.description.trim(), enabled: this.enabled,
       perSecond: this.second, perDay: this.day, perMonth: this.month,
       prefixes: this.prefixes.split('\n').map(value => value.trim()).filter(Boolean),
+      pricing: this.pricing()?.value(),
     };
     const epoch = this.session.epoch();
     const id = this.id;

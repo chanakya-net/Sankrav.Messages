@@ -74,7 +74,8 @@ public sealed partial class Accounts(MessageBridgeDbContext db, CatalogSettings 
             Start = start,
             End = end,
             Renewal = amount,
-            Paused = previous.Paused
+            Paused = previous.Paused,
+            PricingOnly = !settings.Rules.Enabled
         };
         db.Add(next);
         Post(next, new Movement("renewal", "Renewal", "system", "Monthly allocation") { Limit = amount });
@@ -95,6 +96,7 @@ public sealed partial class Accounts(MessageBridgeDbContext db, CatalogSettings 
         period.Settled += change.Settled;
         period.Held += change.Held;
         period.Version++;
+        period.PricingOnly &= !settings.Rules.Enabled;
         if (period.Available < 0)
         {
             period.Freeze ??= "Deficit";
@@ -182,7 +184,7 @@ public sealed partial class Accounts(MessageBridgeDbContext db, CatalogSettings 
             {
                 throw new CatalogError(409, "Missing or overlapping period");
             }
-            period = new Allocation { Scope = settings.Scope, App = app, Start = start, End = end };
+            period = new Allocation { Scope = settings.Scope, App = app, Start = start, End = end, PricingOnly = !settings.Rules.Enabled };
             db.Add(period);
         }
         if (period.Version != input.ExpectedVersion || period.End != end)
@@ -199,6 +201,45 @@ public sealed partial class Accounts(MessageBridgeDbContext db, CatalogSettings 
         await catalog.CommitAsync(tx);
         return period;
     }
+
+    /// <summary>Set the renewing balance inside the caller's transaction, keeping one-off credits in the current period.</summary>
+    internal async Task SetMonthlyAsync(string app, decimal amount, string actor, string reason, DateTimeOffset now)
+    {
+        if (amount is <= 0 or >= 1_000_000_000m || decimal.Round(amount, 4) != amount)
+        {
+            throw new CatalogError(400, "Enter a monthly balance above zero with up to four decimals.");
+        }
+        var period = await CurrentAsync(app, now);
+        var start = Month(now);
+        var end = start.AddHours(5.5).AddMonths(1).AddHours(-5.5);
+        if (period == null ? await Periods(app).AnyAsync(p => p.Start < end && p.End > start) : period.Start != start || period.End != end)
+        {
+            throw new CatalogError(409, "A custom balance period overlaps this month, so a monthly balance cannot start yet. " +
+                "Adjust that period under Budgets until then.");
+        }
+        if (period == null)
+        {
+            period = new Allocation { Scope = settings.Scope, App = app, Start = start, End = end, PricingOnly = !settings.Rules.Enabled };
+            db.Add(period);
+        }
+        if (period.Renewal == amount)
+        {
+            return;
+        }
+        // A limit lowered for this month only is replaced. A one-off credit above the renewing balance is kept.
+        var credit = Math.Max(0m, period.Limit - (period.Renewal ?? period.Limit));
+        var delta = amount + credit - period.Limit;
+        if (period.Limit + delta < period.Held + period.Settled)
+        {
+            throw new CatalogError(409, "The monthly balance cannot be lower than the amount already used or reserved.");
+        }
+        period.Renewal = amount;
+        Post(period, new Movement(Guid.NewGuid().ToString("N"), "Limit", actor, reason) { Limit = delta });
+    }
+
+    /// <summary>Whether this scope has balances to settle, from the global rules or from application prices.</summary>
+    internal async Task<bool> ActiveAsync() => settings.Rules.Enabled ||
+        await db.Set<Allocation>().AnyAsync(p => p.Scope == settings.Scope && p.PricingOnly);
 
     private async Task EditAsync(Allocation period, BudgetChange input, Movement movement, decimal amount)
     {
