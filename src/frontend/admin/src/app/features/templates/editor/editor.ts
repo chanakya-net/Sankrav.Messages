@@ -1,12 +1,12 @@
 import { CreationSteps } from './creation-steps';
 import { bodyWarning, nextVariable } from '../parameters';
 import { TestMessage } from '../test-message';
-import { JsonPipe } from '@angular/common';
+import { JsonPipe, TitleCasePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, linkedSignal, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RevisionHistory } from './revision-history';
 import { Dialog } from '../../../shared/dialog';
-import { authenticationDraft, editorDraft, fields, title, unavailableSuggestions } from '../draft';
+import { authenticationDraft, editorDraft, fields, unavailableSuggestions } from '../draft';
 import { otpAction, variants, type Category, type Draft, type EditorData } from '../models';
 import { Publication } from '../publication/publication';
 import { CatalogFacade } from '../store/catalog.facade';
@@ -21,7 +21,7 @@ import { Variables } from './variables';
 @Component({
   selector: 'mb-editor',
   providers: [DraftWriter],
-  imports: [RevisionHistory, Otp, EditorField, TestMessage, Buttons, FormsModule, JsonPipe, Variables, Review, Publication],
+  imports: [TitleCasePipe, RevisionHistory, Otp, EditorField, TestMessage, Buttons, FormsModule, JsonPipe, Variables, Review, Publication],
   templateUrl: './editor.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -41,7 +41,7 @@ export class Editor {
     Text: 'Text only', Image: 'Image', Attachment: 'PDF attachment', SecureLink: 'Secure link',
   };
   readonly language = languageName;
-  readonly title = title;
+  readonly expandedId = signal<string | null>(null);
   readonly writer = inject(DraftWriter);
   readonly editTick = signal(0);
   readonly issues = linkedSignal(() => issueSummary(this.data()));

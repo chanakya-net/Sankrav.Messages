@@ -5,7 +5,7 @@
 @let step = steps.current();
 @let review = step === steps.titles.length - 1;
 @let locked = !session.can('Author') || r && (r.status !== 'Draft' || !!r.stop);
-<div class="stack" [attr.inert]="session.pending() ? '' : null">
+<div class="stack" [class.template-workspace]="!!saved" [attr.inert]="session.pending() ? '' : null">
   @if (writer.conflict(); as current) {
     <details open>
       <summary>Compare saved version and proposed edits</summary>
@@ -27,8 +27,16 @@
       }
     </ol>
   } @else {
-    <div class="row">
-      <button id="back" class="link" (click)="back()">← Templates</button>
+    <header class="row">
+      <div class="revision-title">
+        <button id="back" class="link" (click)="back()">← Templates</button>
+        @if (r) {
+          <h1>{{ d.name && d.name !== d.key ? d.name : (d.key.replaceAll('_', ' ') | titlecase) }}</h1>
+          <p class="muted">{{ d.key }} · {{ d.category | titlecase }} · {{ language(d.locale) }} · {{ formats[d.variant] || d.variant }}</p>
+        } @else {
+          <h1>{{ data().copy ? 'New revision or locale' : 'Map existing template' }}</h1>
+        }
+      </div>
       @if (saved) {
         <label>Revision
           <select #revision id="revision" (change)="switchRevision(revision)">
@@ -40,8 +48,7 @@
           </select>
         </label>
       }
-    </div>
-    <h1>{{ r ? title(r) : data().copy ? 'New revision or locale' : data().provider ? 'Map existing template' : 'New template' }}</h1>
+    </header>
   }
   @if (data().library) {
     <small>From the Meta library · {{ data().library }} · {{ d.authentication ? 'Preset wording' : 'Editable copy' }}</small>
@@ -55,9 +62,42 @@
           @if (wizard) { <small class="sr-only editor-step">Step {{ step + 1 }} of {{ steps.titles.length }}</small> }
           {{ wizard ? steps.titles[step] : 'Template details' }}
         </h2>
-        <button #jump type="button" class="link" (click)="panel.focus()">Jump to preview ↓</button>
+        <button #jump type="button" class="link preview-jump" (click)="panel.focus()">Jump to preview ↓</button>
       </div>
-      <fieldset class="stack" [class.editor-group]="wizard" [disabled]="!!locked" (input)="changed()">
+      @if (locked && r) {
+        <div class="revision-summary stack">
+          @if (d.purpose) { <p class="muted">{{ d.purpose }}</p> }
+          <div class="revision-message">
+            @if (d.authentication; as otp) {
+              <strong>{{ otpAction(otp) }}</strong>
+              <p>{{ view().body }}</p>
+              <small>Delivery timeout · {{ otp.deliverySeconds ?? 600 }} seconds</small>
+            } @else {
+              @if (view().media) { <strong>{{ r.sampleType || d.variant }}</strong> }
+              @if (d.header) { <strong>{{ d.header }}</strong> }
+              <p>{{ d.body }}</p>
+              @if (d.footer) { <small>{{ d.footer }}</small> }
+              @for (button of d.buttons; track button) { <div>{{ button.label }} · {{ button.type }}</div> }
+            }
+          </div>
+          @if (!d.authentication && (d.headerFields.length || d.bodyFields.length)) {
+            <div>
+              <h3>Variables</h3>
+              @for (field of d.headerFields.concat(d.bodyFields); track $index) {
+                <div class="revision-variable">
+                  <strong>{{ field.name }}</strong>
+                  <small>{{ field.type }} · Max {{ field.limit }}</small>
+                  <span>{{ field.example }}</span>
+                </div>
+              }
+            </div>
+          }
+          <div class="row"><strong>Proposed applications</strong><span>{{ r.draft.proposed.join(', ') || 'None' }}</span></div>
+          <button type="button" class="revision-toggle" [attr.aria-expanded]="expandedId() === r.id" aria-controls="revision-fields"
+            (click)="expandedId.set(expandedId() === r.id ? null : r.id)">{{ expandedId() === r.id ? 'Hide configuration' : 'View full configuration' }}</button>
+        </div>
+      }
+      <fieldset id="revision-fields" class="stack" [hidden]="!!locked && !!r && expandedId() !== r.id" [class.editor-group]="wizard" [disabled]="!!locked" (input)="changed()">
         <fieldset class="stack editor-group" data-step="0" [hidden]="wizard && step !== 0" [disabled]="wizard && step !== 0">
           <mb-editor-field field="category" label="Message category">
             Choose the reason for sending. Each template ID uses one category across all its languages and revisions.
@@ -275,7 +315,7 @@
         </div>
       </div>
       <small>Only synthetic examples appear here. Buttons are inactive.</small>
-      <button class="link" (click)="jump.focus()">↑ Back to form</button>
+      <button class="link preview-jump" (click)="jump.focus()">↑ {{ locked && r ? 'Back to details' : 'Back to form' }}</button>
       <div id="issues" role="status">{{ issues() }}</div>
     </aside>
   </div>

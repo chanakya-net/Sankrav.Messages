@@ -1,0 +1,65 @@
+.template-workspace {
+  overflow-wrap: anywhere;
+  font-size: .94rem;
+
+  .revision-title { min-width: 0; flex: 1 1 22rem; }
+  .revision-title h1 { margin: .45rem 0 .18rem; }
+  .revision-title .link { padding: 0; min-height: 1.5rem; }
+  header label { max-width: 100%; min-width: 0; }
+  .revision-review, mb-test-message .panel { padding-block: 1rem; gap: .75rem; }
+  .revision-review details { padding: 0; border: 0; background: transparent; max-width: 100%; }
+  .revision-review summary { list-style-position: inside; cursor: pointer; }
+  .revision-review details[open] { flex-basis: 100%; }
+  .revision-message {
+    padding: 1rem 1.15rem;
+    background: var(--sk-surface-2);
+    border-left: .2rem solid var(--sk-primary);
+    border-radius: .4rem;
+    white-space: pre-wrap;
+    line-height: 1.65;
+  }
+  .revision-variable {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: .65rem;
+    padding: .7rem 0;
+    align-items: center;
+    border-bottom: 1px solid var(--sk-border);
+  }
+  .revision-variable span { text-align: end; }
+  fieldset[hidden] { display: none; }
+  .revision-toggle { justify-self: start; }
+  aside {
+    position: static;
+    padding: 1.25rem;
+    border: 1px solid var(--sk-border);
+    border-radius: var(--sk-radius-lg);
+    background: var(--sk-surface);
+  }
+  aside small { text-align: center; }
+  .revision-grant {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .55rem 1.25rem;
+    align-items: center;
+    justify-content: space-between;
+    padding: .85rem 1rem;
+    border-radius: .55rem;
+  }
+  .revision-grant:has(input:checked) { background: var(--sk-primary-soft); }
+  .revision-grant strong:empty, aside div:empty { display: none; }
+  .revision-grant details[open] { flex-basis: 100%; min-width: 0; }
+  .revision-stop { border-top: 1px solid var(--sk-border); padding-top: 1rem; }
+  @media (width >= 960px) {
+    .preview-jump { display: none; }
+    .split { grid-template-columns: minmax(0, 1fr) minmax(21rem, 37%); }
+  }
+  @media (width < 960px) {
+    .split { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (width < 540px) {
+    .revision-variable { grid-template-columns: 1fr 1fr; gap: .2rem; }
+    .revision-variable span { grid-column: 1 / -1; text-align: start; }
+    aside { padding: .8rem; }
+  }
+}

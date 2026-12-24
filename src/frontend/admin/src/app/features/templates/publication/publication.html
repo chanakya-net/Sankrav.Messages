@@ -5,7 +5,7 @@
     <div class="panel__head panel__head--divided">
       <div>
         <h2>Application access</h2>
-        <p class="panel__sub">{{ title(r) }}: {{ eligible() ? 'Ready to publish' : 'Publication requires approval in the selected category.' }}</p>
+        <p class="panel__sub">Revision {{ r.number }} · {{ eligible() ? 'Ready to publish' : 'Publication requires approval in the selected category.' }}</p>
       </div>
     </div>
     <div>Requests for this revision ·
@@ -14,12 +14,12 @@
     <small>Observed {{ time(impact.asOf) }}. Publishing changes future intake. Pinned work may finish.
       Withdrawal blocks all waiting revisions of this variant for the selected product. Committed sends cannot be recalled.</small>
     @for (row of rows(); track row.applicationId) {
-      <fieldset class="stack">
+      <fieldset class="revision-grant">
         <label class="actions">
           <input #box type="checkbox" name="app" [checked]="row.selected" (change)="row.selected = box.checked">
           {{ row.applicationId }} · {{ row.current ? 'v' + row.current : 'None' }} → v{{ r.number }} · {{ row.waiting }} waiting
         </label>
-        <small>{{ row.grant?.scheduleStatus }} {{ row.grant?.effective ? time(row.grant?.effective) : '' }}</small>
+        @if (row.grant?.scheduleStatus || row.grant?.effective) { <small>{{ row.grant?.scheduleStatus }} {{ row.grant?.effective ? time(row.grant?.effective) : '' }}</small> }
         @if (row.previous; as previous) {
           @if (row.diff.length) {
             <details>
@@ -28,8 +28,8 @@
                 <strong>{{ key }}</strong><pre>{{ previous[key] | json }} → {{ r.draft[key] | json }}</pre>
               }
             </details>
-          } @else { Same wording and schema }
-        } @else { No current revision }
+          } @else { <small>Same wording and schema</small> }
+        } @else { <small>No current revision</small> }
         <strong role="status">{{ row.result }}</strong>
       </fieldset>
     }
@@ -40,8 +40,15 @@
     <div class="actions">
       <button class="primary" id="publish" [disabled]="!eligible()" (click)="change('Publish', reason, when.value)">Publish selected</button>
       <button id="withdraw" (click)="change('Withdraw', reason)">Withdraw selected</button>
-      @if (!r.stop) { <button class="danger" id="disable" (click)="change('Disable', reason)">Disable revision</button> }
-      @if (r.stop !== 'Retired') { <button class="danger" id="retire" (click)="change('Retire', reason)">Retire revision</button> }
     </div>
+    @if (r.stop !== 'Retired') {
+      <div class="row revision-stop">
+        <div><h3>Revision controls</h3><small>These actions apply to the entire revision across applications.</small></div>
+        <div class="actions">
+          @if (!r.stop) { <button class="danger" id="disable" (click)="change('Disable', reason)">Disable revision</button> }
+          <button class="danger" id="retire" (click)="change('Retire', reason)">Retire revision</button>
+        </div>
+      </div>
+    }
   </div>
 </div>
