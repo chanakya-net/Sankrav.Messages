@@ -45,16 +45,19 @@ resource "azurerm_role_assignment" "service_secrets" {
 }
 
 # Records the approved settings, including those that only take effect at the
-# first release. A later edit therefore always shows up as an infrastructure
-# change. The pause lets Azure apply new vault access before the app needs it.
+# first release. A later edit therefore always shows up as an infrastructure change.
 resource "terraform_data" "service" {
-  for_each         = local.apps
-  input            = each.value
-  triggers_replace = sort(values(try(each.value.secrets, {})))
-  depends_on       = [azurerm_role_assignment.service_secrets]
+  for_each = local.apps
+  input    = each.value
+}
+
+# Lets Azure apply new vault access before the app needs it. Removing a secret does not wait.
+resource "terraform_data" "service_secret" {
+  for_each   = local.app_secrets
+  depends_on = [azurerm_role_assignment.service_secrets]
 
   provisioner "local-exec" {
-    command = length(try(each.value.secrets, {})) > 0 ? "sleep 120" : "true"
+    command = "sleep 120"
   }
 }
 
@@ -66,7 +69,7 @@ resource "azurerm_container_app" "service" {
   workload_profile_name        = "Consumption"
   revision_mode                = "Single"
   tags                         = local.tags
-  depends_on                   = [terraform_data.service]
+  depends_on                   = [terraform_data.service, terraform_data.service_secret]
 
   identity {
     type         = "UserAssigned"

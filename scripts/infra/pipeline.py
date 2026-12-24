@@ -338,7 +338,7 @@ def describe(item):
 def app_settings(item):
     """The settings of a new or edited app. services.json is public, so its values may be shown."""
     after = item['change']['after']
-    if item['type'] != 'terraform_data' or not after:
+    if not item['address'].startswith('terraform_data.service[') or not after:
         return []
     name = item['address'].split('"')[1]
     settings = json.dumps(read_services()[name].get('app', {}), indent=2)

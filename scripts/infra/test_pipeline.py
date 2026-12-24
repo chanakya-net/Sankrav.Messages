@@ -138,6 +138,15 @@ class InfrastructureTests(unittest.TestCase):
         self.assertIn('`tags.a`', line)
         self.assertNotIn('after', line)
 
+    def test_the_summary_shows_the_settings_of_a_changed_app(self):
+        services = {'reports': {'app': {'port': 8080}}}
+        with mock.patch.object(pipeline, 'read_services', return_value=services):
+            for address, shown in (('service["reports"]', True), ('service_secret["reports/key"]', False)):
+                item = change(None, {'input': {}}, ['create'], address=f'terraform_data.{address}')
+                self.assertEqual(shown, '"port": 8080' in '\n'.join(pipeline.app_settings(item)))
+            removed = change({'input': {}}, None, ['delete'], address='terraform_data.service["old"]')
+            self.assertEqual([], pipeline.app_settings(removed))
+
     def test_public_logs_hide_identifiers(self):
         text = pipeline.redact('id 0f5d79f2-1935-478f-ae6c-b0d340ea7786 from 10.82.0.4')
         self.assertEqual('id <id> from <ip>', text)

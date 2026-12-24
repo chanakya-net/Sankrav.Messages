@@ -73,7 +73,8 @@ run "new_app_waits_for_its_release" {
     condition = (
       keys(azurerm_role_assignment.service_secrets) == ["reports/reports-key"] &&
       azurerm_role_assignment.service_secrets["reports/reports-key"].role_definition_name == "Key Vault Secrets User" &&
-      terraform_data.service["reports"].input.database_role == "messaging_reports"
+      terraform_data.service["reports"].input.database_role == "messaging_reports" &&
+      keys(terraform_data.service_secret) == ["reports/reports-key"]
     )
     error_message = "A new app may read only the secrets it lists."
   }
