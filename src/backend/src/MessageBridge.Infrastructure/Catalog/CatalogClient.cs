@@ -137,7 +137,8 @@ public sealed partial class CatalogClient(HttpClient client, CatalogSettings set
         ArgumentNullException.ThrowIfNull(sender);
         if (sender.Mode != WhatsAppMode.MetaLive)
         {
-            return sender.Mode == WhatsAppMode.MetaTest && new WhatsAppOptionsValidator().Validate(null, sender).Succeeded;
+            return sender.Mode is WhatsAppMode.MetaTest or WhatsAppMode.MetaDev &&
+                new WhatsAppOptionsValidator().Validate(null, sender).Succeeded;
         }
         return sender.Live.Identified(sender) && sender.Live.CatalogToken is { Length: >= 32 } token &&
             !token.Any(char.IsWhiteSpace) && sender.TokenEnvironmentVariable != sender.Live.CatalogTokenVariable &&

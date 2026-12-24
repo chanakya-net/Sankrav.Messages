@@ -168,11 +168,35 @@ assert_workflow_contract_job() {
     'Workflow contract job must stay docker-free and read-only.'
 }
 
+assert_dev_federation_probe() {
+  local file="$1" probe triggers
+  probe="$(cat "$file")"
+  triggers="$(sed -n '/^on:$/,/^permissions:/p' "$file" | sed '/^$/d')"
+  [ "$triggers" = $'on:\n  workflow_dispatch:\npermissions: {}' ] ||
+    fail 'The Dev federation probe must be manual with no default permissions.'
+  grep -Fxq "    if: github.ref == 'refs/heads/main' && github.repository_id == '1290173233'" "$file" ||
+    fail 'The Dev federation probe must be restricted to main in the original repository.'
+  grep -Fxq '    environment: ${{ matrix.environment }}' "$file" ||
+    fail 'The Dev federation probe must use protected environments.'
+  [ "$(grep -E '^[[:space:]]+[^:]+: write' "$file")" = '      id-token: write' ] ||
+    fail 'Only the Dev probe job may request an OIDC token.'
+  [ "$(grep -Ec '^[[:space:]]+(- )?uses:' "$file")" = 1 ] ||
+    fail 'The Dev probe should only use Azure Login.'
+  assert_contains "$probe" '^        uses: azure/login@[0-9a-f]{40}([[:space:]]|$)' \
+    'The Dev probe must pin Azure Login.'
+  assert_contains "$probe" 'az storage blob list .*--auth-mode login' \
+    'The Dev probe must check workload state access using Entra.'
+  assert_absent "$probe" 'push: true|docker (login|push)|nuget push|tofu apply|az .* (create|delete|update|upload|set) ' \
+    'The Dev federation probe must not publish or deploy.'
+}
+
 [ -f "$WORKFLOW" ] || fail "Missing validation workflow: $WORKFLOW"
+assert_dev_federation_probe "$REPO_ROOT/.github/workflows/verify-dev-federation.yml"
 for workflow in "$REPO_ROOT"/.github/workflows/*.{yml,yaml}; do
   [ -f "$workflow" ] || continue
   case "${workflow##*/}" in
     _validation.yml|main-validation.yml|pr-validation.yml) ;;
+    verify-dev-federation.yml) continue ;; # Separate manual probe checked above.
     *) fail "Unexpected workflow in build-only CI: $workflow" ;;
   esac
   if grep -Eq '^[[:space:]]*(environment:|push: true|[^:]+: write$)|azure/login|docker/login-action|dotnet nuget push' "$workflow"; then

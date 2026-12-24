@@ -10,7 +10,7 @@ Sankrav Messages is a messaging service for products that need to send WhatsApp 
 - **Operations:** dashboard reporting, application and budget controls, and delivery monitoring.
 - **Operator access:** sign-in and MFA through Sankrav Identity, with locally controlled Admin and Template Manager permissions and invitations.
 
-WhatsApp delivery supports disabled, simulated and allowlisted MetaTest modes; MetaLive remains locked. Email delivery is simulated. The local simulation does not send real WhatsApp messages.
+WhatsApp supports disabled, simulated, single-recipient MetaTest and application-scoped MetaDev modes. MetaLive remains locked by default. Email delivery is simulated. The local simulation does not send real WhatsApp messages.
 
 ## Dependencies
 
@@ -121,6 +121,102 @@ DOTNET_ENVIRONMENT=Test dotnet test src/backend/tests/MessageBridge.IntegrationT
 The category journey runs with `(cd src/frontend && node tests/browser/categories.mjs)` against the isolated local simulation. It uses the same approved synthetic account and certificate settings as `tests/browser/identity-sign-in.mjs`. It creates, reviews and retires synthetic revisions and refuses to run against MetaTest.
 
 The Playwright UI suite uses mocked API responses and requires Playwright Chromium; install it with `(cd src/frontend && bun x playwright install chromium)`. Integration tests start isolated PostgreSQL and RabbitMQ containers and require Docker. For coverage and architecture checks run `bash eng/verify-coverage.sh`, `python3 scripts/quality/dependencies.py`, `python3 -B scripts/quality/test_dependencies.py` and `bash scripts/quality/test-analyzer.sh`.
+
+## Preview the Azure Dev bootstrap
+
+Use OpenTofu 1.9 or newer, Azure CLI and jq. Sign in to the tenant for the
+target you want to inspect. The accounts can have different usernames.
+From the repository root, run either command independently.
+
+```sh
+scripts/infra/plan-dev-bootstrap.sh rabbitmq
+scripts/infra/plan-dev-bootstrap.sh messaging
+```
+
+| Target | Subscription | Resource group |
+| --- | --- | --- |
+| `rabbitmq` | Visual Studio Professional | `Sankrav-dev-RabbitMQ` |
+| `messaging` | POC Deployments | `Sankrav-dev-Messaging` |
+
+The script checks the selected subscription against Azure, leaves the CLI
+default unchanged and produces an unsaved plan. Each root under
+`.tofu/bootstrap/` uses its own Azure Blob backend and the signed-in operator's
+Entra credentials. The backend selects the subscription, while the provider
+checks the tenant and subscription together. The parent bootstrap and the older
+shared and Dev roots describe a separate deployment. Keep their state isolated.
+
+The existing Dev groups each contain one versioned storage account with
+private `bootstrap` and `workload` containers. The bootstrap operator has
+Storage Blob Data Contributor on that account. The bootstrap state key is
+`bootstrap/dev.tfstate`. If state is missing or the group does not match,
+stop and verify the subscription, backend and blob versions before recovery.
+Never start over with an empty state for an existing group. This preview does
+not deploy a VM, configure DNS or apply changes.
+
+To test the subscription guards locally without Azure credentials, run
+
+```sh
+tofu -chdir=.tofu/modules/dev-foundation init -backend=false -lockfile=readonly
+tofu -chdir=.tofu/modules/dev-foundation test
+```
+
+### GitHub federation
+
+Each target has two environment-bound identities. The `dev-rabbitmq-plan` and
+`dev-messaging-plan` environments use read-only access. The `dev-rabbitmq` and
+`dev-messaging` environments can update their respective workloads. Each accepts
+only the `main` branch and requires owner review. The operator manages the
+bootstrap state and IAM independently. Keep the immutable subject prefix in
+`.tofu/modules/dev-foundation/federation.tf` aligned with GitHub when renaming
+or transferring this repository.
+
+Each environment supplies `DEV_AZURE_TENANT_ID`, `DEV_AZURE_SUBSCRIPTION_ID`,
+`DEV_AZURE_CLIENT_ID` and `DEV_STATE_STORAGE_ACCOUNT`. Once the workflow is on
+main, manually run **Verify Azure Dev federation** to test token exchange, the
+expected resource group, managed identity and workload container. It does not
+read blob contents or deploy resources.
+
+### Azure Dev messaging
+
+**MetaDev sends real WhatsApp messages.** The Azure deployment uses a dedicated
+sender and an application allowlist. Each product selects opted-in recipients.
+Use application-only commands with an approved template revision, consent and
+transaction references. Check consent, suppression, rate and budget settings
+before enabling any publisher. Local Compose keeps its existing defaults.
+
+The workload root is `.tofu/envs/dev/messaging`. The Common database owner
+provisions `sankrav_messaging` and the required network access separately.
+Use the database bootstrap in `scripts/db/bootstrap-dev-messaging.sql` and
+run the migration job before starting the application. The Dev deployment
+references Key Vault secrets by name. Import Meta credentials interactively
+with `python3 scripts/infra/enter-meta-dev.py` in a private terminal. Verify
+removal of the temporary vault role after an interrupted import.
+
+Configure DNS and managed certificates for the dashboard and the Identity
+receiver. Follow the [hosted Identity procedure](eng/identity-publisher.md)
+with the product, client and workload from `admin.tf`. The verification account
+uses `identity-approve-test`. Grant permanent operator access separately.
+Configure the Meta callback on the dashboard host at `/webhooks/whatsapp`
+and verify signed callbacks before sending. Broker acceptance alone does
+not prove delivery.
+
+### Dev RabbitMQ
+
+See [RabbitMQ operations](scripts/infra/rabbitmq/README.md) for the independent
+VM workload, certificate renewal, access boundaries and the recovery check.
+
+For a new RabbitMQ 4.4+ deployment set
+`MessageBridge__TransportRetry__UseQuorumRedelivery=true` on the Worker and
+keep `MessageBridge__Topology__Durable=true`. The automatically registered
+consumers use quorum queues and RabbitMQ's native delivery timestamp. Existing
+retry counts, intervals and error queues still apply. The separately managed
+utility dispatch routes keep their existing database-backed recovery.
+
+Use a fresh environment prefix or migrate the queues before switching modes.
+RabbitMQ cannot change the type of an existing classic queue in place.
+Existing local Compose deployments retain the legacy plugin mode by default.
+The integration suite runs against the same RabbitMQ 4.4.2 image as the VM
+without installing the delayed exchange plugin.
 
 ## Repository layout
 

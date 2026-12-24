@@ -418,6 +418,7 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
     {
         var message = new WhatsAppMessage(c.MessageId, c.PhoneNumber, claim.Revision!.ProviderName, c.LanguageCode,
             null, c.CorrelationId, c.RequestedAtUtc.ToDateTimeOffset(), attempt.CallbackReference);
+        template = LivePolicy.AfterAuthorization(settings, c, message, template);
         var receipt = await Reporting.OperationsMetrics.SubmitAsync(submit, message, attempt, template, claim.Record, token);
         return await RecordAsync(claim, attempt, receipt, c);
     }

@@ -45,6 +45,15 @@ public sealed class CatalogSettings
         {
             throw new InvalidOperationException("Invalid utility freshness or size limits.");
         }
+        if (settings.Sender.Mode == WhatsAppMode.MetaDev &&
+            (settings.Environment != "dev" || !settings.Rules.Enabled || settings.Rules.MigrationApplication != null ||
+             settings.Bindings.Count != 0 || !Contracts.V2.UtilityWire.ValidId(settings.Rules.Notice) ||
+             settings.Sender.DigestKey is not { Length: >= 32 } ||
+             settings.Rules.ConsentDays is < 1 or > 36500 || settings.Rules.SenderPerSecond <= 0 ||
+             settings.Rules.RecipientPerMinute <= 0))
+        {
+            throw new InvalidOperationException("Dev Meta requires governed application-only routes and explicit consent controls.");
+        }
         if (settings.Sender.Mode == WhatsAppMode.MetaLive && (settings.Environment != "production" ||
             !settings.Rules.Enabled || settings.Rules.MigrationApplication != null || !settings.Sender.Live.Identified(settings.Sender)))
         {

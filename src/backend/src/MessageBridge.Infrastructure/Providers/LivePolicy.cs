@@ -36,8 +36,20 @@ public sealed class LivePolicy
     internal bool Open => Enabled && UtilityWire.ValidId(Release) &&
         Environment.GetEnvironmentVariable("MESSAGEBRIDGE_LIVE_RELEASE") == Release;
 
+    // Called only after the governed attempt, template and dispatch have committed.
+    internal static object AfterAuthorization(CatalogSettings settings, SendUtilityCommand command,
+        Application.Providers.WhatsAppMessage message, object template) =>
+        settings.Sender.Mode == WhatsAppMode.MetaDev && settings.Environment == "dev" && settings.Rules.Enabled &&
+        command.ApplicationOnly && command.MessageId == message.MessageId && command.PhoneNumber == message.RecipientPhoneNumber
+            ? new GovernedDevTemplate(message, template, command.ApplicationId) : template;
+
     internal static bool Allowed(CatalogSettings settings, SendUtilityCommand c, Guid revision) => settings.Simulation ||
         (settings.Sender.Mode == WhatsAppMode.MetaLive && settings.Sender.Live.Permits(settings, c, revision)) ||
+        (settings.Sender.Mode == WhatsAppMode.MetaDev && settings.Environment == "dev" && settings.Rules.Enabled &&
+            c.ApplicationOnly && c.TenantId.Length == 0 && settings.Sender.DevApplications.Contains(c.ApplicationId) &&
+            revision != Guid.Empty && c.HasTemplateRevision && c.TemplateRevision > 0 &&
+            UtilityWire.ValidId(c.ConsentRef) && UtilityWire.ValidId(c.TransactionRef) &&
+            new WhatsAppOptionsValidator().Validate(null, settings.Sender).Succeeded) ||
         (settings.Sender.Mode == WhatsAppMode.MetaTest && c.PhoneNumber == settings.Sender.AllowedTestRecipient &&
             new WhatsAppOptionsValidator().Validate(null, settings.Sender).Succeeded);
 

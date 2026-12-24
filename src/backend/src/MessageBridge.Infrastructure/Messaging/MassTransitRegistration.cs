@@ -21,6 +21,7 @@ public static class MassTransitRegistration
         var topologyOptions = configuration.GetSection(MessageBridgeTopologyOptions.SectionName)
             .Get<MessageBridgeTopologyOptions>() ?? new MessageBridgeTopologyOptions();
 
+        var nativeDelay = configuration.GetValue<bool>(TransportRetryOptions.SectionName + ":UseQuorumRedelivery");
         var utility = Catalog.CatalogSettings.Load(configuration);
         Delivery.ApplicationRoutes.Register(services, configuration, utility, true);
         Delivery.UtilityRoutes.Register(services, utility);
@@ -28,6 +29,11 @@ public static class MassTransitRegistration
         services.AddMassTransit(bus =>
         {
             ConfigureConsumers(bus, topologyOptions);
+            if (!nativeDelay)
+            {
+                bus.AddDelayedMessageScheduler();
+            }
+
             bus.UsingRabbitMq((ctx, cfg) =>
             {
                 ConfigureHost(ctx.GetRequiredService<IOptions<RabbitMqOptions>>().Value, cfg);
@@ -40,7 +46,11 @@ public static class MassTransitRegistration
                         m.SetEntityName(topologyOptions.ExchangeName(nameof(SendEmailConfirmationCommand))));
                 }
 
-                cfg.UseDelayedMessageScheduler();
+                if (!nativeDelay)
+                {
+                    cfg.UseDelayedMessageScheduler();
+                }
+
                 Delivery.UtilityRoutes.Configure(cfg, ctx, utility, topologyOptions.EnvironmentPrefix);
                 cfg.ConfigureEndpoints(ctx);
             });
@@ -91,7 +101,6 @@ public static class MassTransitRegistration
             new KebabCaseEndpointNameFormatter(
                 topologyOptions.EnvironmentPrefix,
                 includeNamespace: false));
-        bus.AddDelayedMessageScheduler();
         bus.AddConsumer<SendWhatsAppMessageConsumer>();
         bus.AddConsumer<SendEmailConfirmationConsumer>();
         bus.AddConsumer<SendWhatsAppMessageFaultConsumer>();
@@ -102,8 +111,22 @@ public static class MassTransitRegistration
 
             cfg.Durable = topologyOptions.Durable;
             cfg.AutoDelete = false;
-            cfg.UseDelayedRedelivery(redelivery =>
-                redelivery.Intervals(retryOptions.EffectiveDelayedRedeliveryIntervals));
+            if (retryOptions.UseQuorumRedelivery)
+            {
+                if (!topologyOptions.Durable)
+                {
+                    throw new InvalidOperationException("Quorum redelivery requires durable queues.");
+                }
+
+                cfg.SetQuorumQueue();
+                QuorumRedeliveryObserver.Configure(cfg, retryOptions.EffectiveDelayedRedeliveryIntervals);
+            }
+            else
+            {
+                cfg.UseDelayedRedelivery(redelivery =>
+                    redelivery.Intervals(retryOptions.EffectiveDelayedRedeliveryIntervals));
+            }
+
             cfg.UseMessageRetry(retry => retry.Immediate(retryOptions.ImmediateRetryCount));
         });
     }

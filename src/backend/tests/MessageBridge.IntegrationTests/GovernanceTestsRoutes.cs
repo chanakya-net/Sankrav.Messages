@@ -146,8 +146,8 @@ public sealed class GovernanceTestsRoutes(IntegrationEnvironmentFixture fixture)
         var queue = prefix + "-delivery-" + app;
         await topology.ExchangeDeclareAsync(own, ExchangeType.Fanout);
         await topology.ExchangeDeclareAsync(foreign, ExchangeType.Fanout);
-        await topology.QueueDeclareAsync(queue, false, false, false);
-        await topology.QueueDeclareAsync(prefix + "-delivery-" + other, false, false, false);
+        await topology.QueueDeclareAsync(queue, durable: true, exclusive: false, autoDelete: false);
+        await topology.QueueDeclareAsync(prefix + "-delivery-" + other, durable: true, exclusive: false, autoDelete: false);
         await topology.QueueBindAsync(queue, own, "");
         var producer = new ConnectionFactory { Uri = uri, UserName = user, Password = password, AutomaticRecoveryEnabled = false };
         await using var connection = await producer.CreateConnectionAsync();

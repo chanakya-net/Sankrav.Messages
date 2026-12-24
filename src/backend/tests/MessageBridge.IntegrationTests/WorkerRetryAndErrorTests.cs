@@ -151,7 +151,13 @@ public sealed class WorkerRetryAndErrorTests(IntegrationEnvironmentFixture fixtu
 
         await harness.WaitForQueueDepthAsync("send-whats-app-message_error", 1);
         await harness.AssertQueueDepthRemainsAsync("send-whats-app-message_error", 1, 1.Seconds());
-        bus.GetAttemptCount(messageId).ShouldBe(16);
+        var attempts = bus.GetAttempts(messageId);
+        attempts.Count.ShouldBe(16);
+        // Each group has the first delivery and three immediate attempts.
+        // The broker must honor each interval, including forwarded headers.
+        (attempts[4] - attempts[3]).ShouldBeGreaterThanOrEqualTo(130.Milliseconds());
+        (attempts[8] - attempts[7]).ShouldBeGreaterThanOrEqualTo(280.Milliseconds());
+        (attempts[12] - attempts[11]).ShouldBeGreaterThanOrEqualTo(430.Milliseconds());
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000",
@@ -167,7 +173,7 @@ public sealed class WorkerRetryAndErrorTests(IntegrationEnvironmentFixture fixtu
             var connectionString = database.DbContext.Database.GetConnectionString()!;
 
             var environmentPrefix = IntegrationEnvironmentFixture.CreateUniqueTopologyPrefix();
-            var settings = IntegrationEnvironmentFixture.CreateDatabaseSettings(connectionString);
+            var settings = IntegrationEnvironmentFixture.CreateWorkerSettings(connectionString);
             settings.Add("RabbitMq:ConnectionString", fixture.GetRabbitMqConnectionString());
             settings.Add("MessageBridge:Topology:EnvironmentPrefix", environmentPrefix);
             settings.Add("MessageBridge:TransportRetry:ImmediateRetryCount", "3");

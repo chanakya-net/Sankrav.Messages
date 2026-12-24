@@ -293,7 +293,7 @@ public sealed class WorkerHealthIntegrationTests(IntegrationEnvironmentFixture f
             string postgres,
             string rabbitMq)
         {
-            var settings = IntegrationEnvironmentFixture.CreateDatabaseSettings(postgres);
+            var settings = IntegrationEnvironmentFixture.CreateWorkerSettings(postgres);
             settings.Add("RabbitMq:ConnectionString", rabbitMq);
             settings.Add(
                 "MessageBridge:Topology:EnvironmentPrefix",

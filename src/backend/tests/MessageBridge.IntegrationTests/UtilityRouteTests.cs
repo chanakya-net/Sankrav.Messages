@@ -211,7 +211,7 @@ internal sealed class UtilityHost(IntegrationEnvironmentFixture fixture)
     internal IHost Configure(string app, string prefix, string variable, string connection, bool governed = false)
     {
         var builder = Host.CreateApplicationBuilder();
-        var values = IntegrationEnvironmentFixture.CreateDatabaseSettings(connection);
+        var values = IntegrationEnvironmentFixture.CreateWorkerSettings(connection);
         values.Add("RabbitMq:ConnectionString", fixture.GetRabbitMqConnectionString());
         values.Add("MessageBridge:Topology:EnvironmentPrefix", prefix);
         values.Add("MessageBridge:WhatsApp:Mode", "Simulated");

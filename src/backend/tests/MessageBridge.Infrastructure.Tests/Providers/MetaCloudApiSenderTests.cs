@@ -177,6 +177,55 @@ public sealed class MetaCloudApiSenderTests : IDisposable
     }
 
     [Fact]
+    public async Task Real_dev_requires_a_governed_application_and_the_exact_authorized_message()
+    {
+        using var handler = new FakeHttp(200, """{"messages":[{"id":"accepted-id"}]}""");
+        using var client = new HttpClient(handler);
+        var sender = new MetaCloudApiSender(client, Options.Create(_settings));
+        _settings.Mode = WhatsAppMode.MetaDev;
+        _settings.AllowedTestRecipient = "";
+        _settings.AllowedTestSenderId = "";
+        _settings.DevApplications = ["retail", "sankrav-garage"];
+        var settings = new Infrastructure.Catalog.CatalogSettings { Sender = _settings, Environment = "dev" };
+        var c = new Contracts.V2.SendUtilityCommand
+        {
+            ApplicationId = "retail",
+            ApplicationOnly = true,
+            MessageId = _message.MessageId,
+            PhoneNumber = _message.RecipientPhoneNumber,
+            ConsentRef = "consent",
+            TransactionRef = "invoice",
+            TemplateRevision = 1
+        };
+        var revision = Guid.NewGuid();
+        object template = new { name = "receipt" };
+        LivePolicy.Allowed(settings, c, revision).ShouldBeFalse();
+        settings.Rules.Enabled = true;
+        LivePolicy.Allowed(settings, c, revision).ShouldBeTrue();
+        var approved = LivePolicy.AfterAuthorization(settings, c, _message, template);
+        (await sender.SendAsync(_message, "test")).Outcome.ShouldBe(WhatsAppOutcome.Blocked);
+        (await sender.SubmitAsync(_message, template, default)).Outcome.ShouldBe(WhatsAppOutcome.Blocked);
+        var other = _message with { RecipientPhoneNumber = "+14155552672" };
+        (await sender.SubmitAsync(other, approved, default)).Outcome.ShouldBe(WhatsAppOutcome.Blocked);
+        handler.Count.ShouldBe(0);
+        (await sender.SubmitAsync(_message, approved, default)).Outcome.ShouldBe(WhatsAppOutcome.Accepted);
+        c.PhoneNumber = other.RecipientPhoneNumber;
+        c.ApplicationId = "sankrav-garage";
+        LivePolicy.Allowed(settings, c, revision).ShouldBeTrue();
+        var second = LivePolicy.AfterAuthorization(settings, c, other, template);
+        (await sender.SubmitAsync(other, second, default)).Outcome.ShouldBe(WhatsAppOutcome.Accepted);
+        handler.Count.ShouldBe(2);
+        c.ApplicationId = "unapproved";
+        LivePolicy.Allowed(settings, c, revision).ShouldBeFalse();
+        c.ApplicationId = "retail";
+        c.ConsentRef = "";
+        LivePolicy.Allowed(settings, c, revision).ShouldBeFalse();
+        c.ConsentRef = "grant";
+        settings.Environment = "production";
+        LivePolicy.Allowed(settings, c, revision).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Live_submission_requires_open_release_credentials_callback_and_current_message_approval()
     {
         using var handler = new FakeHttp(200, """{"messages":[{"id":"receipt-id"}]}""");

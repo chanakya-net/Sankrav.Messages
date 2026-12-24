@@ -31,6 +31,10 @@ internal sealed partial class DeliveryApi(MessageBridgeDbContext db, TemplateCat
         {
             return scoped.Where(d => d.Policy == "MetaLive" && d.Governed && !d.Legacy);
         }
+        if (settings.Sender.Mode == Infrastructure.Providers.WhatsAppMode.MetaDev)
+        {
+            return scoped.Where(d => d.Policy == "MetaDev" && d.Governed && !d.Legacy && d.CredentialVersion != null);
+        }
         if (settings.Simulation)
         {
             return scoped.Where(d => d.Policy == "Simulated");

@@ -1,0 +1,29 @@
+$ErrorActionPreference = "Stop"
+$resource = "https://management.azure.com"
+$identity = Invoke-RestMethod -Method Get -Uri "$($env:IDENTITY_ENDPOINT)?resource=$resource/" -Headers @{
+    "X-IDENTITY-HEADER" = $env:IDENTITY_HEADER
+    "Metadata" = "true"
+}
+if (!$identity.access_token) { throw "Automation managed identity is unavailable" }
+$headers = @{ Authorization = "Bearer $($identity.access_token)" }
+$vm = "$resource${vm_id}"
+$method = "${method}"
+$goal = "PowerState/${goal}"
+
+function Get-BrokerPower {
+    $view = Invoke-RestMethod -Method Get -Headers $headers -Uri "$vm/instanceView?api-version=2024-11-01"
+    return ($view.statuses | Where-Object { $_.code -like 'PowerState/*' }).code
+}
+
+if ((Get-BrokerPower) -ne $goal) {
+    # Use normal guest shutdown so systemd can stop RabbitMQ gracefully.
+    Invoke-RestMethod -Method Post -Headers $headers -Uri "$vm/${method}?api-version=2024-11-01" | Out-Null
+}
+for ($i=0; $i -lt 50; $i++) {
+    if ((Get-BrokerPower) -eq $goal) {
+        Write-Output "vm-rabbitmq-dev reached $goal"
+        return
+    }
+    Start-Sleep -Seconds 10
+}
+throw "RabbitMQ VM failed to reach $goal after $method"

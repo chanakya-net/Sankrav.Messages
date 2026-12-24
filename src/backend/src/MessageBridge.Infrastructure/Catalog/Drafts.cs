@@ -152,7 +152,8 @@ public sealed partial class TemplateCatalog
         if (submit)
         {
             Check(r.Status == "Draft" && (settings.Simulation ||
-                (settings.Sender.Mode is Providers.WhatsAppMode.MetaTest or Providers.WhatsAppMode.MetaLive && settings.ProviderWrites)));
+                (settings.ProviderWrites && settings.Sender.Mode is Providers.WhatsAppMode.MetaTest or
+                    Providers.WhatsAppMode.MetaDev or Providers.WhatsAppMode.MetaLive)));
             Validate(await InspectAsync(r.Draft, r.Sample != null), true);
             r.Status = "Submitting";
             r.Version++;

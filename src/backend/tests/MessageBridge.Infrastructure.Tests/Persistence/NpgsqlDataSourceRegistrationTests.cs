@@ -47,7 +47,7 @@ public sealed class NpgsqlDataSourceRegistrationTests
         NpgsqlDataSourceFactory.FailureRefreshInterval.ShouldBe(TimeSpan.FromSeconds(5));
         NpgsqlDataSourceFactory.CreateDefaultAzureCredentialOptions(options)
             .ManagedIdentityClientId.ShouldBe("identity-client-id");
-        dataSource.ConnectionString.ShouldContain("SSL Mode=Require");
+        new NpgsqlConnectionStringBuilder(dataSource.ConnectionString).SslMode.ShouldBe(SslMode.VerifyFull);
         dataSource.ConnectionString.ShouldNotContain("Password", Case.Insensitive);
     }
 

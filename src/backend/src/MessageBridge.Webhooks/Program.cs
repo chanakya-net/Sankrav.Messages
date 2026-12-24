@@ -38,12 +38,18 @@ internal sealed class Callbacks(CatalogSettings settings, string secret, string 
     {
         var config = builder.Configuration;
         var settings = CatalogSettings.Load(config);
+        if (settings.Sender.Mode == MessageBridge.Infrastructure.Providers.WhatsAppMode.MetaDev &&
+            (config.GetValue<bool>("Webhook:LocalHttp") || settings.Sender.GraphVersion != "v25.0"))
+        {
+            throw new InvalidOperationException("Dev Meta callbacks require the hosted TLS ingress.");
+        }
         var secret = config["Webhook:Secret"];
         var verify = config["Webhook:Token"];
         if (string.IsNullOrWhiteSpace(secret) || string.IsNullOrWhiteSpace(verify) || secret == verify ||
             string.IsNullOrWhiteSpace(settings.Sender.PhoneNumberId) || string.IsNullOrWhiteSpace(settings.Sender.WabaId) ||
             settings.Sender.Mode is not (MessageBridge.Infrastructure.Providers.WhatsAppMode.MetaTest or
-                MessageBridge.Infrastructure.Providers.WhatsAppMode.MetaLive))
+                MessageBridge.Infrastructure.Providers.WhatsAppMode.MetaLive or
+                MessageBridge.Infrastructure.Providers.WhatsAppMode.MetaDev))
         {
             throw new InvalidOperationException("Configure separate webhook secrets and a dedicated account and sender.");
         }
