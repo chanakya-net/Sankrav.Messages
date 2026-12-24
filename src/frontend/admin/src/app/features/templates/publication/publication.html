@@ -1,54 +1,97 @@
 @let r = saved().revision;
 @let impact = saved().impact;
-<div class="stack">
-  <div class="panel stack">
-    <div class="panel__head panel__head--divided">
-      <div>
-        <h2>Application access</h2>
-        <p class="panel__sub">Revision {{ r.number }} · {{ eligible() ? 'Ready to publish' : 'Publication requires approval in the selected category.' }}</p>
-      </div>
-    </div>
-    <div>Requests for this revision ·
-      @for (usage of impact.usage; track $index) { {{ usage.applicationId }} {{ usage.state }} {{ usage.count }} } @empty { None }
-    </div>
-    <small>Observed {{ time(impact.asOf) }}. Publishing changes future intake. Pinned work may finish.
-      Withdrawal blocks all waiting revisions of this variant for the selected product. Committed sends cannot be recalled.</small>
-    @for (row of rows(); track row.applicationId) {
-      <fieldset class="revision-grant">
-        <label class="actions">
-          <input #box type="checkbox" name="app" [checked]="row.selected" (change)="row.selected = box.checked">
-          {{ row.applicationId }} · {{ row.current ? 'v' + row.current : 'None' }} → v{{ r.number }} · {{ row.waiting }} waiting
-        </label>
-        @if (row.grant?.scheduleStatus || row.grant?.effective) { <small>{{ row.grant?.scheduleStatus }} {{ row.grant?.effective ? time(row.grant?.effective) : '' }}</small> }
-        @if (row.previous; as previous) {
-          @if (row.diff.length) {
-            <details>
-              <summary>Changes: {{ row.diff.join(', ') }}</summary>
-              @for (key of row.diff; track key) {
-                <strong>{{ key }}</strong><pre>{{ previous[key] | json }} → {{ r.draft[key] | json }}</pre>
-              }
-            </details>
-          } @else { <small>Same wording and schema</small> }
-        } @else { <small>No current revision</small> }
-        <strong role="status">{{ row.result }}</strong>
-      </fieldset>
-    }
-    <div class="grid">
-      <label>Reason · no customer data<input #reason id="reason" maxlength="160"></label>
-      <label>Publish at · local time, blank for now<input #when type="datetime-local" id="when"></label>
-    </div>
-    <div class="actions">
-      <button class="primary" id="publish" [disabled]="!eligible()" (click)="change('Publish', reason, when.value)">Publish selected</button>
-      <button id="withdraw" (click)="change('Withdraw', reason)">Withdraw selected</button>
-    </div>
-    @if (r.stop !== 'Retired') {
-      <div class="row revision-stop">
-        <div><h3>Revision controls</h3><small>These actions apply to the entire revision across applications.</small></div>
-        <div class="actions">
-          @if (!r.stop) { <button class="danger" id="disable" (click)="change('Disable', reason)">Disable revision</button> }
-          <button class="danger" id="retire" (click)="change('Retire', reason)">Retire revision</button>
-        </div>
-      </div>
-    }
+@let ready = eligible();
+<section class="panel stack access-panel">
+  <div class="row">
+    <h2 class="access-title"><svg lucideLayoutGrid [size]="18" aria-hidden="true" /> Application access</h2>
+    <span class="pill" [class.good]="ready" [class.warn]="!ready">
+      Revision {{ r.number }} · {{ ready ? 'Ready to publish' : 'Publishing unavailable' }}
+    </span>
   </div>
-</div>
+  @if (!ready) {
+    <small>Publishing requires an active revision with up-to-date approval in the selected category.</small>
+  }
+  <div class="access-columns">
+    <div class="stack access-targets">
+      <div class="row">
+        <h3>Applications</h3>
+        <small role="status">{{ selectedCount() }} of {{ rows().length }} selected</small>
+      </div>
+      <div class="access-list">
+        @for (row of rows(); track row.applicationId) {
+          @let current = row.grant ? row.grant.current === r.id : row.current === r.number;
+          @let published = row.grant ? !!row.grant.current : !!row.current;
+          <div class="access-entry" [class.chosen]="row.selected">
+            <label>
+              <input #box type="checkbox" name="app" [checked]="row.selected" (change)="select(row, box.checked)">
+              <span>{{ row.applicationId }}<span class="sr-only"> · Select application</span></span>
+              <span class="pill" [class.good]="current">
+                @if (current) { Using v{{ r.number }} }
+                @else if (published) { {{ row.current ? 'v' + row.current : 'Published' }} → v{{ r.number }} }
+                @else { Unpublished }
+              </span>
+            </label>
+            <div class="access-info">
+              @if (row.enabled === false) { <span class="pill warn">Paused</span> }
+              @if (row.waiting !== undefined) { <small>{{ row.waiting }} waiting</small> }
+              @if (row.grant?.scheduled || row.grant?.scheduleStatus || row.grant?.effective) {
+                <small>{{ row.grant?.scheduleStatus || 'Scheduled' }}
+                  @if (row.grant?.scheduled === r.id) { · v{{ r.number }} }
+                  @if (row.grant?.effective) { · {{ time(row.grant?.effective) }} }
+                </small>
+              }
+              @if (!current && published && row.previous; as previous) {
+                @if (row.diff.length) {
+                  <details>
+                    <summary>Compare changes ({{ row.diff.length }})</summary>
+                    @for (key of row.diff; track key) {
+                      <strong>{{ key }}</strong><pre>{{ previous[key] | json }} → {{ r.draft[key] | json }}</pre>
+                    }
+                  </details>
+                } @else { <small>Same wording and schema</small> }
+              }
+              <strong role="status">{{ row.result }}</strong>
+            </div>
+          </div>
+        } @empty { <p>No applications available.</p> }
+      </div>
+      <div class="row">
+        @if (impact.usage?.length) {
+          <details>
+            <summary>Requests for this revision</summary>
+            @for (usage of impact.usage; track $index) {
+              <div>{{ usage.applicationId }} · {{ usage.state }} · {{ usage.count }}</div>
+            }
+          </details>
+        } @else { <small>No requests for this revision</small> }
+        <small>Updated {{ time(impact.asOf) }}</small>
+      </div>
+    </div>
+    <div class="stack access-change">
+      <h3 class="access-title"><svg lucideCalendarClock [size]="17" aria-hidden="true" /> Access changes</h3>
+      <label>Reason for change
+        <input #reason id="reason" required maxlength="160" placeholder="Do not include customer data">
+      </label>
+      <label>Publish at (optional)
+        <input #when type="datetime-local" id="when" aria-describedby="schedule-help">
+      </label>
+      <small id="schedule-help">Leave blank to publish now or choose a local time. Withdrawal is immediate.</small>
+      <div class="actions">
+        <button class="primary" id="publish" [disabled]="!ready" (click)="change('Publish', reason, when.value)">Publish selected</button>
+        <button id="withdraw" (click)="change('Withdraw', reason)">Withdraw selected</button>
+      </div>
+    </div>
+  </div>
+  @if (r.stop !== 'Retired') {
+    <div class="row revision-stop">
+      <div>
+        <h3 class="access-title"><svg lucideShieldAlert [size]="17" aria-hidden="true" /> Revision controls</h3>
+        <small>Applies to all applications, regardless of selection. Enter a reason above.</small>
+      </div>
+      <div class="actions">
+        @if (!r.stop) { <button class="danger" id="disable" (click)="change('Disable', reason)">Disable revision</button> }
+        <button class="danger" id="retire" (click)="change('Retire', reason)">Retire revision</button>
+      </div>
+    </div>
+  }
+</section>

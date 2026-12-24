@@ -37,19 +37,7 @@
     background: var(--sk-surface);
   }
   aside small { text-align: center; }
-  .revision-grant {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .55rem 1.25rem;
-    align-items: center;
-    justify-content: space-between;
-    padding: .85rem 1rem;
-    border-radius: .55rem;
-  }
-  .revision-grant:has(input:checked) { background: var(--sk-primary-soft); }
-  .revision-grant strong:empty, aside div:empty { display: none; }
-  .revision-grant details[open] { flex-basis: 100%; min-width: 0; }
-  .revision-stop { border-top: 1px solid var(--sk-border); padding-top: 1rem; }
+  aside div:empty { display: none; }
   @media (width >= 960px) {
     .preview-jump { display: none; }
     .split { grid-template-columns: minmax(0, 1fr) minmax(21rem, 37%); }
