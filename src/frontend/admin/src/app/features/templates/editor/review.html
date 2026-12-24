@@ -8,7 +8,12 @@
       <span class="pill" [class.warn]="stale() || rejected || !!r.stop" [class.good]="!stale() && !r.stop && r.status === 'Approved'">
         {{ r.stop || r.status }}{{ stale() ? ', Stale' : '' }}
       </span>
-      @if (r.category) { <span [class.warn]="r.category !== r.draft.category">Provider category · {{ r.category }}</span> }
+      @if (r.category) {
+        @let mismatch = r.category !== r.draft.category;
+        <span [class.pill]="mismatch" [class.warn]="mismatch">
+          Provider category · {{ r.category }} @if (mismatch) { (differs from template) }
+        </span>
+      }
       @if (r.reason && r.reason !== 'NONE') { <span>{{ r.reason }}</span> }
       @if (r.eligible !== undefined) { <small>{{ r.eligible && !stale() ? 'Eligible for publication' : 'Not ready for publication' }}</small> }
       <small>Last sync {{ time(r.observed) }}</small>

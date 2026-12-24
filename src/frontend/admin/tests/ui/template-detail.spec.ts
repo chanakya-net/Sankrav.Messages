@@ -45,3 +45,12 @@ for (const operation of [null, { kind: 'Sync', state: 'Done', error: 'Refresh fa
     if (operation) await expect(page.locator('#review')).toContainText(operation.error);
   });
 }
+
+test('a provider category mismatch has a visible warning and blocks publication', async ({ page }) => {
+  await page.route('**' + path, route => route.fulfill({ json: {
+    revision: { ...revision, category: 'MARKETING' }, operation: null, issues: [],
+  } }));
+  await page.goto('/templates?revision=' + id);
+  await expect(page.locator('#review .pill.warn')).toContainText('Provider category · MARKETING (differs from template)');
+  await expect(page.locator('#publish')).toBeDisabled();
+});
