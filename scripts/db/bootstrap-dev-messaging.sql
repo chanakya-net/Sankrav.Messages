@@ -63,14 +63,11 @@ SET LOCAL ROLE messaging_migrator;
 REVOKE ALL ON SCHEMA public FROM PUBLIC, messaging_admin, messaging_worker;
 GRANT USAGE ON SCHEMA public TO messaging_admin, messaging_worker;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO messaging_admin, messaging_worker;
--- Tables from later migrations are usable as soon as the release creates them.
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO messaging_admin, messaging_worker;
 SELECT format('GRANT USAGE, SELECT ON SEQUENCE %I.%I TO messaging_admin, messaging_worker',
               schemaname, sequencename)
 FROM pg_sequences WHERE schemaname='public' AND sequenceowner='messaging_migrator'
 \gexec
--- Grant operations on existing tables, excluding EF metadata.
+-- Grant table operations after migration, excluding EF metadata.
 SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE %I.%I TO messaging_admin, messaging_worker',
               schemaname, tablename)
 FROM pg_tables WHERE schemaname='public' AND tableowner='messaging_migrator'
