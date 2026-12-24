@@ -13,6 +13,7 @@ test('approved revisions show a compact read-only summary with full configuratio
     revision: { ...revision, draft, providerName: 'mb_' + 'a'.repeat(80) }, operation: null, issues: [],
   } }));
   await page.goto('/templates?revision=' + id);
+  await expect(page.locator('#review')).toContainText('Provider category · UTILITY');
   await expect(page.locator('.revision-summary')).toContainText('JOB-123');
   await expect(page.locator('.revision-summary')).toContainText('metatest');
   await expect(page.locator('#body')).toBeHidden();
