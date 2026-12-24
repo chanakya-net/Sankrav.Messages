@@ -208,9 +208,11 @@ Some things stay manual:
   infrastructure step. Azure grants access only to secrets that exist.
 - Custom domains and certificates are bound by hand. The pipeline leaves them as
   they are.
-- For database access, the Common database owner adds the role to
-  `scripts/db/bootstrap-dev-messaging.sql` and runs it. Set `database_role` to
-  that name.
+- A new app that uses the database needs its own role. The Common database owner
+  adds it to `scripts/db/bootstrap-dev-messaging.sql` and runs it. Set
+  `database_role` to that name, and grant its tables in a migration like
+  `RuntimeTableAccess`. The Admin and Worker roles need nothing: the migration
+  job gives them access to every table it creates.
 - GHCR packages must be public. The first release of a new image stops with a
   message if its package is private.
 - The bootstrap operator applies vault settings, the key storage account and
