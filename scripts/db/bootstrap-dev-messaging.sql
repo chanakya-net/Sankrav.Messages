@@ -76,6 +76,7 @@ FROM pg_tables WHERE schemaname='public' AND tableowner='messaging_migrator'
 DO $history$
 BEGIN
     IF to_regclass('public."__EFMigrationsHistory"') IS NOT NULL THEN
+        REVOKE ALL ON TABLE public."__EFMigrationsHistory" FROM messaging_admin, messaging_worker;
         GRANT SELECT ON TABLE public."__EFMigrationsHistory" TO messaging_admin, messaging_worker;
     END IF;
 END $history$;

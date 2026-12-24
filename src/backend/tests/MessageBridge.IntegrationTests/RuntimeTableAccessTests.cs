@@ -8,6 +8,9 @@ namespace MessageBridge.IntegrationTests;
 [Collection(IntegrationTestCollection.Name)]
 public sealed class RuntimeTableAccessTests(IntegrationEnvironmentFixture fixture)
 {
+    private const string Previous = "20261223130517_ApplicationLimits";
+    private static readonly string[] Roles = ["messaging_admin", "messaging_worker"];
+
     [Fact]
     public async Task MigrationJobGivesTheAppsAccessToExistingAndLaterTables()
     {
@@ -28,28 +31,40 @@ public sealed class RuntimeTableAccessTests(IntegrationEnvironmentFixture fixtur
                 Password = "synthetic",
                 Pooling = false
             }.ConnectionString;
-            await using (var context = new MessageBridgeDbContext(
-                new DbContextOptionsBuilder<MessageBridgeDbContext>().UseNpgsql(migrator).Options))
+            await using var context = CreateContext(migrator);
+
+            // Upgrade a database that already has tables and sequences without access.
+            await context.Database.MigrateAsync(Previous);
+            await context.Database.ExecuteSqlRawAsync("CREATE TABLE earlier_table (id bigserial PRIMARY KEY)");
+            Assert.Contains("earlier_table", await TablesWithoutAccessAsync(administrator, "messaging_worker"));
+
+            await using (var wrong = CreateContext(connectionString))
             {
-                await context.Database.MigrateAsync();
-                await context.Database.ExecuteSqlRawAsync("CREATE TABLE later_table (id bigserial PRIMARY KEY)");
+                var problem = await Assert.ThrowsAsync<PostgresException>(() => wrong.Database.MigrateAsync());
+                Assert.Contains("messaging_migrator", problem.MessageText, StringComparison.Ordinal);
             }
 
-            foreach (var role in new[] { "messaging_admin", "messaging_worker" })
+            await context.Database.MigrateAsync();
+            await context.Database.ExecuteSqlRawAsync("CREATE TABLE later_table (id bigserial PRIMARY KEY)");
+            foreach (var role in Roles)
             {
+                Assert.Empty(await TablesWithoutAccessAsync(administrator, role));
                 Assert.Empty(await ReadAsync(administrator, $"""
-                    SELECT tablename FROM pg_tables, unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) AS action
-                    WHERE schemaname = 'public' AND tablename <> '__EFMigrationsHistory'
-                      AND NOT has_table_privilege('{role}', format('public.%I', tablename), action)
-                    """));
-                Assert.Empty(await ReadAsync(administrator, $"""
-                    SELECT sequencename FROM pg_sequences
-                    WHERE schemaname = 'public' AND NOT has_sequence_privilege('{role}', format('public.%I', sequencename), 'USAGE')
+                    SELECT sequencename FROM pg_sequences, unnest(ARRAY['USAGE','SELECT']) AS action
+                    WHERE schemaname = 'public' AND NOT has_sequence_privilege('{role}', format('public.%I', sequencename), action)
                     """));
                 Assert.Equal(["SELECT"], await ReadAsync(administrator, $"""
-                    SELECT action FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) AS action
+                    SELECT action FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) AS action
                     WHERE has_table_privilege('{role}', 'public."__EFMigrationsHistory"', action)
                     """));
+            }
+
+            // A rollback keeps the running apps working and stops access for later tables only.
+            await context.Database.MigrateAsync(Previous);
+            await context.Database.ExecuteSqlRawAsync("CREATE TABLE after_rollback (id integer PRIMARY KEY)");
+            foreach (var role in Roles)
+            {
+                Assert.Equal(["after_rollback"], (await TablesWithoutAccessAsync(administrator, role)).Distinct());
             }
         }
         finally
@@ -62,6 +77,16 @@ public sealed class RuntimeTableAccessTests(IntegrationEnvironmentFixture fixtur
             await ExecuteAsync(server, "DROP ROLE IF EXISTS messaging_migrator, messaging_admin, messaging_worker");
         }
     }
+
+    private static MessageBridgeDbContext CreateContext(string connectionString) =>
+        new(new DbContextOptionsBuilder<MessageBridgeDbContext>().UseNpgsql(connectionString).Options);
+
+    private static Task<List<string>> TablesWithoutAccessAsync(NpgsqlDataSource source, string role) =>
+        ReadAsync(source, $"""
+            SELECT tablename FROM pg_tables, unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) AS action
+            WHERE schemaname = 'public' AND tablename <> '__EFMigrationsHistory'
+              AND NOT has_table_privilege('{role}', format('public.%I', tablename), action)
+            """);
 
     private static async Task ExecuteAsync(NpgsqlDataSource source, string sql)
     {
