@@ -126,7 +126,7 @@ test('compare applications and search grants without carrying the previous acces
   const holds = page.locator('.pill.bad').filter({ hasText: 'Finance hold' });
   await expect(holds).toHaveCount(1);
   await page.getByRole('button', { name: 'Inspect' }).click();
-  await expect(holds).toBeVisible();
+  await expect(page.locator('.app-controls .pill.bad')).toHaveText('Finance hold');
   await expect(page.getByRole('heading', { name: 'metatest' })).toBeVisible();
   await expect(page.getByLabel('Access reason')).toHaveValue('');
   await page.getByRole('combobox', { name: 'Application' }).selectOption('sankrav-garage');
