@@ -1,4 +1,6 @@
 @let r = detail().revision;
+@let op = operation();
+@let showOperation = op && (op.state !== 'Done' || !!op.error);
 @let rejected = r.status === 'Rejected';
 <div class="panel stack revision-review">
   <div class="row">
@@ -10,12 +12,12 @@
       @if (r.reason && r.reason !== 'NONE') { <span>{{ r.reason }}</span> }
       @if (r.eligible !== undefined) { <small>{{ r.eligible && !stale() ? 'Eligible for publication' : 'Not ready for publication' }}</small> }
       <small>Last sync {{ time(r.observed) }}</small>
-      @if (wait() > 0 && operation()?.state === 'Done') { <small>Next refresh {{ time(r.nextSync) }}</small> }
+      @if (wait() > 0 && !showOperation) { <small>Next refresh {{ time(r.nextSync) }}</small> }
     </div>
     <details>
       <summary>Provider details</summary>
       @if (r.providerName) { <div>{{ r.providerName }}</div> }
-      <small>Edit {{ r.version }} @if (operation(); as op) { · {{ op.kind }} ({{ op.state }}) {{ op.id }} · {{ time(op.created) }} }</small>
+      <small>Edit {{ r.version }} @if (op) { · {{ op.kind }} ({{ op.state }}) {{ op.id }} · {{ time(op.created) }} }</small>
     </details>
   </div>
   @if (r.reason?.includes('error_subcode 2388293') && !r.reason?.includes('Too many variables')) {
@@ -24,15 +26,13 @@
   @if (r.reason?.includes('error_subcode 2388148') && !r.reason?.includes('exactly one OTP button')) {
     <p class="mb-warn-box">WhatsApp requires exactly one OTP button. Create a corrected revision and choose how customers use the code.</p>
   }
-  @if (operation(); as op) {
-    @if (op.state !== 'Done' || op.error) {
-      @let limited = op.state === 'RateLimited';
-      <small>
-        {{ op.kind }} ({{ limited ? 'Rate limited' : op.state }})
-        {{ op.error !== r.reason ? op.error : '' }}
-        @if (r.nextSync || (busy() && op.due)) { {{ limited ? 'Next retry' : 'Next refresh' }} {{ time(r.nextSync || op.due) }} }
-      </small>
-    }
+  @if (op && showOperation) {
+    @let limited = op.state === 'RateLimited';
+    <small>
+      {{ op.kind }} ({{ limited ? 'Rate limited' : op.state }})
+      {{ op.error !== r.reason ? op.error : '' }}
+      @if (r.nextSync || (busy() && op.due)) { {{ limited ? 'Next retry' : 'Next refresh' }} {{ time(r.nextSync || op.due) }} }
+    </small>
   }
   @if (refreshRequired()) {
     <p class="mb-warn-box" role="status">Review details may be out of date.</p>

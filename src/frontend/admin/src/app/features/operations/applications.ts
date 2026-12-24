@@ -8,8 +8,6 @@ import {
   linkedSignal,
   output,
   signal,
-  viewChild,
-  type ElementRef,
 } from '@angular/core';
 import { LucidePlus, LucideSettings, LucideActivity, LucideWallet, LucideKeyRound, LucideSearch,
   LucideLayoutGrid, LucideFileText, LucideShieldCheck } from '@lucide/angular';
@@ -67,9 +65,10 @@ export class Applications {
       return current(registry, selected)?.applicationId ?? registry.products[0]?.applicationId ?? '';
     },
   });
-  readonly accessError = signal('');
+  private readonly emptyText = () => '';
+  readonly accessError = linkedSignal({ source: this.app, computation: this.emptyText });
+  readonly reasonText = linkedSignal({ source: this.app, computation: this.emptyText });
   readonly registerError = signal('');
-  readonly accessReasonInput = viewChild<ElementRef<HTMLInputElement>>('accessReason');
   readonly product = computed(() => current(this.registry(), this.app()));
   readonly balance = computed(() => monthlyBalance(this.registry(), this.app()));
   readonly money = money;
@@ -77,7 +76,7 @@ export class Applications {
   readonly unregistered = computed(() => this.registry().configured.filter(id =>
     !this.registry().products.some(product => product.applicationId === id)));
   readonly comparing = signal(false);
-  readonly search = linkedSignal({ source: this.app, computation: () => '' });
+  readonly search = linkedSignal({ source: this.app, computation: this.emptyText });
   readonly visibleGrants = computed(() => {
     const query = this.search().trim().toLowerCase();
     if (!query) return this.grants();
@@ -100,13 +99,6 @@ export class Applications {
   private readonly destroy = inject(DestroyRef);
   private readonly stop = NEVER.pipe(takeUntilDestroyed(this.destroy), endWith(undefined));
 
-  selectApp(applicationId: string): void {
-    this.app.set(applicationId);
-    this.accessError.set('');
-    const inputEl = this.accessReasonInput()?.nativeElement;
-    if (inputEl) inputEl.value = '';
-  }
-
   access(app: string, reasonInput: HTMLInputElement, enabled?: boolean): void {
     const isRegistration = enabled == null;
     const error = validateOperatorReason(reasonInput.value, isRegistration);
@@ -127,7 +119,8 @@ export class Applications {
       if (isRegistration) await this.api.request(path + '/register', 'POST', { reasonText }, '', false, this.stop);
       else await this.api.request(path + '/access', 'PUT', { enabled, reason: reasonText }, '', false, this.stop);
       if (this.session.active(epoch, !this.destroy.destroyed)) {
-        reasonInput.value = '';
+        if (isRegistration) reasonInput.value = '';
+        else this.reasonText.set('');
         this.refresh.emit();
       }
     });

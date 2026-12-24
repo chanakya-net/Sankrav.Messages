@@ -25,7 +25,10 @@ test('manager deep links cannot mount any Admin view or prefetch its data', asyn
 test('manager can review a draft with restricted impact and history, without any publication controls', async ({ page }, info) => {
   await page.route('**/v1/session', route => route.fulfill({ json: { ...manager, testRecipient: 'must-not-display' } }));
   await page.route('**' + path, route => route.fulfill({
-    json: { revision: { ...revision, status: 'Draft', canSync: false, providerName: undefined }, issues: [], operation: null },
+    json: {
+      revision: { ...revision, status: 'Draft', canSync: false, category: undefined, providerName: undefined },
+      issues: [], operation: null,
+    },
   }));
   await page.route('**' + path + '/impact', route => route.fulfill({
     json: { asOf: revision.observed, rows: [
@@ -39,6 +42,7 @@ test('manager can review a draft with restricted impact and history, without any
   await expect(page.locator('#import, mb-test-message')).toHaveCount(0);
   await page.locator('[data-id]').click();
   await expect(page.locator('#save')).toBeVisible();
+  await expect(page.locator('#review')).not.toContainText('Provider category');
   await expect(page.locator('mb-publication, mb-test-message, #publish, #disable, #retire')).toHaveCount(0);
   await expect(page.getByText('Published versions')).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'retail' })).toBeVisible();

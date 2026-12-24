@@ -3,11 +3,12 @@ import { expect, test } from './fixtures';
 test('issue an application credential once and change access without registering a merchant', async ({ page }, info) => {
   let version = 0;
   let revoked = false;
+  const existing = { applicationId: 'existing', enabled: true, tenants: [] };
   await page.route('**/v1/applications', route => route.fulfill({ json: {
-    products: version ? [{
+    products: version ? [existing, {
       applicationId: 'order-service', displayName: 'Order Service', enabled: !revoked,
       credentialVersion: version, credential: { version, ready: new Date().toISOString(), revoked }, tenants: [],
-    }] : [],
+    }] : [existing],
     configured: [], grants: [], balances: [], periods: [], freezes: [], asOf: new Date().toISOString(),
   } }));
   await page.route('**/v1/applications/order-service/*', route => {
@@ -26,6 +27,9 @@ test('issue an application credential once and change access without registering
     } });
   });
   await page.goto('/applications');
+  await page.getByLabel('Access reason').fill('   ');
+  await page.getByRole('button', { name: 'Disable product' }).click();
+  await expect(page.locator('#access-reason-error')).toBeVisible();
   await page.getByRole('button', { name: 'New application' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Display name').fill('Order Service');
@@ -37,6 +41,9 @@ test('issue an application credential once and change access without registering
   await expect(dialog.getByLabel('Encryption key')).toHaveValue('synthetic-1');
   await dialog.getByRole('button', { name: /saved these credentials/ }).click();
   await expect(page.getByLabel('Encryption key')).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Application' })).toHaveValue('order-service');
+  await expect(page.getByLabel('Access reason')).toHaveValue('');
+  await expect(page.locator('#access-reason-error')).toHaveCount(0);
   await page.getByRole('button', { name: 'Rotate credentials' }).click();
   await dialog.getByLabel('Audit reason').fill('Test rotation');
   await dialog.getByRole('button', { name: 'Rotate credentials' }).click();

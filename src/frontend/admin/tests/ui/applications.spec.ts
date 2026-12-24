@@ -106,7 +106,7 @@ test('compare applications and search grants without carrying the previous acces
     current: 'ab45cd0' + i, scheduled: null }));
   await page.route('**/v1/applications', route => route.fulfill({ json: {
     products: [garage, { applicationId: 'metatest', enabled: true, tenants: ['test-shop'] }],
-    configured: [], grants, balances: [], periods: [], freezes: [], asOf: created,
+    configured: [], grants, balances: [], periods: [], freezes: ['metatest'], asOf: created,
   } }));
   await page.goto('/applications');
   const search = page.getByRole('searchbox', { name: 'Search template grants' });
@@ -123,7 +123,10 @@ test('compare applications and search grants without carrying the previous acces
   await expect(page.locator('.grant-list')).toContainText('garage_vehicle_ready');
   await page.getByLabel('Access reason').fill('Testing');
   await page.getByText('Compare applications', { exact: false }).click();
+  const holds = page.locator('.pill.bad').filter({ hasText: 'Finance hold' });
+  await expect(holds).toHaveCount(1);
   await page.getByRole('button', { name: 'Inspect' }).click();
+  await expect(holds).toBeVisible();
   await expect(page.getByRole('heading', { name: 'metatest' })).toBeVisible();
   await expect(page.getByLabel('Access reason')).toHaveValue('');
   await page.getByRole('combobox', { name: 'Application' }).selectOption('sankrav-garage');

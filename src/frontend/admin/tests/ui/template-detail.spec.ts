@@ -32,3 +32,16 @@ test('approved revisions show a compact read-only summary with full configuratio
   await page.getByRole('button', { name: 'Hide configuration' }).click();
   await expect(page.locator('#body')).toBeHidden();
 });
+
+for (const operation of [null, { kind: 'Sync', state: 'Done', error: 'Refresh failed', created: revision.observed }]) {
+  test('refresh cooldown appears once ' + (operation ? 'after a sync error' : 'without an operation'), async ({ page }) => {
+    const nextSync = new Date(Date.now() + 60000).toISOString();
+    await page.route('**' + path, route => route.fulfill({ json: {
+      revision: { ...revision, nextSync }, operation, issues: [],
+    } }));
+    await page.goto('/templates?revision=' + id);
+    await expect(page.locator('#sync')).toBeDisabled();
+    await expect(page.locator('#review').getByText(/Next refresh/)).toHaveCount(1);
+    if (operation) await expect(page.locator('#review')).toContainText(operation.error);
+  });
+}

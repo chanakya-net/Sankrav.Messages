@@ -13,7 +13,7 @@
     @let key = p.credential;
     @let frozen = registry().freezes.includes('') || registry().freezes.includes(p.applicationId);
     <div class="app-picker">
-      <label>Application<select #productList (change)="selectApp(productList.value)">
+      <label>Application<select #productList (change)="app.set(productList.value)">
         @for (option of registry().products; track option.applicationId) {
           <option [value]="option.applicationId" [selected]="option.applicationId === app()">
             {{ option.displayName && option.displayName !== option.applicationId ? option.displayName + ' · ' : '' }}{{ option.applicationId }}
@@ -58,7 +58,7 @@
                     <span
                       class="pill"
                       [class.good]="item.enabled && !frozen"
-                      [class.bad]="frozen"
+                      [class.bad]="item.enabled && frozen"
                       [class.warn]="!item.enabled"
                     >{{ !item.enabled ? 'Disabled' : frozen ? 'Finance hold' : 'Enabled' }}</span>
                   </td>
@@ -84,7 +84,7 @@
                         type="button"
                         class="mb-btn-sm"
                         [class.primary]="item.applicationId === app()"
-                        (click)="selectApp(item.applicationId); directory.open = false; productList.focus()"
+                        (click)="app.set(item.applicationId); directory.open = false; productList.focus()"
                       >{{ item.applicationId === app() ? 'Selected' : 'Inspect' }}</button>
                       <button type="button" class="mb-btn-sm" (click)="balances.emit(item.applicationId)">Balances</button>
                     </div>
@@ -107,7 +107,7 @@
               <svg lucideLayoutGrid [size]="19" aria-hidden="true" />
               <h2>{{ p.displayName || p.applicationId }}</h2>
             </div>
-            <span class="pill" [class.good]="p.enabled && !frozen" [class.warn]="!p.enabled || frozen">
+            <span class="pill" [class.good]="p.enabled && !frozen" [class.warn]="!p.enabled" [class.bad]="p.enabled && frozen">
               {{ !p.enabled ? 'Disabled' : frozen ? 'Finance hold' : 'Enabled' }}
             </span>
           </div>
@@ -175,7 +175,8 @@
                 maxlength="160"
                 [attr.aria-invalid]="!!accessError()"
                 [attr.aria-describedby]="accessError() ? 'access-reason-error' : null"
-                (input)="accessError.set('')"
+                [value]="reasonText()"
+                (input)="reasonText.set(accessReason.value); accessError.set('')"
               >
             </label>
             <button
