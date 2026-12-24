@@ -222,6 +222,10 @@ assert_dev_deployment() {
   assert_contains "$(job_block application)" '^      name: dev-messaging$' 'The application release must wait for approval.'
   assert_contains "$(job_block application)" "needs\\.infrastructure-messages\\.result == 'success'" \
     'The application release must follow infrastructure.'
+  assert_contains "$(job_block application)" '^      group: dev-change-messaging$' \
+    'The application release must not overlap an infrastructure change.'
+  assert_contains "$(WORKFLOW="$infra" job_block apply)" '^      group: dev-change-\$\{\{ inputs\.target \}\}$' \
+    'Infrastructure changes must not overlap an application release.'
   for file in prepare images release; do
     assert_absent "$(job_block "$file")" 'id-token: write|azure/login' "The $file job must not reach Azure."
   done

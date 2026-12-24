@@ -48,6 +48,7 @@ ALLOWED = {
         'azurerm_user_assigned_identity': {CREATE, UPDATE, DELETE},
         'azurerm_role_assignment': {CREATE, DELETE},
         'azurerm_storage_share': {CREATE, UPDATE},
+        'terraform_data': {CREATE, UPDATE, DELETE},
         'Microsoft.App/containerApps': {CREATE, UPDATE, DELETE},
         'Microsoft.App/managedEnvironments/storages': {CREATE, UPDATE},
     },
@@ -61,6 +62,7 @@ ALLOWED = {
         'azurerm_linux_virtual_machine': {CREATE, UPDATE},
     },
 }
+GRANTABLE_ROLES = {'Key Vault Secrets User', 'Key Vault Crypto Service Encryption User'}
 # Azure fills these in, or the provider never stores them.
 COMPUTED = {
     'output', 'latest_revision_name', 'latest_revision_fqdn', 'outbound_ip_addresses',
@@ -88,8 +90,8 @@ def read_services(path=SERVICES, root=ROOT):
 
 
 def check_service(name, service, root):
-    if not re.fullmatch(r'[a-z][a-z0-9-]{0,13}[a-z0-9]', name) or name in RESERVED:
-        raise PipelineError(f'"{name}" is not a usable service name. Use 2 to 15 lowercase letters, digits or dashes.')
+    if not re.fullmatch(r'[a-z][a-z0-9-]{0,13}[a-z0-9]', name) or '--' in name or name in RESERVED:
+        raise PipelineError(f'"{name}" is not a usable service name. Use 2 to 15 lowercase letters, digits or single dashes.')
     if set(service) - {'dockerfile', 'app'} or not (root / service.get('dockerfile', '-')).is_file():
         raise PipelineError(f'{name} needs an existing "dockerfile", and optionally an "app" block.')
     if name in CORE:
@@ -105,6 +107,8 @@ def check_service(name, service, root):
         raise PipelineError(f'{name} needs a "port" for its external address or health check.')
     if set(app.get('env', {})) & set(app.get('secrets', {})):
         raise PipelineError(f'{name} sets the same variable in "env" and "secrets".')
+    if any(not re.fullmatch(r'[a-z0-9]([a-z0-9-]*[a-z0-9])?', secret) for secret in app.get('secrets', {}).values()):
+        raise PipelineError(f'{name} needs vault secret names in lowercase letters, digits and dashes.')
 
 
 # OpenTofu
@@ -116,7 +120,7 @@ def tofu(target, *arguments, variables=None, stream=False, accept=(0,)):
     if stream:
         report_events(process.stdout)
     if process.returncode not in accept:
-        if not stream:
+        if process.stderr.strip():
             print(redact(process.stderr), file=sys.stderr)
         raise PipelineError(f'"tofu {arguments[0]}" failed for {target}.')
     return process.stdout
@@ -184,10 +188,11 @@ def image_variable(images):
     return {'TF_VAR_images': json.dumps(images, sort_keys=True)}
 
 
-def make_plan(target, file, values, *options):
+def make_plan(target, file, values, *options, lock=True):
     # The plan identity can only read, so it cannot refresh secrets or take the lock. Only this pipeline changes
     # these resources, which keeps the recorded state current.
-    tofu(target, 'plan', '-json', '-refresh=false', '-lock=false', f'-out={file}', *options, variables=values, stream=True)
+    locking = ['-lock-timeout=5m'] if lock else ['-lock=false']
+    tofu(target, 'plan', '-json', '-refresh=false', *locking, f'-out={file}', *options, variables=values, stream=True)
     return json.loads(tofu(target, 'show', '-json', str(file)))
 
 
@@ -273,10 +278,10 @@ def digest(items):
 
 # Infrastructure
 
-def plan_infrastructure(target, file):
+def plan_infrastructure(target, file, lock=True):
     services = read_services()
     state = read_state(target)
-    plan = make_plan(target, file, variables(target, state, services))
+    plan = make_plan(target, file, variables(target, state, services), lock=lock)
     items = changes(plan)
     check_infrastructure(target, items)
     if target == 'messaging':
@@ -287,15 +292,24 @@ def plan_infrastructure(target, file):
 
 
 def check_infrastructure(target, items):
-    blocked = [item['address'] for item in items if set(item['change']['actions']) - ALLOWED[target].get(kind(item), set())]
+    blocked = [item['address'] for item in items if not permitted(target, item)]
     if blocked:
         raise PipelineError(
             f'The pipeline may not make this change: {", ".join(blocked)}. The bootstrap operator applies it by hand.')
 
 
+def permitted(target, item):
+    change = item['change']
+    if set(change['actions']) - ALLOWED[target].get(kind(item), set()):
+        return False
+    if item['type'] != 'azurerm_role_assignment':
+        return True
+    return all(side.get('role_definition_name') in GRANTABLE_ROLES for side in (change['before'], change['after']) if side)
+
+
 def plan_command(target):
     with tempfile.TemporaryDirectory() as folder:
-        items = plan_infrastructure(target, Path(folder) / 'plan')
+        items = plan_infrastructure(target, Path(folder) / 'plan', lock=False)
     counts = count(items)
     summary = [f'### Infrastructure change: {target}', '', counts]
     if any(DELETE in item['change']['actions'] for item in items):
@@ -303,6 +317,7 @@ def plan_command(target):
     if items:
         summary += ['', '| Action | Resource | Settings |', '| --- | --- | --- |']
         summary += [describe(item) for item in items]
+    summary += [line for item in items for line in app_settings(item)]
     summarize(summary)
     output(changed=str(bool(items)).lower(), digest=digest(items), counts=counts)
 
@@ -318,6 +333,16 @@ def describe(item):
     settings = changed_settings(item) if item['change']['actions'] == [UPDATE] else []
     shown = ', '.join(f'`{path}`' for path in settings[:8]) + (f' and {len(settings) - 8} more' if len(settings) > 8 else '')
     return f'| {" + ".join(item["change"]["actions"])} | `{item["address"]}` | {shown} |'
+
+
+def app_settings(item):
+    """The settings of a new or edited app. services.json is public, so its values may be shown."""
+    after = item['change']['after']
+    if item['type'] != 'terraform_data' or not after:
+        return []
+    name = item['address'].split('"')[1]
+    settings = json.dumps(read_services()[name].get('app', {}), indent=2)
+    return ['', f'Settings of `{name}` in services.json:', '', '```json', settings, '```']
 
 
 def apply_command(target, reviewed):
@@ -340,6 +365,10 @@ def release_command(path):
             raise PipelineError(f'The {name} image is not one of ours pinned by digest.')
     state = read_state('messaging')
     new = set(services) - set(running_images(state, services))
+    # Check the whole release before the migration touches the database.
+    with tempfile.TemporaryDirectory() as folder:
+        plan = make_plan('messaging', Path(folder) / 'plan', image_variable(images))
+        check_release(changes(plan), services, new)
     print('Updating the migration job.', flush=True)
     apply_release(images, services, new, f'-target={MIGRATE_ADDRESS}')
     migrate()
@@ -367,7 +396,7 @@ def check_release(items, services, new):
                 settings = [path for path in settings if re.split(r'[.\[]', path)[0] not in ('template', 'secret')]
         if settings:
             raise PipelineError(
-                f'{item["address"]} needs an infrastructure change first ({", ".join(settings[:5])}). Nothing was released by this step.')
+                f'{item["address"]} needs an infrastructure change first ({", ".join(settings[:5])}).')
 
 
 def migrate():

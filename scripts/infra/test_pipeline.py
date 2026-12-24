@@ -68,6 +68,25 @@ class ReleaseTests(unittest.TestCase):
             self.check(change(before, {**after, 'ingress': [{'external_enabled': True}]}, address=address), new=['reports'])
 
 
+    def test_a_new_apps_settings_need_an_infrastructure_change(self):
+        item = change({'input': {'min_replicas': 1}}, {'input': {'min_replicas': 9}}, address='terraform_data.service["reports"]')
+        with self.assertRaises(PipelineError):
+            self.check(item, new=['reports'])
+
+    def test_the_whole_release_is_checked_before_the_migration(self):
+        images = {name: f'ghcr.io/chanakya-net/sankrav.messages/{name}@sha256:{"a" * 64}' for name in SERVICES}
+        blocked = {'resource_changes': [change(worker(), worker(NEW, tags={'a': 'b'}))]}
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(
+                pipeline, read_services=lambda: SERVICES, read_state=lambda _: worker(), make_plan=lambda *_, **__: blocked,
+                apply_plan=mock.DEFAULT, migrate=mock.DEFAULT) as calls:
+            path = Path(folder) / 'images.json'
+            path.write_text(json.dumps(images))
+            with self.assertRaises(PipelineError):
+                pipeline.release_command(path)
+            calls['apply_plan'].assert_not_called()
+            calls['migrate'].assert_not_called()
+
+
 class InfrastructureTests(unittest.TestCase):
     def test_domains_bound_by_hand_need_no_approval(self):
         plan = {'resource_changes': [change(admin(), admin(domains=['by-hand']), address='azapi_resource.admin')]}
@@ -86,6 +105,11 @@ class InfrastructureTests(unittest.TestCase):
             with self.assertRaises(PipelineError):
                 pipeline.check_infrastructure(target, [item])
 
+    def test_only_the_vault_roles_may_be_granted(self):
+        for role, allowed in (('Key Vault Secrets User', True), ('Storage File Data SMB MI Admin', False), (None, False)):
+            item = change(None, {'role_definition_name': role}, ['create'], address='azurerm_role_assignment.x')
+            self.assertEqual(allowed, pipeline.permitted('messaging', item))
+
     def test_running_images_ignore_placeholders_and_other_containers(self):
         waiting = {'name': 'reports', 'image': f'{pipeline.PLACEHOLDER}@sha256:0'}
         self.assertEqual({'admin': OLD, 'worker': OLD}, pipeline.running_images([worker(), admin(), waiting], SERVICES))
@@ -94,7 +118,7 @@ class InfrastructureTests(unittest.TestCase):
         state, planned = worker(), worker(f'{pipeline.PLACEHOLDER}@sha256:0')
         with mock.patch.multiple(
                 pipeline, read_services=lambda: SERVICES, read_state=lambda _: state,
-                make_plan=lambda *_: {'planned_values': planned}), self.assertRaises(PipelineError):
+                make_plan=lambda *_, **__: {'planned_values': planned}), self.assertRaises(PipelineError):
             pipeline.plan_infrastructure('messaging', Path('plan'))
 
     def test_only_the_reviewed_changes_are_applied(self):
@@ -147,6 +171,8 @@ class ServiceTests(unittest.TestCase):
                 ('reports', {'dockerfile': 'missing', 'app': {}}),
                 ('reports', {'dockerfile': file.format('reports'), 'app': {'replicas': 1}}),
                 ('reports', {'dockerfile': file.format('reports'), 'app': {'external': True}}),
+                ('two--dashes', {'dockerfile': file.format('two--dashes'), 'app': {}}),
+                ('reports', {'dockerfile': file.format('reports'), 'app': {'secrets': {'KEY': 'Upper-Case'}}}),
                 ('router', {'dockerfile': file.format('router'), 'app': {}}),
                 ('much-too-long-name', {'dockerfile': file.format('much-too-long-name'), 'app': {}})):
             with self.subTest(service), self.assertRaises(PipelineError):

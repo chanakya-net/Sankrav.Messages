@@ -44,6 +44,20 @@ resource "azurerm_role_assignment" "service_secrets" {
   skip_service_principal_aad_check = true
 }
 
+# Records the approved settings, including those that only take effect at the
+# first release. A later edit therefore always shows up as an infrastructure
+# change. The pause lets Azure apply new vault access before the app needs it.
+resource "terraform_data" "service" {
+  for_each         = local.apps
+  input            = each.value
+  triggers_replace = sort(values(try(each.value.secrets, {})))
+  depends_on       = [azurerm_role_assignment.service_secrets]
+
+  provisioner "local-exec" {
+    command = length(try(each.value.secrets, {})) > 0 ? "sleep 120" : "true"
+  }
+}
+
 resource "azurerm_container_app" "service" {
   for_each                     = local.apps
   name                         = "ca-messaging-${each.key}-dev"
@@ -52,14 +66,14 @@ resource "azurerm_container_app" "service" {
   workload_profile_name        = "Consumption"
   revision_mode                = "Single"
   tags                         = local.tags
-  depends_on                   = [azurerm_role_assignment.service_secrets]
+  depends_on                   = [terraform_data.service]
 
   identity {
     type         = "UserAssigned"
     identity_ids = [azurerm_user_assigned_identity.service[each.key].id]
   }
 
-  # Secrets join at the first release, once Azure has applied the vault access.
+  # The placeholder needs no secrets. They join at the first release.
   dynamic "secret" {
     for_each = local.released[each.key] ? toset(values(try(each.value.secrets, {}))) : toset([])
     content {

@@ -175,7 +175,8 @@ An infrastructure step without changes needs no approval. The run summary lists
 each change before you approve it, and only those exact changes are applied. The
 application step cannot start until infrastructure is done, and it stops if
 anything other than an image would change. Only the newest validated commit can
-be approved. Revert a commit to go back. Run the workflow by hand to deploy the
+be approved. Reject an older run that still waits, because it can hold up the
+newer one. Revert a commit to go back. Run the workflow by hand to deploy the
 newest commit again. The broker VM is off from 02:00 to 06:20 India time, so
 approve releases outside those hours.
 
@@ -203,7 +204,8 @@ fails when a Dockerfile in `src/backend/src` is missing from the list.
 
 Some things stay manual:
 
-- Store secret values in the vault `kv-sankrav-msg-dev` before the release.
+- Store secret values in the vault `kv-sankrav-msg-dev` before you approve the
+  infrastructure step. Azure grants access only to secrets that exist.
 - Custom domains and certificates are bound by hand. The pipeline leaves them as
   they are.
 - For database access, the Common database owner adds the role to
@@ -220,8 +222,9 @@ Each environment has its own identity and accepts only the `main` branch. The
 `dev-rabbitmq-plan` and `dev-messaging-plan` environments are read-only and need
 no review, so that changes are visible before approval. The `dev-rabbitmq`,
 `dev-messaging-infra` and `dev-messaging` environments require owner review.
-`dev-messaging` can only update apps and jobs. `dev-messaging-infra` can also
-create them, and can grant applications the two Key Vault roles listed in
+`dev-messaging` can write container apps and jobs, and the pipeline limits it to
+their images. Only `dev-messaging-infra` can manage identities, delete apps,
+change the container environment, and grant the two Key Vault roles listed in
 `.tofu/modules/dev-foundation/federation.tf`. The operator manages the
 bootstrap state and IAM independently. Keep the immutable subject prefix in
 `.tofu/modules/dev-foundation/federation.tf` aligned with GitHub when renaming

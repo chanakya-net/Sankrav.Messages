@@ -64,6 +64,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: ${{ inputs.apply-environment }}
+    # Shared with the application deployment, so that neither runs during the other.
+    concurrency:
+      group: dev-change-${{ inputs.target }}
+      cancel-in-progress: false
     permissions:
       actions: read
       contents: read

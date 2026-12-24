@@ -133,7 +133,8 @@ resource "azurerm_role_assignment" "infra" {
 }
 
 # A new app needs access to its vault secrets. The condition limits grants to
-# the two roles above and keeps the pipeline from granting itself anything.
+# the two roles above and blocks direct grants to the pipeline identities. An
+# app with vault access can still read its secrets, so review each change.
 resource "azurerm_role_assignment" "infra_access" {
   count                            = var.target == "messaging" ? 1 : 0
   scope                            = azurerm_resource_group.dev.id

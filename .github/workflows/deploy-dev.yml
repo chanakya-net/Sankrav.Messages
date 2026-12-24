@@ -45,11 +45,17 @@ jobs:
         run: |
           set -euo pipefail
           # GitHub silently creates a missing environment without protection, so check before relying on it.
-          for environment in dev-rabbitmq dev-messaging-infra dev-messaging; do
-            gate="$(gh api "repos/$GITHUB_REPOSITORY/environments/$environment" \
-              --jq 'any(.protection_rules[]; .type == "required_reviewers")' || true)"
+          # Azure trusts the environment name alone, so each one must also accept only main.
+          for environment in dev-rabbitmq-plan dev-messaging-plan dev-rabbitmq dev-messaging-infra dev-messaging; do
+            url="repos/$GITHUB_REPOSITORY/environments/$environment"
+            branches="$(gh api "$url/deployment-branch-policies" --jq '[.branch_policies[] | "\(.type) \(.name)"] | join(",")' || true)"
+            [[ "$branches" == "branch main" ]] || {
+              echo "::error::$environment must accept only the main branch. Nothing will be deployed."; exit 1; }
+            [[ "$environment" == *-plan ]] && continue
+            gate="$(gh api "$url" \
+              --jq '(.can_admins_bypass == false) and any(.protection_rules[]; .type == "required_reviewers")' || true)"
             [[ "$gate" == true ]] || {
-              echo "::error::$environment has no required reviewer. Nothing will be deployed."; exit 1; }
+              echo "::error::$environment must require a reviewer without an administrator bypass. Nothing will be deployed."; exit 1; }
           done
           .github/scripts/require-newest-commit.sh
       - name: List the services to build
@@ -183,7 +189,7 @@ jobs:
       name: dev-messaging
       url: https://messages.sankrav.com
     concurrency:
-      group: messages-application-dev
+      group: dev-change-messaging
       cancel-in-progress: false
     permissions:
       actions: read
