@@ -3,6 +3,7 @@ import { LucideRefreshCw } from '@lucide/angular';
 import { age, DeliveryStore, focusNext, nextAction, type Detail, type Preview, type Results } from './delivery.store';
 import { Api, Failure } from '../../core/api';
 import { SessionStore } from '../../core/session.store';
+import { blockReason } from '../../shared/block-reason';
 import { time } from '../../shared/time';
 
 @Component({
@@ -20,6 +21,7 @@ export class Delivery implements OnInit {
   readonly store = inject(DeliveryStore);
   readonly session = inject(SessionStore);
   readonly api = inject(Api);
+  readonly blockReason = blockReason;
   readonly time = time;
   readonly focusNext = focusNext;
   readonly age = age;

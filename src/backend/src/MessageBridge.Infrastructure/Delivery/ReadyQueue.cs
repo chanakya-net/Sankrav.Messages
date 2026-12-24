@@ -157,7 +157,7 @@ internal sealed partial class UtilityDelivery
             {
                 error = "DocumentChanged";
             }
-            var decision = error == null && settings.Rules.Enabled
+            var decision = error == null
                 ? await new Authorization(db, settings).AuthorizeAsync(c!, null) : new AuthorizationResult(error);
             if (decision.Due.HasValue)
             {

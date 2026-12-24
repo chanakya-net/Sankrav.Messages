@@ -10,7 +10,7 @@ namespace MessageBridge.Infrastructure.Tests.Utility;
 
 public sealed class TemplateCategoryTests
 {
-    private static Draft Otp => new("login_code", "Login", "Requested verification", "en-US", "Text", "", "{{1}}", "",
+    internal static Draft Otp => new("login_code", "Login", "Requested verification", "en-US", "Text", "", "{{1}}", "",
         false, [], [new("1", "Text", 15, "123456")], [], [])
     {
         Category = "AUTHENTICATION",
@@ -243,7 +243,7 @@ public sealed class TemplateCategoryTests
             .ShouldBeEmpty();
     }
 
-    private static Draft Campaign => CatalogFixtures.Receipt with
+    internal static Draft Campaign => CatalogFixtures.Receipt with
     {
         Category = "MARKETING",
         Body = "Save 20% off all bags this weekend at {{merchant}}. Shop now!",

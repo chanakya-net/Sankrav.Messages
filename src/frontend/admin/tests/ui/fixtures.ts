@@ -33,7 +33,18 @@ const reportMetadata = {
   generation: 1, asOf: revision.observed, stale: false, snapshot: 'fixture-snapshot',
   filters: { from: '2026-12-01', to: '2026-12-31' },
 };
+const metaRate = (category: string, price: number, tax: number, minimum: number) => ({
+  category, price, taxPercent: 18, tax, minimum, start: '2026-09-30T18:30:00Z', actor: 'system', reason: 'Meta rate card for India',
+});
+export const metaRates = {
+  prefix: '+91', history: [],
+  current: [
+    metaRate('Utility', 0.115, 0.0207, 0.1357), metaRate('Authentication', 0.115, 0.0207, 0.1357),
+    metaRate('Marketing', 0.8631, 0.155358, 1.0185),
+  ],
+};
 const responses: Record<string, unknown> = {
+  '/v1/meta-rates': metaRates,
   '/v1/session': session,
   '/auth/logout-start': { csrf: 'local-logout-token' },
   '/auth/start': { csrf: 'anonymous', environment: 'simulation', accountPortal: 'https://accounts.test' },
@@ -56,7 +67,7 @@ async function handle(route: Route, failures: string[]): Promise<void> {
   const key = url.pathname;
   if (url.origin === 'https://admin.test') {
     const pages = ['/', '/templates', '/test-send', '/sign-in', '/join', '/people',
-      '/overview', '/applications', '/usage', '/budgets', '/exceptions'];
+      '/overview', '/applications', '/usage', '/budgets', '/meta-rates', '/exceptions'];
     if (pages.includes(key)) {
       return route.fulfill({ path: join(root, 'index.html'), headers: { 'Content-Security-Policy': policy } });
     }

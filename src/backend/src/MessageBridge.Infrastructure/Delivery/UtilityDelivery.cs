@@ -115,7 +115,8 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
     private async Task<(Claim?, string?)> IntakeAsync(SendUtilityCommand c, Binding binding)
     {
         await using var tx = await catalog.LockAsync();
-        if (!settings.Rules.Enabled && await db.Set<Governance.Allocation>().AnyAsync(p => p.Scope == settings.Scope))
+        if (!settings.Rules.Enabled && await db.Set<Governance.Allocation>().AnyAsync(p =>
+            p.Scope == settings.Scope && !p.PricingOnly))
         {
             return (null, "GovernanceRequired");
         }
@@ -374,7 +375,7 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
                 return d.State;
             }
             attempt.StartedAt = await db.NowAsync();
-            if (failure == null && settings.Rules.Enabled)
+            if (failure == null)
             {
                 var decision = await new Governance.Authorization(db, settings).AuthorizeAsync(c, attempt);
                 if (decision.Due.HasValue)
@@ -406,6 +407,8 @@ internal sealed partial class UtilityDelivery(MessageBridgeDbContext db, Templat
             d.State = "Submitting";
             d.Version++;
             d.SimulatedHold = true;
+            // Pricing may have been turned on after intake. A retry never changes this, because its first attempt may predate pricing.
+            d.Priced = await catalog.PricedAsync(c.ApplicationId);
             claim.Record.AttemptCount = 1;
             db.Add(attempt);
             await catalog.CommitAsync(tx);

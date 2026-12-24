@@ -4,7 +4,8 @@ import { EMPTY, EmptyError, firstValueFrom, merge, type Observable, Subject, tak
 import { Api, Failure, RequestCancelled } from '../../core/api';
 
 const decimals = new Set(['available', 'limit', 'held', 'settled', 'estimate', 'renewal', 'amount', 'before', 'after', 'price',
-  'settledDelta', 'ceiling', 'payable', 'variance', 'ledger', 'charges', 'tax', 'discount', 'adjustment']);
+  'settledDelta', 'ceiling', 'cost', 'costTax', 'minimum', 'taxPercent', 'utilityPrice', 'authenticationPrice', 'marketingPrice',
+  'payable', 'variance', 'ledger', 'charges', 'tax', 'discount', 'adjustment']);
 
 // Keep decimal lexemes from the wire, including all eight fractional places.
 export function parseResponse(path: string, text: string): unknown {

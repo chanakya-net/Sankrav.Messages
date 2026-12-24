@@ -16,9 +16,10 @@ import { endWith, NEVER } from 'rxjs';
 import { SessionStore } from '../../core/session.store';
 import { Dialog } from '../../shared/dialog';
 import { time } from '../../shared/time';
-import { current, grants, type Grant, type Registry } from './models';
+import { current, grants, money, type Grant, type Registry } from './models';
 import { ApplicationDialog } from './application-dialog';
 import { OperationsApi } from './operations-api';
+import { monthlyBalance } from './pricing';
 
 function hasControlChars(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
@@ -95,6 +96,8 @@ export class Applications {
   readonly registerError = signal('');
   readonly accessReasonInput = viewChild<ElementRef<HTMLInputElement>>('accessReason');
   readonly product = computed(() => current(this.registry(), this.app()));
+  readonly balance = computed(() => monthlyBalance(this.registry(), this.app()));
+  readonly money = money;
   readonly grants = computed(() => grants(this.registry(), this.app()).map(g => ({ grant: g, view: describeGrant(g) })));
   readonly unregistered = computed(() => this.registry().configured.filter(id =>
     !this.registry().products.some(product => product.applicationId === id)));

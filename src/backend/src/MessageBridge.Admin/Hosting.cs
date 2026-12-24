@@ -29,6 +29,7 @@ internal static class Hosting
         builder.Services.AddDbContext<MessageBridgeDbContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()));
         builder.Services.AddScoped<TemplateCatalog>();
         builder.Services.AddScoped<Infrastructure.Governance.Accounts>();
+        builder.Services.AddScoped<Infrastructure.Governance.MetaRates>();
         builder.Services.AddScoped<Infrastructure.Governance.ContactPolicy>();
         builder.Services.AddScoped<OperatorAccess>();
         builder.Services.AddScoped<Infrastructure.Identity.InvitationService>();
@@ -98,7 +99,7 @@ internal static class Hosting
             await db.Database.CanConnectAsync() && !(await db.Database.GetPendingMigrationsAsync()).Any()
                 ? Results.Ok() : Results.StatusCode(503));
         foreach (var route in new[] { "/", "/templates", "/sign-in", "/overview", "/applications", "/test-send", "/usage", "/budgets",
-            "/exceptions", "/join", "/people" })
+            "/meta-rates", "/exceptions", "/join", "/people" })
         {
             app.MapGet(route, () => Results.File(Path.Combine(app.Environment.WebRootPath, "index.html"), "text/html"));
         }

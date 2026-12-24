@@ -1,0 +1,78 @@
+<div class="stack" [attr.inert]="session.pending() ? '' : null">
+  <div class="mb-page-header">
+    <div class="mb-page-header__copy">
+      <h1>Meta rates</h1>
+      <p class="mb-page-header__meta">What Meta charges per delivered message to India (+91). These set the lowest price an application can pay.</p>
+    </div>
+  </div>
+
+  @if (failed()) {
+    <div class="alert" role="alert">
+      <span>Could not load Meta's rates.</span>
+      <button type="button" (click)="reload()">Try again</button>
+    </div>
+  }
+  @if (data(); as rates) {
+    <section class="panel stack">
+      <div class="panel__head panel__head--divided">
+        <div>
+          <h2>Current rates (INR)</h2>
+          <p class="panel__sub">The minimum price is Meta's rate plus GST, rounded up to four decimals.</p>
+        </div>
+      </div>
+      <div class="mb-table-wrap">
+        <table>
+          <thead>
+            <tr><th>Message type</th><th>Meta rate</th><th>GST</th><th>Minimum price</th><th>Since</th></tr>
+          </thead>
+          <tbody>
+            @for (rate of rates.current; track rate.category) {
+              <tr>
+                <td data-label="Message type"><strong>{{ label(rate.category) }}</strong></td>
+                <td data-label="Meta rate" class="sk-num">{{ money(rate.price) }}</td>
+                <td data-label="GST" class="sk-num">{{ trim(rate.taxPercent) }}%</td>
+                <td data-label="Minimum price" class="sk-num">{{ money(rate.minimum) }}</td>
+                <td data-label="Since">{{ startDay(rate.start) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel stack">
+      <form class="stack" #rateForm (submit)="$event.preventDefault(); save(rateForm)">
+        <h2>Record a new rate</h2>
+        <p class="muted">Rates are not fetched from Meta. Add one here when Meta publishes a new rate card.</p>
+        <div class="grid">
+          <label>Message type
+            <select #kind name="category" (change)="category.set(kind.value)">
+              @for (field of fields; track field.key) { <option [value]="field.category">{{ field.label }}</option> }
+            </select>
+          </label>
+          <label>Meta rate before GST (INR)<input name="price" required inputmode="decimal" autocomplete="off" placeholder="0.115"></label>
+          <label>GST %<input name="tax" required inputmode="decimal" autocomplete="off" value="18"></label>
+          <label>Starts on (Asia/Kolkata)<input name="start" type="date" required [min]="earliest()" [max]="lastDay" [attr.value]="today"></label>
+        </div>
+        <label>Audit reason<input name="reason" required maxlength="160" placeholder="Meta rate card update"></label>
+        @if (error()) { <p class="mb-field-error" role="alert">{{ error() }}</p> }
+        <div><button type="submit" class="primary">Review rate</button></div>
+      </form>
+    </section>
+
+    <section class="panel stack">
+      <h2>Upcoming and past rates</h2>
+      @for (rate of rates.history; track $index) {
+        <div class="mb-list-row">
+          <span>
+            <strong>{{ label(rate.category) }} {{ money(rate.price) }}</strong> plus {{ trim(rate.taxPercent) }}% GST
+            <br><small>{{ rate.reason }}, by {{ rate.actor }}</small>
+          </span>
+          <span class="pill" [class.info]="upcoming(rate)">{{ upcoming(rate) ? 'Starts' : 'Started' }} {{ startDay(rate.start) }}</span>
+        </div>
+      } @empty { <p class="muted">No other rates recorded.</p> }
+    </section>
+  } @else if (!failed()) {
+    <p class="muted" role="status">Loading Meta's rates…</p>
+  }
+</div>

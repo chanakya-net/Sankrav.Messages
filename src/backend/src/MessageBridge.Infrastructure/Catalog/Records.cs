@@ -63,6 +63,17 @@ public sealed class Product
     public int? PerSecond { get; set; }
     public int? PerDay { get; set; }
     public int? PerMonth { get; set; }
+    public decimal? UtilityPrice { get; set; }
+    public decimal? AuthenticationPrice { get; set; }
+    public decimal? MarketingPrice { get; set; }
+    public bool Priced => UtilityPrice.HasValue && AuthenticationPrice.HasValue && MarketingPrice.HasValue;
+    internal decimal? Price(string category) => category switch
+    {
+        "Utility" => UtilityPrice,
+        "Authentication" => AuthenticationPrice,
+        "Marketing" => MarketingPrice,
+        _ => null
+    };
     public DateTimeOffset? AcceptAfter { get; set; }
     public bool Allows(string tenant) => CredentialVersion > 0 ? tenant == "" : Tenants.Contains(tenant);
     public string[] Tenants { get; set; } = [];

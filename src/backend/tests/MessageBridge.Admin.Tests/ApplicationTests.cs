@@ -13,7 +13,10 @@ namespace MessageBridge.Admin.Tests;
 public sealed class ApplicationTests
 {
     private const string Path = "/v1/applications/alerts/";
-    private static ApplicationEdit Edit => new("Notifications", "Service alerts", true, "Connect service", 20, 50, 500);
+    private static ApplicationEdit Edit => new("Notifications", "Service alerts", true, "Connect service", 20, 50, 500)
+    {
+        Pricing = new(0.2m, 0.1357m, 1.0185m, 100m)
+    };
 
     private sealed class Wrapper : IApplicationProtector
     {

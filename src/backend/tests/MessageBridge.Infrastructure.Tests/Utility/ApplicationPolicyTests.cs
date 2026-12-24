@@ -181,7 +181,7 @@ public sealed class ApplicationPolicyTests
     private static async Task<(Handoff, ApplicationKey, Governance.ReadyWork)> PrepareQueuedKeyAsync(
         Scenario s, LocalProtector protector)
     {
-        var edit = new ApplicationEdit("Alerts", "", true, "Pilot");
+        var edit = new ApplicationEdit("Alerts", "", true, "Pilot") { Pricing = new(0.1357m, 0.1357m, 1.0185m, 100m) };
         var h = (await s.Catalog.ManageAsync("alerts", edit, "create", "operator", protector, default)).ShouldNotBeNull();
         var key = await s.Catalog.Credentials.SingleAsync();
         key.Until = DateTimeOffset.UtcNow.AddSeconds(-1);

@@ -57,6 +57,9 @@
             </select>
           </label>
         }
+        @if (pricingFor(); as target) {
+          <mb-application-pricing [product]="target.product" [balance]="target.balance" />
+        }
         <details>
           <summary>Sending limits and trusted links</summary>
           <div class="stack">

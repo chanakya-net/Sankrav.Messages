@@ -102,6 +102,9 @@ public sealed partial class TemplateCatalog(MessageBridgeDbContext db, CatalogSe
 {
     public IQueryable<Revision> Revisions => db.Set<Revision>().Where(r => r.Scope == settings.Scope);
     public IQueryable<Product> Registered => db.Set<Product>().Where(p => p.Scope == settings.Scope);
+
+    internal Task<bool> PricedAsync(string app) => Registered.AnyAsync(p => p.ApplicationId == app && p.UtilityPrice != null);
+
     public IQueryable<Product> Products => Registered.Where(p => p.Enabled);
     public IQueryable<Grant> Grants => db.Set<Grant>().Where(g => g.Scope == settings.Scope);
     public IQueryable<AuditEntry> History => db.Set<AuditEntry>().Where(a => a.Scope == settings.Scope);
@@ -144,7 +147,7 @@ public sealed partial class TemplateCatalog(MessageBridgeDbContext db, CatalogSe
         });
     }
 
-    private static void Reason(string reason)
+    internal static void Reason(string reason)
     {
         if (string.IsNullOrWhiteSpace(reason) || reason.Length > 160 || reason.Contains("://", StringComparison.Ordinal) ||
             reason.Any(char.IsControl))

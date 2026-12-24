@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import { LucideDownload, LucideRefreshCw, LucideSlidersHorizontal } from '@lucide/angular';
 import { SessionStore } from '../../core/session.store';
+import { blockReason } from '../../shared/block-reason';
 import { time } from '../../shared/time';
 import { Applications } from './applications';
 import { DailyActivityChart } from './charts/daily-activity-chart';
@@ -49,6 +50,7 @@ export class Operations {
   readonly data = this.store.data;
   readonly counts = counts;
   readonly money = money;
+  readonly blockReason = blockReason;
   readonly time = time;
   readonly commitment = commitment;
   readonly budgetSegments = budgetSegments;

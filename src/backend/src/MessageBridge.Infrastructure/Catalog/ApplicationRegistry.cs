@@ -6,7 +6,11 @@ using Microsoft.EntityFrameworkCore;
 namespace MessageBridge.Infrastructure.Catalog;
 
 public sealed record ApplicationEdit(string Name, string Description, bool Enabled, string Reason,
-    int? PerSecond = null, int? PerDay = null, int? PerMonth = null, string[]? Prefixes = null, int Version = 0, int SettingsVersion = 0);
+    int? PerSecond = null, int? PerDay = null, int? PerMonth = null, string[]? Prefixes = null, int Version = 0, int SettingsVersion = 0)
+{
+    /// <summary>Required when creating an application. Omit it on an edit to keep the current prices and balance.</summary>
+    public Governance.ApplicationPricing? Pricing { get; init; }
+}
 public sealed record CredentialChange(int Version, string Reason);
 public sealed record Handoff(string App, string Environment, int Version, string BrokerUser, string BrokerPassword,
     string EncryptionKey, string ManifestToken, string ControlToken)
@@ -57,17 +61,8 @@ public sealed partial class TemplateCatalog
         var now = DateTimeOffset.UtcNow;
         if (create || action == "edit")
         {
-            if (product.SettingsVersion != edit.SettingsVersion)
-            {
-                throw new CatalogError(409, "Settings changed. Refresh and try again.");
-            }
-            product.SettingsVersion++;
-            product.DisplayName = edit.Name.Trim();
-            product.Description = edit.Description.Trim();
-            product.PerSecond = edit.PerSecond;
-            product.PerDay = edit.PerDay;
-            product.PerMonth = edit.PerMonth;
-            product.Prefixes = (edit.Prefixes ?? []).Distinct(StringComparer.Ordinal).ToArray();
+            Apply(product, edit);
+            await new Governance.ApplicationPrices(db, settings).SaveAsync(product, edit.Pricing, actor, edit.Reason);
         }
         else if (action is "rotate" or "revoke")
         {
@@ -97,6 +92,21 @@ public sealed partial class TemplateCatalog
         });
         await CommitAsync(tx);
         return handoff;
+    }
+
+    private static void Apply(Product product, ApplicationEdit edit)
+    {
+        if (product.SettingsVersion != edit.SettingsVersion)
+        {
+            throw new CatalogError(409, "Settings changed. Refresh and try again.");
+        }
+        product.SettingsVersion++;
+        product.DisplayName = edit.Name.Trim();
+        product.Description = edit.Description.Trim();
+        product.PerSecond = edit.PerSecond;
+        product.PerDay = edit.PerDay;
+        product.PerMonth = edit.PerMonth;
+        product.Prefixes = (edit.Prefixes ?? []).Distinct(StringComparer.Ordinal).ToArray();
     }
 
     private async Task RetireAsync(string app, string action, DateTimeOffset now, CancellationToken ct)

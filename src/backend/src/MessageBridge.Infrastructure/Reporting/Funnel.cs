@@ -29,7 +29,7 @@ internal sealed record Funnel(WhatsAppDispatch Request, MessageProcessingRecord 
                 a.ProviderCode,
                 reference = a.CallbackReference,
                 price = prices.GetValueOrDefault(a.Number),
-                coverage = Holds.Where(h => h.Attempt == a.Number).Select(h => new { h.Period, h.Amount, h.Outcome }),
+                coverage = Holds.Where(h => h.Attempt == a.Number).Select(h => new { h.Period, h.Amount, h.Cost, h.CostTax, h.Outcome }),
                 postings = Entries.Where(e => e.Attempt == a.Number).Select(e => new { e.Id, e.Recorded, e.SettledDelta })
             }),
             evidence = Facts.OrderBy(Time).Select(i => new { i.Attempt, i.Kind, i.Code, i.ProviderTime, i.Received, i.Billable }),

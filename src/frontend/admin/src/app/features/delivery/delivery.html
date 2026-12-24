@@ -36,7 +36,7 @@
       @if (d.state === 'Unknown') { <div class="mb-warn-box">WhatsApp may have received this message. No automatic resend.</div> }
       @if (d.state === 'Accepted') { <p>WhatsApp accepted the message. Delivery remains unconfirmed.</p> }
       @if (d.policy === 'MetaTest' && !d.callbacks) { <p>Delivery callbacks are not configured for this environment.</p> }
-      @if (d.reason) { <small>{{ d.reason }}</small> }
+      @if (d.reason) { <small>{{ blockReason(d.reason) }}</small> }
     </div>
 
     <div class="split">
@@ -233,7 +233,7 @@
                       >{{ row.state }}</span>
                       <small> {{ row.attempts }} {{ row.attempts === 1 ? 'attempt' : 'attempts' }}, {{ row.processing }}</small>
                       @if (exceptions()) {
-                        <br><small>{{ age(row.createdAt, result.asOf) }}, {{ row.reason || row.state }}, {{ nextAction(row) }}</small>
+                        <br><small>{{ age(row.createdAt, result.asOf) }}, {{ blockReason(row.reason) || row.state }}, {{ nextAction(row) }}</small>
                       }
                       @if (row.conflict) { <br><strong class="danger">Conflicting evidence</strong> }
                     </td>

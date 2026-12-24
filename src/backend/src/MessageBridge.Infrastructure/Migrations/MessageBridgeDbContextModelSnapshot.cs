@@ -17,7 +17,7 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223130517_ApplicationLimits";
+    public override string LastMigrationId => "20261224111747_PricedDispatch";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -445,6 +445,10 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("AcceptAfter")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<decimal?>("AuthenticationPrice")
+                    .HasPrecision(20, 8)
+                    .HasColumnType("numeric(20,8)");
+
                 b.Property<int>("CredentialVersion")
                     .HasColumnType("integer");
 
@@ -456,6 +460,10 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<bool>("Enabled")
                     .HasColumnType("boolean");
+
+                b.Property<decimal?>("MarketingPrice")
+                    .HasPrecision(20, 8)
+                    .HasColumnType("numeric(20,8)");
 
                 b.Property<int?>("PerDay")
                     .HasColumnType("integer");
@@ -476,6 +484,10 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.PrimitiveCollection<string[]>("Tenants")
                     .IsRequired()
                     .HasColumnType("text[]");
+
+                b.Property<decimal?>("UtilityPrice")
+                    .HasPrecision(20, 8)
+                    .HasColumnType("numeric(20,8)");
 
                 b.HasKey("Scope", "ApplicationId");
 
@@ -635,6 +647,9 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("Paused")
                     .HasColumnType("boolean");
 
+                b.Property<bool>("PricingOnly")
+                    .HasColumnType("boolean");
+
                 b.Property<decimal?>("Renewal")
                     .HasPrecision(20, 8)
                     .HasColumnType("numeric(20,8)");
@@ -742,6 +757,14 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                     .HasPrecision(20, 8)
                     .HasColumnType("numeric(20,8)");
 
+                b.Property<decimal?>("Cost")
+                    .HasPrecision(20, 8)
+                    .HasColumnType("numeric(20,8)");
+
+                b.Property<decimal?>("CostTax")
+                    .HasPrecision(20, 8)
+                    .HasColumnType("numeric(20,8)");
+
                 b.Property<DateTimeOffset>("Created")
                     .HasColumnType("timestamp with time zone");
 
@@ -778,6 +801,55 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Scope");
 
                 b.ToTable("dispatch_identity");
+            });
+
+        modelBuilder.Entity("MessageBridge.Infrastructure.Governance.MetaRate", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("Actor")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Category")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Prefix")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<decimal>("Price")
+                    .HasPrecision(20, 8)
+                    .HasColumnType("numeric(20,8)");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset>("Recorded")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Scope")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<DateTimeOffset>("Start")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<decimal>("TaxPercent")
+                    .HasPrecision(20, 8)
+                    .HasColumnType("numeric(20,8)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Scope", "Prefix", "Category", "Start");
+
+                b.ToTable("meta_rate");
             });
 
         modelBuilder.Entity("MessageBridge.Infrastructure.Governance.Permit", b =>
@@ -2265,6 +2337,9 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTimeOffset?>("PrepareUntil")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("Priced")
+                    .HasColumnType("boolean");
 
                 b.Property<Guid>("ProcessingId")
                     .HasColumnType("uuid");

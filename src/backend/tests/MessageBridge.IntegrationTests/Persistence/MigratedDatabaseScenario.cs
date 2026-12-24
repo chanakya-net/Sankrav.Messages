@@ -41,7 +41,7 @@ internal sealed class MigratedDatabaseScenario : IAsyncDisposable
         {
             var db = scenario.DbContext;
             var script = db.GetService<IMigrator>().GenerateScript("20261223081952_PublisherActivation",
-                "20261223130517_ApplicationLimits", MigrationsSqlGenerationOptions.NoTransactions);
+                "20261224111747_PricedDispatch", MigrationsSqlGenerationOptions.NoTransactions);
             await db.Database.ExecuteSqlRawAsync(script);
             return scenario;
         }

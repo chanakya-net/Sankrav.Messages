@@ -17,6 +17,7 @@ import {
   LucideActivity,
   LucideBoxes,
   LucideFileText,
+  LucideIndianRupee,
   LucideLayoutDashboard,
   LucideLogOut,
   LucideShieldAlert,
@@ -29,6 +30,7 @@ import { takeHandoff } from './core/invitation';
 import { SectionHistory, workspaceNavigation } from './core/section-history';
 import { canTest, navigation, sectionFromLocation } from './core/access';
 import { Team } from './features/team/team';
+import { MetaRatesPage } from './features/operations/meta-rates';
 import { Summaries } from './features/operations/summaries';
 import { clearAttempt, portalPage } from './core/identity-navigation';
 import { SessionFacade } from './core/session.facade';
@@ -62,6 +64,7 @@ interface DeliveryRef {
     SignIn,
     Team,
     Summaries,
+    MetaRatesPage,
     LucideUsers,
     Templates,
     Delivery,
@@ -72,6 +75,7 @@ interface DeliveryRef {
     LucideFileText,
     LucideActivity,
     LucideWallet,
+    LucideIndianRupee,
     LucideShieldAlert,
     LucideLogOut,
     LucideUser,
@@ -99,6 +103,7 @@ export class App {
   readonly templates = viewChild<TemplatesRef>('templatesView');
   readonly people = viewChild<{ reload(): void }>('peopleView');
   readonly summaries = viewChild<{ reload(): void }>('summaryView');
+  readonly rates = viewChild<{ reload(): void }>('ratesView');
   readonly operations = viewChild<OperationsRef>('operationsView');
   readonly delivery = viewChild<DeliveryRef>('deliveryView');
 
@@ -209,9 +214,8 @@ export class App {
 
   reload(): void {
     const page = this.templates();
-    if (this.testSend()) this.testSend()?.reload();
-    else if (this.people()) this.people()?.reload();
-    else if (this.summaries()) this.summaries()?.reload();
+    const view = this.testSend() ?? this.people() ?? this.summaries() ?? this.rates();
+    if (view) view.reload();
     else if (this.operations()) void this.operations()?.load();
     else if (this.delivery()) this.delivery()?.load(this.delivery()?.store.detail()?.id);
     else if (page) page.reload();

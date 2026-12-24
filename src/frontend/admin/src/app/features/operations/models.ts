@@ -1,6 +1,12 @@
+export interface Pricing { utilityPrice: string; authenticationPrice: string; marketingPrice: string }
+export interface MetaRate {
+  category: string; price: string; taxPercent: string; tax: string; minimum: string; start: string; actor: string; reason: string;
+}
+export interface MetaRates { prefix: string; current: MetaRate[]; history: MetaRate[] }
 export interface Product {
   applicationId: string; enabled: boolean; tenants: string[];
   displayName?: string; description?: string; credentialVersion?: number; settingsVersion?: number; prefixes?: string[];
+  pricing?: Pricing | null;
   perSecond?: number; perDay?: number; perMonth?: number; thisMonth?: number; lastAttempt?: string;
   credential?: { version: number; created: string; revoked: boolean; ready?: string; issue?: string; brokerUser: string };
 }
@@ -17,8 +23,10 @@ export interface Registry {
   periods: Allocation[]; freezes: string[]; asOf: string;
 }
 export interface Budget {
+  priced?: boolean; enforced?: boolean;
   period: Allocation | null; nextReset: string | null; pricingUnavailable: number;
-  rates: {category: string; prefix: string; price: string; version: string; remaining: number | null; insufficient: boolean}[];
+  rates: {category: string; prefix: string; price: string; version: string; cost?: string | null;
+    remaining: number | null; insufficient: boolean}[];
   oldestReservations: {dispatchId: string; attempt: number; amount: string; created: string; period?: string}[];
 }
 export interface Entry {
@@ -68,7 +76,8 @@ export interface Detail {
   destination: string; recovery: string | null;
   attempts: {number: number; startedAt: string; result: string; errorCode: string; reference: string;
     price: {market: string; version: string; currency: string; tier: string; ceiling: string; category: string; source: string};
-    coverage: {amount: string; outcome: string; period: string}[]; postings: {id: number; settledDelta: string}[]}[];
+    coverage: {amount: string; cost: string | null; costTax: string | null; outcome: string; period: string}[];
+    postings: {id: number; settledDelta: string}[]}[];
   evidence: {attempt: number; kind: string; providerTime: string; received: string; billable: boolean | null; code: number}[];
 }
 

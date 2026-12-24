@@ -31,14 +31,20 @@ internal sealed class Authorization(MessageBridgeDbContext db, CatalogSettings s
         db.Set<Reporting.Statement>().AnyAsync(s => s.Scope == settings.Scope && s.Frozen &&
             (s.Application == "" || s.Application == app));
 
-    private List<Rate> ApplicableRates(SendUtilityCommand c, DateTimeOffset now) =>
-        settings.Rules.Rates.Where(r => r.Start <= now && now < r.End && r.FreshUntil > now &&
+    // Overlapping rates are ambiguous, so they are treated as unavailable.
+    private Rate? Configured(SendUtilityCommand c, DateTimeOffset now)
+    {
+        var rates = settings.Rules.Rates.Where(r => r.Start <= now && now < r.End && r.FreshUntil > now &&
             string.Equals(r.Category, UtilityWire.Category(c), StringComparison.OrdinalIgnoreCase) &&
             r.Prefix.Length > 1 && c.PhoneNumber.StartsWith(r.Prefix, StringComparison.Ordinal)).ToList();
+        return rates.Count == 1 ? rates[0] : null;
+    }
 
     internal async Task<AuthorizationResult> AuthorizeAsync(SendUtilityCommand c, WhatsAppAttempt? attempt)
     {
-        if (!settings.Rules.Enabled)
+        var product = await db.Set<Product>().AsNoTracking()
+            .SingleOrDefaultAsync(p => p.Scope == settings.Scope && p.ApplicationId == c.ApplicationId);
+        if (!settings.Rules.Enabled && product?.Priced != true)
         {
             return new();
         }
@@ -57,49 +63,63 @@ internal sealed class Authorization(MessageBridgeDbContext db, CatalogSettings s
         {
             return new("StatementFrozen");
         }
-        var reason = await new ContactPolicy(db, settings).CheckAsync(c, now);
-        if (reason != null)
+        if (settings.Rules.Enabled && await new ContactPolicy(db, settings).CheckAsync(c, now) is string reason)
         {
             return new(reason);
         }
-        var rates = ApplicableRates(c, now);
-        if (rates.Count != 1 || Quote(rates[0]) is not decimal amount ||
-            settings.Sender.Mode == Providers.WhatsAppMode.MetaLive && !LiveRate(rates[0]))
+        if (await PriceAsync(product, c, now) is not Charge charge)
         {
             return new("PricingUnavailable");
         }
         var period = await accounts.CurrentAsync(c.ApplicationId, now);
-        if (period == null || period.Paused || period.Limit <= 0 || period.Available < amount || period.Freeze != null ||
+        if (period == null || period.Paused || period.Limit <= 0 || period.Available < charge.Amount || period.Freeze != null ||
             await accounts.Periods(c.ApplicationId).AnyAsync(p => p.Freeze != null))
         {
             return new("BudgetExceeded");
         }
-        var due = await new DistributedPermits(db, settings).AcquireAsync(c, now, attempt != null);
+        var due = settings.Rules.Enabled ? await new DistributedPermits(db, settings).AcquireAsync(c, now, attempt != null) : null;
         if (due.HasValue)
         {
             return new("CapacityDeferred", due);
         }
         if (attempt != null)
         {
-            attempt.StartedAt = now;
-            attempt.LeaseUntil = now.AddMinutes(2);
-            var hold = new Coverage
-            {
-                DispatchId = attempt.DispatchId,
-                Attempt = attempt.Number,
-                Amount = amount,
-                Period = period.Id,
-                Price = JsonSerializer.Serialize(rates[0]),
-                Created = now
-            };
-            db.Add(hold);
-            accounts.Post(period, new Movement("hold-" + attempt.CallbackReference, "Hold", "worker", "Submission")
-            {
-                Held = amount,
-                Hold = hold
-            });
+            Reserve(accounts, period, attempt, charge, now);
         }
         return new();
+    }
+
+    private sealed record Charge(decimal Amount, Rate Rate, MetaRate? Cost);
+
+    private async Task<Charge?> PriceAsync(Product? product, SendUtilityCommand c, DateTimeOffset now)
+    {
+        var sale = product?.Priced == true ? await new ApplicationPrices(db, settings).QuoteAsync(product, c, now) : null;
+        var rate = product?.Priced == true ? sale?.Rate : Configured(c, now);
+        return rate == null || Quote(rate) is not decimal amount ||
+            settings.Sender.Mode == Providers.WhatsAppMode.MetaLive && !LiveRate(rate) ? null : new(amount, rate, sale?.Cost);
+    }
+
+    private void Reserve(Accounts accounts, Allocation period, WhatsAppAttempt attempt, Charge charge, DateTimeOffset now)
+    {
+        attempt.StartedAt = now;
+        attempt.LeaseUntil = now.AddMinutes(2);
+        var hold = new Coverage
+        {
+            DispatchId = attempt.DispatchId,
+            Attempt = attempt.Number,
+            Amount = charge.Amount,
+            Period = period.Id,
+            Price = JsonSerializer.Serialize(charge.Rate),
+            Cost = charge.Cost?.Price,
+            CostTax = charge.Cost?.Tax,
+            Created = now
+        };
+        db.Add(hold);
+        accounts.Post(period, new Movement("hold-" + attempt.CallbackReference, "Hold", "worker", "Submission")
+        {
+            Held = charge.Amount,
+            Hold = hold
+        });
     }
 }
 

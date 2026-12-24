@@ -605,7 +605,7 @@
                           [class.bad]="row.status === 'Failed' || row.status === 'Blocked'"
                           [class.warn]="row.status === 'Unknown' || row.status === 'Pending'"
                         >{{ row.status }}</span>
-                        <br><small>{{ row.processing }} {{ row.reason }}</small>
+                        <br><small>{{ row.processing }} {{ blockReason(row.reason) }}</small>
                         @if (row.conflict) { <br><strong class="danger">Conflicting evidence</strong> }
                       </td>
                       <td data-label="Costs" class="sk-num">
@@ -636,7 +636,7 @@
                                   <p>{{ rate.market }} {{ rate.category }}, {{ rate.tier }} ({{ rate.source }} {{ rate.version }}: {{ rate.currency }} {{ rate.ceiling }})</p>
                                 }
                                 @for (h of a.coverage; track h.period) {
-                                  <p>{{ h.outcome || 'Held' }} {{ money(h.amount) }} for period {{ h.period }}</p>
+                                  <p>{{ h.outcome || 'Held' }} {{ money(h.amount) }} for period {{ h.period }}@if (h.cost) {, Meta cost {{ money(h.cost) }} plus {{ money(h.costTax) }} GST}</p>
                                 }
                                 @for (e of a.postings; track e.id) {
                                   <small>Posting #{{ e.id }} ({{ money(e.settledDelta) }})</small>

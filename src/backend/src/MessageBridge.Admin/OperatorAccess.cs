@@ -150,7 +150,7 @@ internal sealed class OperatorAccess(MessageBridgeDbContext db, CatalogSettings 
         if (context.Request.Path.StartsWithSegments("/v1/team") ||
             context.Request.Path.StartsWithSegments("/v1/messages") || context.Request.Path.StartsWithSegments("/v1/usage") ||
             context.Request.Path.StartsWithSegments("/v1/statements") || context.Request.Path.StartsWithSegments("/v1/audit") ||
-            context.Request.Path.StartsWithSegments("/v1/applications") ||
+            context.Request.Path.StartsWithSegments("/v1/applications") || context.Request.Path.StartsWithSegments("/v1/meta-rates") ||
             context.Request.Path.StartsWithSegments("/v1/deliveries") || context.Request.Path.StartsWithSegments("/v1/identity"))
         {
             var operation = context.Request.Path.StartsWithSegments("/v1/identity") ? "identity rotation" :

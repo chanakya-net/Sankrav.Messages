@@ -17,6 +17,7 @@ const proofPaths: Readonly<Record<string, readonly RegExp[]>> = {
     /^\/v1\/template-imports$/,
     /^\/v1\/template-revisions\/[^/]+\/(?:submit|disable|retire)$/,
     /^\/v1\/applications\/[^/]+\/(?:register|create|edit|rotate|revoke|adjustments|review\/[^/]+)$/,
+    /^\/v1\/meta-rates$/,
     /^\/v1\/statements(?:\/preview|\/[^/]+\/release)?$/,
     /^\/v1\/deliveries\/(?:resume|[^/]+\/(?:resend|repair|review))$/,
     /^\/v1\/test-messages$/,
