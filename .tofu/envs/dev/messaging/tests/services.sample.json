@@ -1,0 +1,17 @@
+{
+  "admin": { "dockerfile": "a" },
+  "migrate": { "dockerfile": "m" },
+  "webhooks": { "dockerfile": "h" },
+  "worker": { "dockerfile": "w" },
+  "plain": { "dockerfile": "p", "app": {} },
+  "reports": {
+    "dockerfile": "r",
+    "app": {
+      "port": 8080,
+      "health_path": "/health/ready",
+      "env": { "Reports__Days": "7" },
+      "secrets": { "REPORTS_KEY": "reports-key" },
+      "database_role": "messaging_reports"
+    }
+  }
+}

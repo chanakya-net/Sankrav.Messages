@@ -38,7 +38,7 @@ resource "azurerm_container_app_job" "migrate" {
   template {
     container {
       name   = "migrate"
-      image  = "ghcr.io/chanakya-net/sankrav-messages-dev-migrate@sha256:54217dd41da56bf4d7422c25e740fbc8dc1fd05e13c58abc0e7957c5e511a7d0"
+      image  = local.images["migrate"]
       cpu    = 0.5
       memory = "1Gi"
       dynamic "env" {

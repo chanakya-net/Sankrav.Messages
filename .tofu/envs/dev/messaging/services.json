@@ -1,0 +1,6 @@
+{
+  "admin": { "dockerfile": "src/backend/src/MessageBridge.Admin/Dockerfile" },
+  "migrate": { "dockerfile": "src/backend/src/MessageBridge.Worker/Dockerfile.migrate" },
+  "webhooks": { "dockerfile": "src/backend/src/MessageBridge.Webhooks/Dockerfile" },
+  "worker": { "dockerfile": "src/backend/src/MessageBridge.Worker/Dockerfile" }
+}

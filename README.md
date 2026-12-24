@@ -160,12 +160,72 @@ tofu -chdir=.tofu/modules/dev-foundation init -backend=false -lockfile=readonly
 tofu -chdir=.tofu/modules/dev-foundation test
 ```
 
+### Deploy to Dev
+
+Every validated merge to `main` starts **Deploy Messages Dev**. It builds the
+images, then asks for approval in two separate steps:
+
+| Step | Approval environment | What it does |
+| --- | --- | --- |
+| 1a. Infrastructure, RabbitMQ | `dev-rabbitmq` | Broker VM and network changes |
+| 1b. Infrastructure, Messages | `dev-messaging-infra` | Containers, identities and vault access |
+| 2. Application deployment | `dev-messaging` | Database migration, then the new images |
+
+An infrastructure step without changes needs no approval. The run summary lists
+each change before you approve it, and only those exact changes are applied. The
+application step cannot start until infrastructure is done, and it stops if
+anything other than an image would change. Only the newest validated commit can
+be approved. Reject an older run that still waits, because it can hold up the
+newer one. Revert a commit to go back. Run the workflow by hand to deploy the
+newest commit again. The broker VM is off from 02:00 to 06:20 India time, so
+approve releases outside those hours.
+
+**Add an application.** Add its Dockerfile and one entry to
+`.tofu/envs/dev/messaging/services.json`:
+
+```json
+"reports": {
+  "dockerfile": "src/backend/src/MessageBridge.Reports/Dockerfile",
+  "app": {
+    "port": 8080,
+    "external": false,
+    "health_path": "/health/ready",
+    "env": { "Reports__Days": "7" },
+    "secrets": { "REPORTS_KEY": "reports-key" }
+  }
+}
+```
+
+Every setting in `app` is optional. `cpu`, `memory`, `min_replicas` and
+`max_replicas` default to 0.25, `0.5Gi`, 1 and 1. The infrastructure step creates
+`ca-messaging-reports-dev`, its identity and read access to the listed secrets,
+running a placeholder page. The application step then starts the real image. CI
+fails when a Dockerfile in `src/backend/src` is missing from the list.
+
+Some things stay manual:
+
+- Store secret values in the vault `kv-sankrav-msg-dev` before you approve the
+  infrastructure step. Azure grants access only to secrets that exist.
+- Custom domains and certificates are bound by hand. The pipeline leaves them as
+  they are.
+- For database access, the Common database owner adds the role to
+  `scripts/db/bootstrap-dev-messaging.sql` and runs it. Set `database_role` to
+  that name.
+- GHCR packages must be public. The first release of a new image stops with a
+  message if its package is private.
+- The bootstrap operator applies vault settings, the key storage account and
+  `.tofu/bootstrap`. The pipeline refuses to change them.
+
 ### GitHub federation
 
-Each target has two environment-bound identities. The `dev-rabbitmq-plan` and
-`dev-messaging-plan` environments use read-only access. The `dev-rabbitmq` and
-`dev-messaging` environments can update their respective workloads. Each accepts
-only the `main` branch and requires owner review. The operator manages the
+Each environment has its own identity and accepts only the `main` branch. The
+`dev-rabbitmq-plan` and `dev-messaging-plan` environments are read-only and need
+no review, so that changes are visible before approval. The `dev-rabbitmq`,
+`dev-messaging-infra` and `dev-messaging` environments require owner review.
+`dev-messaging` can write container apps and jobs, and the pipeline limits it to
+their images. Only `dev-messaging-infra` can manage identities, delete apps,
+change the container environment, and grant the two Key Vault roles listed in
+`.tofu/modules/dev-foundation/federation.tf`. The operator manages the
 bootstrap state and IAM independently. Keep the immutable subject prefix in
 `.tofu/modules/dev-foundation/federation.tf` aligned with GitHub when renaming
 or transferring this repository.

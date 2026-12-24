@@ -73,7 +73,7 @@ resource "azurerm_container_app" "worker" {
     }
     container {
       name   = "worker"
-      image  = "ghcr.io/chanakya-net/sankrav-messages-dev-worker@sha256:1626922bab867b06ee7bc3b7a0eac9e15a6f7b719a78dcd4161b80fb937b0fce"
+      image  = local.images["worker"]
       cpu    = 0.25
       memory = "0.5Gi"
       volume_mounts {

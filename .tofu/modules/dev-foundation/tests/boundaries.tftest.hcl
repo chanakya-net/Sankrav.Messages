@@ -70,6 +70,7 @@ run "broker_environment_isolation" {
   assert {
     condition = (
       length(azurerm_federated_identity_credential.github) == 2 &&
+      length(azurerm_role_assignment.infra_access) == 0 &&
       azurerm_federated_identity_credential.github["plan"].subject == "repo:chanakya-net@43135504/Sankrav.Messages@1290173233:environment:dev-rabbitmq-plan" &&
       azurerm_federated_identity_credential.github["deploy"].subject == "repo:chanakya-net@43135504/Sankrav.Messages@1290173233:environment:dev-rabbitmq" &&
       alltrue([for f in azurerm_federated_identity_credential.github : f.issuer == "https://token.actions.githubusercontent.com" && toset(f.audience) == toset(["api://AzureADTokenExchange"])])
@@ -141,8 +142,28 @@ run "independent_application_state" {
     condition = (
       azurerm_federated_identity_credential.github["plan"].subject == "repo:chanakya-net@43135504/Sankrav.Messages@1290173233:environment:dev-messaging-plan" &&
       azurerm_federated_identity_credential.github["deploy"].subject == "repo:chanakya-net@43135504/Sankrav.Messages@1290173233:environment:dev-messaging" &&
-      alltrue([for a in one(azurerm_role_definition.workload.permissions).actions : can(regex("^Microsoft[.](Network|App)/[a-zA-Z/]+$", a))])
+      azurerm_federated_identity_credential.github["infra"].subject == "repo:chanakya-net@43135504/Sankrav.Messages@1290173233:environment:dev-messaging-infra"
     )
-    error_message = "The application cannot use the broker environment or grant Compute operations."
+    error_message = "Messages plans, infrastructure changes and releases need separate protected environments."
+  }
+  assert {
+    condition = alltrue([
+      for a in one(azurerm_role_definition.workload.permissions).actions :
+      startswith(a, "Microsoft.App/") || a == "Microsoft.ManagedIdentity/userAssignedIdentities/assign/action"
+      ]) && length([
+      for a in one(azurerm_role_definition.workload.permissions).actions : a
+      if endswith(a, "/delete") || a == "Microsoft.App/managedEnvironments/write"
+    ]) == 0
+    error_message = "A release may update apps and jobs but never delete them or change the environment."
+  }
+  assert {
+    condition = (
+      length([for a in one(azurerm_role_definition.infra[0].permissions).actions : a if can(regex("Authorization|KeyVault", a))]) == 0 &&
+      azurerm_role_assignment.infra_access[0].role_definition_name == "Role Based Access Control Administrator" &&
+      azurerm_role_assignment.infra_access[0].condition_version == "2.0" &&
+      strcontains(azurerm_role_assignment.infra_access[0].condition, "GuidEquals {4633458b-17de-408a-b874-0445c86b69e6, e147488a-f6f5-4113-8e2d-b22465e65bf6}") &&
+      strcontains(azurerm_role_assignment.infra_access[0].condition, "PrincipalId] ForAnyOfAllValues:GuidNotEquals {")
+    )
+    error_message = "Infrastructure changes may grant only the two vault roles, and never to the pipeline itself."
   }
 }

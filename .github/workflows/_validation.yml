@@ -310,6 +310,30 @@ jobs:
           bash .github/scripts/tests/validation-image-jobs-contract.test.sh
           bash .github/scripts/tests/trivy-policy.test.sh
 
+  deployment-contracts:
+    name: Deployment contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: "1.13.12"
+          tofu_wrapper: false
+      - name: Check the service list and the pipeline rules
+        run: |
+          python3 scripts/infra/pipeline.py services
+          cd scripts/infra && python3 -B -m unittest test_pipeline
+      - name: Check the Dev infrastructure without Azure
+        run: |
+          for root in envs/dev/messaging envs/dev/rabbitmq modules/dev-foundation; do
+            tofu fmt -check -recursive ".tofu/$root"
+            tofu -chdir=".tofu/$root" init -backend=false -lockfile=readonly
+            tofu -chdir=".tofu/$root" validate
+          done
+          tofu -chdir=.tofu/envs/dev/messaging test
+          tofu -chdir=.tofu/modules/dev-foundation test
+
   worker-image:
     name: Worker image contract
     runs-on: ubuntu-latest
