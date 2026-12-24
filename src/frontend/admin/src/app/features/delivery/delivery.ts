@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, signal, type OnInit } from '@angular/core';
-import { LucideRefreshCw } from '@lucide/angular';
+import { NgTemplateOutlet } from '@angular/common';
+import { afterRenderEffect, viewChild, type ElementRef, type TemplateRef,
+  ChangeDetectionStrategy, Component, DestroyRef, inject, input, signal, type OnInit } from '@angular/core';
+import { LucideSlidersHorizontal, LucideRefreshCw, LucideX, LucideHistory, LucideInfo } from '@lucide/angular';
 import { age, DeliveryStore, focusNext, nextAction, type Detail, type Preview, type Results } from './delivery.store';
 import { Api, Failure } from '../../core/api';
 import { SessionStore } from '../../core/session.store';
@@ -9,12 +11,16 @@ import { time } from '../../shared/time';
 @Component({
   selector: 'mb-delivery',
   providers: [DeliveryStore],
-  imports: [LucideRefreshCw],
+  imports: [LucideSlidersHorizontal, NgTemplateOutlet, LucideRefreshCw, LucideX, LucideHistory, LucideInfo],
   host: { '(window:focus)': 'refresh()', '(document:visibilitychange)': 'refresh()' },
   templateUrl: './delivery.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Delivery implements OnInit {
+  readonly feedback = input<TemplateRef<unknown>>();
+  private readonly modal = viewChild<ElementRef<HTMLDialogElement>>('timeline');
+  readonly embedded = input(false);
+  readonly moreFilters = signal(false);
   readonly exceptions = input(false);
   readonly initial = input('');
   readonly application = input('');
@@ -44,6 +50,13 @@ export class Delivery implements OnInit {
   private cursors = [''];
 
   constructor() {
+    afterRenderEffect(() => {
+      const dialog = this.modal()?.nativeElement;
+      if (dialog && !dialog.open) {
+        dialog.showModal();
+        dialog.querySelector<HTMLElement>('#delivery-heading')?.focus({ preventScroll: true });
+      }
+    });
     const timer = setInterval(this.refresh.bind(this), 45000);
     this.destroy.onDestroy(() => {
       this.serial++;
@@ -65,16 +78,15 @@ export class Delivery implements OnInit {
   }
 
   load(id = '', background = false): void {
-    const work = () => this.fetchResults(id, background);
     if (background) {
       const epoch = this.session.epoch();
       this.refreshing = true;
-      void work().catch(async error => {
+      void this.fetchResults(id, true).catch(async error => {
         if (this.session.active(epoch, !this.destroy.destroyed)) await this.session.report(error);
       }).finally(() => {
         this.refreshing = false;
       });
-    } else void this.session.run(work);
+    } else void this.session.run(this.fetchResults.bind(this, id, false));
   }
 
   private async fetchResults(id = '', background = false): Promise<void> {
@@ -92,10 +104,7 @@ export class Delivery implements OnInit {
         const results = await this.api.request<Results>('/v1/deliveries?' + query, 'GET', undefined, background);
         if (valid()) this.store.list(results);
       }
-      if (valid()) {
-        this.stale.set(false);
-        if (id && !background) focusNext('delivery-heading');
-      }
+      if (valid()) this.stale.set(false);
     } catch (error) {
       if (valid()) {
         this.stale.set(true);
@@ -119,9 +128,14 @@ export class Delivery implements OnInit {
   }
 
   back(id: string): void {
+    if (this.session.pending()) return;
     this.serial++;
+    this.modal()?.nativeElement.close();
     this.store.show(null);
-    if (!this.store.results()) this.load();
+    if (!this.store.results()) {
+      this.load();
+      focusNext('delivery-results');
+    }
     else focusNext('delivery-' + id);
   }
 

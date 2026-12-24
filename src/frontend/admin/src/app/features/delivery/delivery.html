@@ -1,151 +1,186 @@
-<section class="stack delivery" [attr.inert]="session.pending() ? '' : null">
-  @if (stale()) {
+<section class="stack delivery" [class.delivery-workspace]="embedded()" [attr.inert]="session.pending() ? '' : null">
+  @if (stale() && !store.detail()) {
     <div class="mb-warn-box" role="alert">Data may be out of date. Refresh to check the latest evidence.</div>
   }
-
   @if (store.detail(); as d) {
-    <div class="row">
-      <button type="button" (click)="back(d.id)">← Back to results</button>
-      <button type="button" (click)="load(d.id)">
-        <svg lucideRefreshCw [size]="15" aria-hidden="true" />
-        <span>Refresh timeline</span>
-      </button>
-    </div>
-
-    <div class="panel stack">
-      <div class="row">
-        <div>
-          <h1 id="delivery-heading" tabindex="-1">{{ d.templateRevision }}</h1>
-          <p class="mb-page-header__meta">{{ d.applicationId }}, {{ d.tenantId }} ({{ d.environment }}, {{ d.policy }})</p>
-        </div>
-        <strong
-          class="pill"
-          role="status"
-          [class.good]="statusTone(d.state) === 'good'"
-          [class.bad]="statusTone(d.state) === 'bad'"
-          [class.warn]="statusTone(d.state) === 'warn'"
-        >{{ d.state }}</strong>
-      </div>
-      <p>Request {{ d.messageId }} ({{ d.locale }}, {{ d.destination || 'Destination withheld' }})</p>
-      @if (d.state === 'Unverified') { <p>Historical request. Submission could not be verified. Do not resend.</p> }
-      @if (d.reason === 'LateReceipt') { <p>Late evidence arrived after the submission lease expired.</p> }
-      <p class="muted">Processing {{ d.processing }}, Requested {{ time(d.createdAt) }}, Expires {{ time(d.expiresAt) }}</p>
-      @if (d.conflict) {
-        <div class="alert" role="alert">Conflicting evidence. Review all provider events before acting.</div>
-      }
-      @if (d.state === 'Unknown') { <div class="mb-warn-box">WhatsApp may have received this message. No automatic resend.</div> }
-      @if (d.state === 'Accepted') { <p>WhatsApp accepted the message. Delivery remains unconfirmed.</p> }
-      @if (d.policy === 'MetaTest' && !d.callbacks) { <p>Delivery callbacks are not configured for this environment.</p> }
-      @if (d.reason) { <small>{{ blockReason(d.reason) }}</small> }
-    </div>
-
-    <div class="split">
-      <section class="panel stack">
-        <div class="panel__head panel__head--divided">
-          <div>
-            <h2>Delivery timeline</h2>
-            <p class="panel__sub">Submission attempts and Meta callback receipts</p>
+    @if (!session.unavailable()) {
+      <dialog class="delivery-modal" #timeline aria-labelledby="delivery-heading" [attr.aria-busy]="session.pending()"
+        (cancel)="$event.preventDefault(); back(d.id)">
+        <header>
+          <svg lucideHistory [size]="22" aria-hidden="true" />
+          <h2 id="delivery-heading" tabindex="-1">Delivery timeline</h2>
+          <button class="ghost" type="button" aria-label="Close timeline" (click)="back(d.id)">
+            <svg lucideX [size]="20" aria-hidden="true" />
+          </button>
+        </header>
+        <div class="timeline-body" [attr.inert]="session.pending() ? '' : null">
+          <ng-container [ngTemplateOutlet]="feedback() ?? null" />
+          @if (stale()) {
+            <div class="mb-warn-box timeline-warning" role="alert">
+              Data may be out of date.
+              @if (store.preview()) { Finish or cancel the review to refresh the timeline. }
+              @else { Refresh the timeline to check for new events. }
+            </div>
+          }
+          <div class="identity">
+            <h3>{{ d.templateRevision.replaceAll('_', ' ').replace(':', ' · v') }}</h3>
+            <strong class="pill" role="status" [class.good]="statusTone(d.state) === 'good'"
+              [class.bad]="statusTone(d.state) === 'bad'" [class.warn]="statusTone(d.state) === 'warn'">{{ d.state }}</strong>
           </div>
-        </div>
-        <div class="mb-timeline">
-          @for (attempt of d.attempts; track attempt.number) {
-            <article class="stack attempt mb-timeline__item" [class.mb-timeline__item--bad]="attempt.result === 'Failed'">
-              <div class="row">
-                <strong>Attempt {{ attempt.number }}</strong>
-                <span class="pill" [class.good]="attempt.result === 'Accepted'" [class.bad]="attempt.result === 'Failed'">
-                  {{ attempt.result }}
-                </span>
-              </div>
-              <p>Submitted {{ time(attempt.startedAt) }}</p>
-              @if (attempt.acceptedAt) { <p>Accepted {{ time(attempt.acceptedAt) }}</p> }
-              @if (attempt.errorCode) { <p class="danger">{{ attempt.errorCode }} {{ attempt.providerCode }}</p> }
+          <p class="context">{{ d.applicationId }} · {{ d.destination || 'Destination withheld' }} · {{ d.policy }}</p>
+          <div class="evidence" [class.refused]="d.state === 'Rejected'">
+            <svg lucideInfo [size]="17" aria-hidden="true" />
+            <div>
+              @if (d.state === 'Unverified') { <p>Historical request. Submission could not be verified. Do not resend.</p> }
+              @if (d.reason === 'LateReceipt') { <p>Late evidence arrived after the submission lease expired.</p> }
+              @if (d.conflict) {
+                <div class="alert" role="alert">Conflicting evidence. Review all provider events before acting.</div>
+              }
+              @if (d.state === 'Unknown') { <div class="mb-warn-box">WhatsApp may have received this message. No automatic resend.</div> }
+              @if (d.state === 'Accepted') { <p>WhatsApp accepted the message. Delivery remains unconfirmed.</p> }
+              @if (d.reason === 'WhatsApp.Rejected') { <p>WhatsApp rejected this submission.</p> }
+              @if (d.policy === 'MetaTest' && !d.callbacks && d.state !== 'Rejected') { <p>Delivery callbacks are not configured for this environment.</p> }
+              @if (d.reason && d.reason !== 'WhatsApp.Rejected') { <small>{{ blockReason(d.reason) }}</small> }
+            </div>
+          </div>
+          <ol class="events">
+            <li>
+              <strong>Message requested</strong>
+              <span>{{ time(d.createdAt) }}</span>
+            </li>
+            @for (attempt of d.attempts; track attempt.number) {
+              <li [class.negative]="attempt.result === 'Failed' || attempt.result === 'Rejected'">
+                <strong>Attempt {{ attempt.number }} · {{ attempt.acceptedAt ? 'Submitted' : attempt.result }}</strong>
+                <span>{{ time(attempt.startedAt) }}</span>
+                @if (attempt.errorCode || attempt.providerCode) {
+                  <p class="danger">
+                    @if (attempt.errorCode !== 'WhatsApp.Rejected' || !attempt.providerCode) { {{ attempt.errorCode }} }
+                    @if (attempt.providerCode) { Provider code {{ attempt.providerCode }} }
+                  </p>
+                }
+              </li>
+              @if (attempt.acceptedAt) {
+                <li><strong>Accepted by WhatsApp</strong><span>{{ time(attempt.acceptedAt) }}</span></li>
+              }
               @for (fact of d.facts; track $index) {
                 @if (fact.attempt === attempt.number) {
-                  <div class="mb-ledger-item">
+                  <li [class.negative]="fact.kind.toLowerCase() === 'failed'">
                     <strong class="capitalize">{{ fact.kind }} {{ fact.code }}</strong>
-                    <p>Provider {{ time(fact.providerTime) }}</p>
-                    <small>Received {{ time(fact.received) }}</small>
-                  </div>
+                    <span>Provider {{ time(fact.providerTime) }}</span>
+                    <p>Received {{ time(fact.received) }}</p>
+                  </li>
                 }
               }
-              <small>{{ attempt.nextEligibleAt ? 'Next eligible ' + time(attempt.nextEligibleAt) : 'No retry scheduled' }}</small>
-            </article>
-          } @empty { <p class="muted">No submission recorded.</p> }
-        </div>
-      </section>
-
-      <section class="panel stack">
-        <div class="panel__head panel__head--divided">
-          <div>
-            <h2>Investigation</h2>
-            <p class="panel__sub">Verify callback evidence before acting</p>
-          </div>
-        </div>
-        @if (store.preview(); as preview) {
-          @if (preview.decision; as decision) {
-            <div class="mb-ledger-item">
-              <strong>{{ decision.current }} to {{ decision.proposed }}</strong>
-              <small>{{ decision.attempts }} attempts, {{ decision.facts }} callbacks</small>
-              <p>{{ decision.explanation }}</p>
-            </div>
-          }
-          <p role="status">{{ preview.decision?.canRepair ? '' : preview.blocker }} Recording a review does not change delivery or send a message.</p>
-          <small>Preview expires {{ time(preview.expires) }}</small>
-          <label>Review reason<input id="review-reason" #reason (input)="reason.value" maxlength="160" placeholder="Exclude personal details"></label>
-          <div class="actions">
-            <button type="button" (click)="store.previewResult(null); focusNext('preview-recovery')">Cancel</button>
-            <button type="button" class="primary" [disabled]="!reason.value.trim()" (click)="review(d.id, preview.previewId, reason.value)">Record review</button>
-          </div>
-          @if (preview.decision?.canRepair) {
-            <button type="button" [disabled]="!reason.value.trim()" (click)="review(d.id, preview.previewId, reason.value, false, true)">
-              Rebuild status from verified evidence
-            </button>
-          }
-          @if (preview.resend) {
-            <div class="mb-warn-box stack">
-              <strong>Send one more real hello_world greeting to {{ session.account()?.testRecipient }}?</strong>
-              <label class="actions"><input #risk type="checkbox" (change)="risk.checked">
-                The original may still arrive. I accept the risk of a duplicate.</label>
-              <div>
-                <button type="button" class="danger" [disabled]="!risk.checked || !reason.value.trim()"
-                  (click)="review(d.id, preview.previewId, reason.value, risk.checked)">
-                  Confirm one linked resend
-                </button>
+              @if (attempt.nextEligibleAt) {
+                <li><strong>Next eligible retry</strong><span>{{ time(attempt.nextEligibleAt) }}</span></li>
+              } @else if ($last) { <li class="retry">No retry scheduled</li> }
+            } @empty { <li class="retry">No submission recorded.</li> }
+          </ol>
+          <details>
+            <summary>Request details</summary>
+            <dl>
+              <dt>Template revision</dt><dd>{{ d.templateRevision }}</dd>
+              <dt>Request ID</dt><dd>{{ d.messageId }}</dd>
+              @if (d.tenantId) { <dt>Merchant</dt><dd>{{ d.tenantId }}</dd> }
+              @if (d.environment) { <dt>Environment</dt><dd>{{ d.environment }}</dd> }
+              <dt>Language</dt><dd>{{ d.locale }}</dd>
+              @if (d.reason) { <dt>Reason code</dt><dd>{{ d.reason }}</dd> }
+              @if (d.policy === 'MetaTest') { <dt>Delivery callbacks</dt><dd>{{ d.callbacks ? 'Configured' : 'Not configured' }}</dd> }
+              <dt>Processing</dt><dd>{{ d.processing }}</dd>
+              <dt>Expires</dt><dd>{{ time(d.expiresAt) }}</dd>
+            </dl>
+          </details>
+          <section class="investigation stack" [class.compact]="d.projected && !store.preview()">
+            <h3>Investigation</h3>
+            @if (store.preview(); as preview) {
+              @if (preview.decision; as decision) {
+                <div class="mb-ledger-item">
+                  <strong>
+                    @if (decision.current === decision.proposed) { Status unchanged · {{ decision.current }} }
+                    @else { {{ decision.current }} to {{ decision.proposed }} }
+                  </strong>
+                  <small>
+                    {{ decision.attempts }} {{ decision.attempts === 1 ? 'attempt' : 'attempts' }} ·
+                    {{ decision.facts }} {{ decision.facts === 1 ? 'callback' : 'callbacks' }}
+                  </small>
+                  <p>{{ decision.explanation }}</p>
+                </div>
+              }
+              <p role="status">{{ preview.decision?.canRepair ? '' : preview.blocker }} Recording a review does not change delivery or send a message.</p>
+              <small>Preview expires {{ time(preview.expires) }}</small>
+              <label>Review reason<input id="review-reason" #reason (input)="reason.value" maxlength="160" placeholder="Exclude personal details"></label>
+              <div class="actions">
+                <button type="button" (click)="store.previewResult(null); focusNext('preview-recovery')">Cancel</button>
+                <button type="button" class="primary" [disabled]="!reason.value.trim()" (click)="review(d.id, preview.previewId, reason.value)">Record review</button>
               </div>
-            </div>
-          }
-        } @else if (d.projected) {
-          <div><button type="button" class="primary" id="preview-recovery" (click)="preview(d.id)">Preview recovery</button></div>
-        } @else { <p class="muted">Awaiting a verified status projection. Review is unavailable.</p> }
+              @if (preview.decision?.canRepair) {
+                <button type="button" [disabled]="!reason.value.trim()" (click)="review(d.id, preview.previewId, reason.value, false, true)">
+                  Rebuild status from verified evidence
+                </button>
+              }
+              @if (preview.resend) {
+                <div class="mb-warn-box stack">
+                  <strong>Send one more real hello_world greeting to {{ session.account()?.testRecipient }}?</strong>
+                  <label class="actions"><input #risk type="checkbox" (change)="risk.checked">
+                    The original may still arrive. I accept the risk of a duplicate.</label>
+                  <div>
+                    <button type="button" class="danger" [disabled]="!risk.checked || !reason.value.trim()"
+                      (click)="review(d.id, preview.previewId, reason.value, risk.checked)">
+                      Confirm one linked resend
+                    </button>
+                  </div>
+                </div>
+              }
+            } @else if (d.projected) {
+              <div><button type="button" id="preview-recovery" (click)="preview(d.id)">Preview recovery</button></div>
+            } @else { <p class="muted">Awaiting a verified status projection. Review is unavailable.</p> }
 
-        @for (link of d.links; track link.child) {
-          <div class="mb-ledger-item">
-            <strong>Linked request ({{ link.state }})</strong>
-            <p>Original {{ link.parent }}</p>
-            <p>New {{ link.child }}</p>
-          </div>
-        }
-
-        <h2>Audit history</h2>
-        @for (entry of d.audit; track $index) {
-          <div class="mb-ledger-item">
-            <div class="row">
-              <strong>{{ entry.action }}</strong>
-              <small>{{ entry.actor }}</small>
-            </div>
-            <p>{{ entry.reason }}</p>
-            <small>{{ time(entry.at) }}</small>
-          </div>
-        } @empty { <small>No reviews recorded.</small> }
-      </section>
-    </div>
+            @for (link of d.links; track link.child) {
+              <div class="mb-ledger-item">
+                <strong>Linked request ({{ link.state }})</strong>
+                <p>Original {{ link.parent }}</p>
+                <p>New {{ link.child }}</p>
+              </div>
+            }
+          </section>
+          <details>
+            <summary>Audit history ({{ d.audit.length }})</summary>
+            @for (entry of d.audit; track $index) {
+              <div class="mb-ledger-item">
+                <div class="row">
+                  <strong>{{ entry.action }}</strong>
+                  <small>{{ entry.actor }}</small>
+                </div>
+                <p>{{ entry.reason }}</p>
+                <small>{{ time(entry.at) }}</small>
+              </div>
+            } @empty { <small>No reviews recorded.</small> }
+          </details>
+        </div>
+        <footer>
+          <button type="button" [disabled]="session.pending() || !!store.preview()" (click)="load(d.id)">
+            <svg lucideRefreshCw [size]="15" aria-hidden="true" /> Refresh timeline
+          </button>
+          <button class="primary" type="button" (click)="back(d.id)">Back to results</button>
+        </footer>
+      </dialog>
+    }
   }
 
-  <div class="stack" [hidden]="!!store.detail()">
+  <div class="stack">
     <div class="mb-page-header">
       <div class="mb-page-header__copy">
-        <h1>{{ exceptions() ? 'Exceptions and audit' : 'Delivery history' }}</h1>
-        <p class="mb-page-header__meta">Inspect message attempts, provider callbacks, and recovery actions</p>
+        @if (embedded()) {
+          <h2 id="delivery-results" tabindex="-1">Delivery history</h2>
+          <p class="mb-page-header__meta" role="status">
+            @if (store.results(); as result) {
+              {{ result.rows.length }} {{ result.rows.length === 1 ? 'request' : 'requests' }} on this page · Updated {{ time(result.asOf) }}
+            } @else { Review submissions and provider responses. }
+          </p>
+        } @else {
+          <h1 id="delivery-results" tabindex="-1">{{ exceptions() ? 'Exceptions and audit' : 'Delivery history' }}</h1>
+          <p class="mb-page-header__meta">Inspect message attempts, provider callbacks, and recovery actions</p>
+        }
       </div>
       <button type="button" (click)="load()">
         <svg lucideRefreshCw [size]="15" aria-hidden="true" />
@@ -154,27 +189,50 @@
     </div>
 
     <form #filters class="panel stack" (submit)="$event.preventDefault(); apply(filters)">
-      <div class="filters">
-        <label>Request ID<input name="request"></label>
-        <label>Application<input name="application" [value]="application()"></label>
-        <label>Merchant<input name="merchant"></label>
-        <label>Template revision<input name="template"></label>
-        <label>UTC date<input name="date" type="date"></label>
-        <label>Status<select name="state"><option value="">All</option>
-          @for (state of statuses; track state) { <option>{{ state }}</option> }
-        </select></label>
-      </div>
-      <div class="row">
-        <label class="actions"><input type="checkbox" name="conflict" value="true"> Conflicting evidence only</label>
-        <div class="actions">
-          <button type="button" (click)="filters.reset(); apply(filters)">Clear</button>
-          <button type="submit" class="primary">Apply filters</button>
+      @if (embedded()) {
+        <div class="delivery-fields">
+          <label>Request ID<input name="request" placeholder="Search by request ID"></label>
+          <label>Application<input name="application" [value]="application()" placeholder="All applications"></label>
+          <label>Status<select name="state"><option value="">All statuses</option>
+            @for (state of statuses; track state) { <option>{{ state }}</option> }
+          </select></label>
+          <div class="actions">
+            <button type="button" class="ghost" [attr.aria-expanded]="moreFilters()" (click)="moreFilters.set(!moreFilters())">
+              <svg lucideSlidersHorizontal [size]="15" aria-hidden="true" /> More filters
+            </button>
+            <button type="button" (click)="filters.reset(); apply(filters)">Clear</button>
+            <button type="submit" class="primary">Apply filters</button>
+          </div>
         </div>
-      </div>
+        <div class="delivery-fields extras" [hidden]="!moreFilters()">
+          <label>Merchant<input name="merchant"></label>
+          <label>Template revision<input name="template"></label>
+          <label>UTC date<input name="date" type="date"></label>
+          <label class="actions"><input type="checkbox" name="conflict" value="true"> Conflicting evidence only</label>
+        </div>
+      } @else {
+        <div class="filters">
+          <label>Request ID<input name="request"></label>
+          <label>Application<input name="application" [value]="application()"></label>
+          <label>Merchant<input name="merchant"></label>
+          <label>Template revision<input name="template"></label>
+          <label>UTC date<input name="date" type="date"></label>
+          <label>Status<select name="state"><option value="">All</option>
+            @for (state of statuses; track state) { <option>{{ state }}</option> }
+          </select></label>
+        </div>
+        <div class="row">
+          <label class="actions"><input type="checkbox" name="conflict" value="true"> Conflicting evidence only</label>
+          <div class="actions">
+            <button type="button" (click)="filters.reset(); apply(filters)">Clear</button>
+            <button type="submit" class="primary">Apply filters</button>
+          </div>
+        </div>
+      }
     </form>
 
     @if (store.results(); as result) {
-      <small role="status">Updated {{ time(result.asOf) }}, Page {{ page + 1 }}</small>
+      @if (!embedded()) { <small role="status">Updated {{ time(result.asOf) }}, Page {{ page + 1 }}</small> }
       @if (result.incident; as incident) {
         <section class="panel stack">
           <div class="alert" role="alert">Sender paused (code {{ incident.code }}) since {{ time(incident.opened) }}</div>
@@ -207,8 +265,9 @@
             <table>
               <thead>
                 <tr>
-                  <th>Product and template</th>
+                  <th>Application and template</th>
                   <th>Request ID</th>
+                  @if (embedded()) { <th>Requested</th> }
                   <th>Outcome</th>
                   <th class="mb-col-actions">Actions</th>
                 </tr>
@@ -217,13 +276,16 @@
                 @for (row of result.rows; track row.id) {
                   <tr>
                     <td data-label="Product">
-                      <strong>{{ row.applicationId }} ({{ row.tenantId }})</strong>
+                      <strong>{{ row.applicationId }}@if (row.tenantId) { ({{ row.tenantId }}) }</strong>
                       <br><small class="muted">{{ row.templateRevision }}</small>
                     </td>
                     <td data-label="Request" class="sk-num">
                       {{ row.messageId }}
-                      <br><small class="muted">{{ time(row.createdAt) }}</small>
+                      @if (!embedded()) { <br><small class="muted">{{ time(row.createdAt) }}</small> }
                     </td>
+                    @if (embedded()) {
+                      <td data-label="Requested" class="sk-num">{{ time(row.createdAt) }}</td>
+                    }
                     <td data-label="Outcome">
                       <span
                         class="pill"
@@ -231,14 +293,14 @@
                         [class.bad]="statusTone(row.state) === 'bad'"
                         [class.warn]="statusTone(row.state) === 'warn'"
                       >{{ row.state }}</span>
-                      <small> {{ row.attempts }} {{ row.attempts === 1 ? 'attempt' : 'attempts' }}, {{ row.processing }}</small>
+                      <small class="attempt-count"> {{ row.attempts }} {{ row.attempts === 1 ? 'attempt' : 'attempts' }}, {{ row.processing }}</small>
                       @if (exceptions()) {
                         <br><small>{{ age(row.createdAt, result.asOf) }}, {{ blockReason(row.reason) || row.state }}, {{ nextAction(row) }}</small>
                       }
                       @if (row.conflict) { <br><strong class="danger">Conflicting evidence</strong> }
                     </td>
                     <td data-label="Actions" class="mb-col-actions">
-                      <button type="button" class="mb-btn-sm" [id]="'delivery-' + row.id" (click)="load(row.id)">View timeline</button>
+                      <button type="button" class="mb-btn-sm" aria-haspopup="dialog" [id]="'delivery-' + row.id" (click)="load(row.id)">View timeline</button>
                     </td>
                   </tr>
                 }
@@ -248,13 +310,15 @@
         </div>
       } @else { <div class="panel mb-empty-state">No matching requests. Try another filter.</div> }
 
-      <div class="mb-pagination">
-        <span>Page {{ page + 1 }}</span>
-        <div class="actions">
-          <button type="button" [disabled]="!page" (click)="move(page - 1)">Previous</button>
-          <button type="button" [disabled]="!result.more" (click)="move(page + 1)">Next</button>
+      @if (!embedded() || page || result.more) {
+        <div class="mb-pagination">
+          <span>Page {{ page + 1 }}</span>
+          <div class="actions">
+            <button type="button" [disabled]="!page" (click)="move(page - 1)">Previous</button>
+            <button type="button" [disabled]="!result.more" (click)="move(page + 1)">Next</button>
+          </div>
         </div>
-      </div>
+      }
     } @else if (session.pending()) { <p class="muted" role="status">Loading delivery history…</p> }
   </div>
 </section>

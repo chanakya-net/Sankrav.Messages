@@ -216,7 +216,7 @@ export class App {
     const page = this.templates();
     const view = this.testSend() ?? this.people() ?? this.summaries() ?? this.rates();
     if (view) view.reload();
-    else if (this.operations()) void this.operations()?.load();
+    else if (this.operations() && !this.deliveryOpen()) void this.operations()?.load();
     else if (this.delivery()) this.delivery()?.load(this.delivery()?.store.detail()?.id);
     else if (page) page.reload();
     else this.session.start();

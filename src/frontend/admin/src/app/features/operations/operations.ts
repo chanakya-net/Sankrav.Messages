@@ -10,7 +10,8 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { LucideDownload, LucideRefreshCw, LucideSlidersHorizontal } from '@lucide/angular';
+import { DatePipe } from '@angular/common';
+import { LucideChartColumn, LucideArrowRight, LucideDownload, LucideRefreshCw, LucideSlidersHorizontal } from '@lucide/angular';
 import { SessionStore } from '../../core/session.store';
 import { blockReason } from '../../shared/block-reason';
 import { time } from '../../shared/time';
@@ -37,12 +38,15 @@ import {
 @Component({
   selector: 'mb-operations',
   providers: [OperationsApi, Reports],
-  imports: [Applications, Finance, OverviewCharts, DailyActivityChart, LucideRefreshCw, LucideDownload, LucideSlidersHorizontal],
+  imports: [DatePipe, LucideChartColumn, LucideArrowRight, Applications, Finance,
+     OverviewCharts, DailyActivityChart, LucideRefreshCw, LucideDownload, LucideSlidersHorizontal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './operations.html',
 })
 export class Operations {
   readonly screen = input.required<string>();
+  readonly paused = input(false);
+  readonly review = output<void>();
   readonly open = output<string>();
   readonly session = inject(SessionStore);
   readonly api = inject(OperationsApi);
@@ -100,7 +104,7 @@ export class Operations {
       void untracked(this.load.bind(this));
     });
     const timer = setInterval(() => {
-      if (document.hidden || this.loading() || this.session.pending() || this.session.unavailable()) return;
+      if (this.paused() || document.hidden || this.loading() || this.session.pending() || this.session.unavailable()) return;
       if (this.detail()) this.detailStale.set(true);
       else if (this.page() === 0) void this.load(true);
     }, 40000);

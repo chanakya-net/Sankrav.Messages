@@ -100,7 +100,7 @@
         <div class="notice" role="status">{{ state.notice() }}</div>
         <div class="activity-notice" id="activity-notice" role="status">{{ state.activity() }}</div>
       </ng-template>
-      @if (!templates()?.wizard() || state.unavailable()) {
+      @if ((!templates()?.wizard() && !delivery()?.store.detail()) || state.unavailable()) {
         <ng-container [ngTemplateOutlet]="feedback" />
       }
       <div [hidden]="state.unavailable()" [attr.inert]="state.unavailable() ? '' : null">
@@ -142,7 +142,7 @@
               }
               @case ('history') {
                 @defer (on immediate) {
-                  <mb-delivery #deliveryView [initial]="initial()" />
+                  <mb-delivery [feedback]="feedback" #deliveryView [initial]="initial()" />
                 } @placeholder {
                   <p class="muted" role="status">Loading delivery history…</p>
                 } @error {
@@ -185,8 +185,26 @@
                     }
                   }
                 } @else {
+                  @let usagePage = section() === 'usage';
+                  @if (usagePage) {
+                    <header class="usage-heading">
+                      <h1>Usage and history</h1>
+                      <div class="usage-switch" role="group" aria-label="History view">
+                        <button type="button" [attr.aria-pressed]="!deliveryOpen()" (click)="deliveryOpen.set(false)">
+                          <svg lucideActivity [size]="17" aria-hidden="true" />
+                          <span>Usage report</span>
+                        </button>
+                        <button type="button" [attr.aria-pressed]="deliveryOpen()" (click)="deliveryOpen.set(true)">
+                          <svg lucideSend [size]="16" aria-hidden="true" />
+                          <span>Delivery review and repair</span>
+                        </button>
+                      </div>
+                    </header>
+                  }
                   @defer (on immediate) {
-                    <mb-operations #operationsView [screen]="section()" (open)="openFromOperations($event)" />
+                    <mb-operations #operationsView [screen]="section()" (open)="openFromOperations($event)"
+                      [paused]="usagePage && deliveryOpen()" [hidden]="usagePage && deliveryOpen()"
+                      (review)="deliveryOpen.set(true)" />
                   } @placeholder {
                     <p class="muted" role="status">Loading workspace…</p>
                   } @error {
@@ -198,7 +216,7 @@
                   @if (section() === 'exceptions') {
                     @for (appKey of [exceptionApp()]; track appKey) {
                       @defer (on immediate) {
-                        <mb-delivery #deliveryView [exceptions]="true" [application]="appKey" />
+                        <mb-delivery [feedback]="feedback" #deliveryView [exceptions]="true" [application]="appKey" />
                       } @placeholder {
                         <p class="muted" role="status">Loading exceptions…</p>
                       } @error {
@@ -209,22 +227,17 @@
                       }
                     }
                   }
-                  @if (section() === 'usage') {
-                    <details #reviewPanel class="stack" [open]="deliveryOpen()" (toggle)="deliveryOpen.set(reviewPanel.open)">
-                      <summary>Delivery review and repair</summary>
-                      @if (deliveryOpen()) {
-                        @defer (on immediate) {
-                          <mb-delivery />
-                        } @placeholder {
-                          <p class="muted" role="status">Loading delivery review…</p>
-                        } @error {
-                          <div class="alert" role="alert">
-                            <span>Could not load delivery review.</span>
-                            <button type="button" (click)="location.reload()">Reload page</button>
-                          </div>
-                        }
-                      }
-                    </details>
+                  @if (usagePage && deliveryOpen()) {
+                    @defer (on immediate) {
+                      <mb-delivery [feedback]="feedback" #deliveryView [embedded]="true" />
+                    } @placeholder {
+                      <p role="status">Loading delivery history…</p>
+                    } @error {
+                      <div class="alert" role="alert">
+                        <span>Could not load delivery history.</span>
+                        <button type="button" (click)="location.reload()">Reload page</button>
+                      </div>
+                    }
                   }
                 }
               }
