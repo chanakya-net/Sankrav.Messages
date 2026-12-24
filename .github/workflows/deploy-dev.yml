@@ -1,0 +1,223 @@
+name: Deploy Messages Dev
+
+# After every validated merge to main: build the images, then ask for approval twice.
+#   1. Infrastructure change   containers, identities and access. Skipped when nothing changed.
+#   2. Application deployment  database migration and new images. Never starts before step 1 is done.
+# Start it by hand to deploy the newest validated main commit again.
+on:
+  workflow_run:
+    workflows: [Main Validation]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+run-name: Deploy Dev · ${{ github.event.workflow_run.display_title || 'started by hand' }}
+
+permissions: {}
+
+env:
+  COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+  IMAGES: ghcr.io/chanakya-net/sankrav.messages
+
+jobs:
+  prepare:
+    name: Check the commit and approval gates
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository_id == '1290173233' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      commit: ${{ env.COMMIT }}
+      services: ${{ steps.services.outputs.services }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - name: Confirm that every deployment needs approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # GitHub silently creates a missing environment without protection, so check before relying on it.
+          for environment in dev-rabbitmq dev-messaging-infra dev-messaging; do
+            gate="$(gh api "repos/$GITHUB_REPOSITORY/environments/$environment" \
+              --jq 'any(.protection_rules[]; .type == "required_reviewers")' || true)"
+            [[ "$gate" == true ]] || {
+              echo "::error::$environment has no required reviewer. Nothing will be deployed."; exit 1; }
+          done
+          .github/scripts/require-newest-commit.sh
+      - name: List the services to build
+        id: services
+        run: python3 scripts/infra/pipeline.py services
+
+  images:
+    name: Build ${{ matrix.service.name }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        service: ${{ fromJSON(needs.prepare.outputs.services) }}
+    env:
+      IMAGE_NAME: ${{ matrix.service.name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Build the image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: ${{ matrix.service.dockerfile }}
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          tags: ${{ env.IMAGES }}/${{ matrix.service.name }}:${{ env.COMMIT }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.service.name }}
+      - name: Block fixable vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGES }}/${{ matrix.service.name }}:${{ env.COMMIT }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Publish the image
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$REGISTRY_TOKEN"
+          trap 'docker logout ghcr.io' EXIT
+          docker push "$IMAGES/$IMAGE_NAME:$COMMIT"
+
+  release:
+    name: Describe the application release
+    needs: [prepare, images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      images: ${{ steps.images.outputs.images }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - name: Pin each image by digest
+        id: images
+        env:
+          SERVICES: ${{ needs.prepare.outputs.services }}
+        run: |
+          set -euo pipefail
+          images='{}'
+          for name in $(jq -r '.[].name' <<< "$SERVICES"); do
+            # Azure pulls without a login, and so does this step.
+            digest="$(docker buildx imagetools inspect "$IMAGES/$name:$COMMIT" --format '{{.Manifest.Digest}}')" || {
+              echo "::error::The package sankrav.messages/$name is not public. Change its visibility on GitHub, then re-run the failed jobs."
+              exit 1; }
+            images="$(jq -c --arg name "$name" --arg image "$IMAGES/$name@$digest" '.[$name] = $image' <<< "$images")"
+          done
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Application deployment"
+            echo
+            echo "Commit \`$COMMIT\`: $(git log -1 --format=%s | tr -d '`<>')"
+            echo
+            echo "Runs the database migration first, then switches these images:"
+            echo
+            jq -r 'to_entries[] | "- **\(.key)** `\(.value)`"' <<< "$images"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  infrastructure-rabbitmq:
+    name: 1a. Infrastructure · RabbitMQ
+    needs: [prepare, release]
+    uses: ./.github/workflows/_infrastructure-dev.yml
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    with:
+      target: rabbitmq
+      commit: ${{ needs.prepare.outputs.commit }}
+      plan-environment: dev-rabbitmq-plan
+      apply-environment: dev-rabbitmq
+
+  infrastructure-messages:
+    name: 1b. Infrastructure · Messages
+    needs: [prepare, infrastructure-rabbitmq]
+    # Explicit, because an infrastructure step without changes skips its approval job.
+    if: ${{ !cancelled() && needs.infrastructure-rabbitmq.result == 'success' }}
+    uses: ./.github/workflows/_infrastructure-dev.yml
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    with:
+      target: messaging
+      commit: ${{ needs.prepare.outputs.commit }}
+      plan-environment: dev-messaging-plan
+      apply-environment: dev-messaging-infra
+
+  application:
+    name: 2. Approve APPLICATION deployment
+    needs: [release, infrastructure-messages]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.infrastructure-messages.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: dev-messaging
+      url: https://messages.sankrav.com
+    concurrency:
+      group: messages-application-dev
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.DEV_AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.DEV_AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.DEV_AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_tenant_id: ${{ vars.DEV_AZURE_TENANT_ID }}
+      TF_VAR_subscription_id: ${{ vars.DEV_AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - name: Refuse a release that is no longer the newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/require-newest-commit.sh
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
+        with:
+          client-id: ${{ vars.DEV_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.DEV_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.DEV_AZURE_SUBSCRIPTION_ID }}
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: "1.13.12"
+          tofu_wrapper: false
+      - name: Migrate the database, release the images and check them
+        env:
+          RELEASE: ${{ needs.release.outputs.images }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$RELEASE" > "$RUNNER_TEMP/images.json"
+          python3 scripts/infra/pipeline.py release "$RUNNER_TEMP/images.json"

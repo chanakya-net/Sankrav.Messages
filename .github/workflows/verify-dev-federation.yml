@@ -25,6 +25,9 @@ jobs:
           - environment: dev-messaging-plan
             group: Sankrav-dev-Messaging
             identity: id-messaging-plan-dev
+          - environment: dev-messaging-infra
+            group: Sankrav-dev-Messaging
+            identity: id-messaging-infra-dev
           - environment: dev-messaging
             group: Sankrav-dev-Messaging
             identity: id-messaging-deploy-dev

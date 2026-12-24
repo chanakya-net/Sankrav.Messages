@@ -25,6 +25,23 @@ locals {
   })
 }
 
+# The custom domains and certificates are bound by hand. An update replaces the
+# whole ingress block, so it hands back whatever is bound at that moment.
+data "azapi_resource_list" "apps" {
+  type      = "Microsoft.App/containerApps@2025-01-01"
+  parent_id = data.azurerm_resource_group.messaging.id
+  response_export_values = {
+    domains = "value[?name=='ca-messaging-admin-dev'] | [0].properties.configuration.ingress.customDomains"
+  }
+}
+
+locals {
+  manual_domains = [
+    for domain in coalesce(try(data.azapi_resource_list.apps.output.domains, null), []) :
+    { for key in ["name", "bindingType", "certificateId"] : key => domain[key] if can(domain[key]) }
+  ]
+}
+
 resource "azapi_resource" "admin" {
   type                      = "Microsoft.App/containerApps@2025-01-01"
   name                      = "ca-messaging-admin-dev"
@@ -51,6 +68,7 @@ resource "azapi_resource" "admin" {
           allowInsecure = false
           transport     = "Auto"
           traffic       = [{ latestRevision = true, weight = 100 }]
+          customDomains = local.manual_domains
         }
         secrets = [for name in sort(tolist(setunion(local.admin_secrets, values(local.callback_env), values(local.catalog_env)))) : {
           name        = name
@@ -70,7 +88,7 @@ resource "azapi_resource" "admin" {
         containers = [
           {
             name      = "admin"
-            image     = "ghcr.io/chanakya-net/sankrav-messages-dev-admin@sha256:e9d417b5de1b6fbf9a4da09cd7a9cb615138e90fb0afc7fbd170be44107be851"
+            image     = local.images["admin"]
             resources = { cpu = 0.5, memory = "1Gi" }
             env       = concat([for k, v in local.admin_env : { name = k, value = v }], [for k, v in local.catalog_env : { name = k, secretRef = v }])
             volumeMounts = [
@@ -80,7 +98,7 @@ resource "azapi_resource" "admin" {
           },
           {
             name      = "webhooks"
-            image     = "ghcr.io/chanakya-net/sankrav-messages-dev-webhooks@sha256:4d9a77aa6dc0b766281ee99fc77c1acaa7b4d5db7163a32fbfccdfa1ee8d2d13"
+            image     = local.images["webhooks"]
             resources = { cpu = 0.25, memory = "0.5Gi" }
             env = concat([for k, v in merge(local.runtime_common, {
               ASPNETCORE_URLS                   = "http://127.0.0.1:8090;http://0.0.0.0:8091"

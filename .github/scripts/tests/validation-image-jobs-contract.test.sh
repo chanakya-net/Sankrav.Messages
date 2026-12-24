@@ -190,13 +190,51 @@ assert_dev_federation_probe() {
     'The Dev federation probe must not publish or deploy.'
 }
 
+assert_dev_deployment() {
+  local deploy="$REPO_ROOT/.github/workflows/deploy-dev.yml"
+  local infra="$REPO_ROOT/.github/workflows/_infrastructure-dev.yml"
+  local file WORKFLOW
+  for file in "$deploy" "$infra"; do
+    grep -Fxq 'permissions: {}' "$file" || fail "Deployment workflows must start without permissions: $file"
+    if grep -E '^[[:space:]]+(- )?uses: ' "$file" | grep -Ev 'uses: (\./|[^@]+@[0-9a-f]{40}([[:space:]]|$))' >/dev/null; then
+      fail "Deployment workflows must pin every action by commit: $file"
+    fi
+  done
+  grep -Fq "github.ref == 'refs/heads/main' && github.repository_id == '1290173233'" "$deploy" ||
+    fail 'Deployment must be restricted to main in the original repository.'
+
+  WORKFLOW="$infra"
+  [ "$(grep -Ec '^  [a-z-]+:$' <(sed -n '/^jobs:$/,$p' "$infra"))" = 2 ] ||
+    fail 'Infrastructure must have exactly a preview job and an approval job.'
+  assert_contains "$(job_block plan)" '^    environment: \$\{\{ inputs\.plan-environment \}\}$' \
+    'The infrastructure preview must use the read-only environment.'
+  assert_absent "$(job_block plan)" 'pipeline\.py (apply|release)' 'The infrastructure preview must not change Azure.'
+  assert_contains "$(job_block apply)" '^    environment: \$\{\{ inputs\.apply-environment \}\}$' \
+    'Infrastructure changes must wait for approval.'
+  assert_contains "$(job_block apply)" 'pipeline\.py apply "\$TARGET" "\$REVIEWED"' \
+    'Only the reviewed infrastructure change may be applied.'
+
+  WORKFLOW="$deploy"
+  assert_contains "$(job_block infrastructure-rabbitmq)" '^      apply-environment: dev-rabbitmq$' \
+    'RabbitMQ changes must use their approval environment.'
+  assert_contains "$(job_block infrastructure-messages)" '^      apply-environment: dev-messaging-infra$' \
+    'Messages infrastructure must use its approval environment.'
+  assert_contains "$(job_block application)" '^      name: dev-messaging$' 'The application release must wait for approval.'
+  assert_contains "$(job_block application)" "needs\\.infrastructure-messages\\.result == 'success'" \
+    'The application release must follow infrastructure.'
+  for file in prepare images release; do
+    assert_absent "$(job_block "$file")" 'id-token: write|azure/login' "The $file job must not reach Azure."
+  done
+}
+
 [ -f "$WORKFLOW" ] || fail "Missing validation workflow: $WORKFLOW"
+assert_dev_deployment
 assert_dev_federation_probe "$REPO_ROOT/.github/workflows/verify-dev-federation.yml"
 for workflow in "$REPO_ROOT"/.github/workflows/*.{yml,yaml}; do
   [ -f "$workflow" ] || continue
   case "${workflow##*/}" in
     _validation.yml|main-validation.yml|pr-validation.yml) ;;
-    verify-dev-federation.yml) continue ;; # Separate manual probe checked above.
+    verify-dev-federation.yml|deploy-dev.yml|_infrastructure-dev.yml) continue ;; # Checked above.
     *) fail "Unexpected workflow in build-only CI: $workflow" ;;
   esac
   if grep -Eq '^[[:space:]]*(environment:|push: true|[^:]+: write$)|azure/login|docker/login-action|dotnet nuget push' "$workflow"; then

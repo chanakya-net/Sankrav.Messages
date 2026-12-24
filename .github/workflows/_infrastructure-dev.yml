@@ -1,0 +1,89 @@
+name: Dev infrastructure change
+
+# Shows the infrastructure changes of one target, then waits for approval to apply exactly those changes.
+# Without changes there is nothing to approve.
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: messaging or rabbitmq
+        required: true
+        type: string
+      commit:
+        required: true
+        type: string
+      plan-environment:
+        description: Read-only environment that needs no approval
+        required: true
+        type: string
+      apply-environment:
+        description: Environment whose reviewer approves the change
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  plan:
+    name: Preview infrastructure
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.plan-environment }}
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      changed: ${{ steps.plan.outputs.changed }}
+      counts: ${{ steps.plan.outputs.counts }}
+      digest: ${{ steps.plan.outputs.digest }}
+    env: &azure
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.DEV_AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.DEV_AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.DEV_AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_tenant_id: ${{ vars.DEV_AZURE_TENANT_ID }}
+      TF_VAR_subscription_id: ${{ vars.DEV_AZURE_SUBSCRIPTION_ID }}
+      TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: "1.13.12"
+          tofu_wrapper: false
+      - name: List the infrastructure changes
+        id: plan
+        run: python3 scripts/infra/pipeline.py plan "$TARGET"
+
+  apply:
+    name: Approve INFRASTRUCTURE change (${{ needs.plan.outputs.counts }})
+    needs: plan
+    if: needs.plan.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.apply-environment }}
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env: *azure
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.commit }}
+          persist-credentials: false
+      - name: Refuse a change that is no longer the newest
+        env:
+          COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/require-newest-commit.sh
+      - uses: opentofu/setup-opentofu@9d84900f3238fab8cd84ce47d658d25dd008be2f
+        with:
+          tofu_version: "1.13.12"
+          tofu_wrapper: false
+      - name: Apply the reviewed infrastructure change
+        env:
+          REVIEWED: ${{ needs.plan.outputs.digest }}
+        run: python3 scripts/infra/pipeline.py apply "$TARGET" "$REVIEWED"
