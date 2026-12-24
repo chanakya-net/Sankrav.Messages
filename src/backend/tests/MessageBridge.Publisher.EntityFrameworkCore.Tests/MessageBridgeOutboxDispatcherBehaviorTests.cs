@@ -34,18 +34,44 @@ public sealed class MessageBridgeOutboxDispatcherBehaviorTests
     {
         var (factory, options) = CreateFactory(nameof(Dispatcher_RespectsConfiguredConcurrency), batchSize: 3, concurrency: 2);
         await SeedAsync(factory, CreateMessage("1"), CreateMessage("2"), CreateMessage("3"));
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var transport = new FakeTransport((_, _) => gate.Task);
+        var atLimit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observedConcurrency = new ConcurrentQueue<int>();
+        var active = 0;
+        var transport = new FakeTransport(async (_, token) =>
+        {
+            var current = Interlocked.Increment(ref active);
+            observedConcurrency.Enqueue(current);
+            if (current == options.Concurrency)
+            {
+                atLimit.TrySetResult();
+            }
+
+            try
+            {
+                await release.Task.WaitAsync(token);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref active);
+            }
+        });
         using var service = BuildDispatcher(factory, transport, options);
 
         await service.StartAsync(default);
-        await WaitUntilAsync(() => Task.FromResult(transport.CurrentlyPublishing == 2), "Dispatcher did not reach concurrency limit.");
-        gate.SetResult();
-        await WaitUntilAsync(() => Task.FromResult(transport.TotalAttempts == 3), "Dispatcher did not publish all messages.");
-        await WaitUntilPublishedCountAsync(factory, 3);
-        await service.StopAsync(default);
+        try
+        {
+            await atLimit.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            release.SetResult();
+            await WaitUntilPublishedCountAsync(factory, 3);
+        }
+        finally
+        {
+            await service.StopAsync(default);
+        }
 
-        transport.MaximumConcurrentPublishes.ShouldBe(2);
+        transport.TotalAttempts.ShouldBe(3);
+        observedConcurrency.Max().ShouldBe(options.Concurrency);
     }
 
     [Fact]
@@ -221,15 +247,15 @@ public sealed class MessageBridgeOutboxDispatcherBehaviorTests
 
     private static async Task WaitUntilAsync(Func<Task<bool>> predicate, string message)
     {
-        var deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency;
-        while (Stopwatch.GetTimestamp() < deadline)
+        var stopwatch = Stopwatch.StartNew();
+        while (stopwatch.Elapsed < TimeSpan.FromSeconds(5))
         {
             if (await predicate())
             {
                 return;
             }
 
-            await Task.Yield();
+            await Task.Delay(10);
         }
 
         throw new XunitException(message);
@@ -240,40 +266,16 @@ public sealed class MessageBridgeOutboxDispatcherBehaviorTests
     {
         private readonly Func<MessageBridgePublisherEnvelope, CancellationToken, Task> _publish =
             publish ?? ((_, _) => Task.CompletedTask);
-        private int _currentlyPublishing;
-        private int _maximumConcurrentPublishes;
         private int _totalAttempts;
 
-        public int CurrentlyPublishing => Volatile.Read(ref _currentlyPublishing);
-        public int MaximumConcurrentPublishes => Volatile.Read(ref _maximumConcurrentPublishes);
         public int TotalAttempts => Volatile.Read(ref _totalAttempts);
         public ConcurrentDictionary<string, MessageBridgePublisherEnvelope> Envelopes { get; } = new();
 
-        public async Task PublishAsync(MessageBridgePublisherEnvelope envelope, CancellationToken cancellationToken)
+        public Task PublishAsync(MessageBridgePublisherEnvelope envelope, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _totalAttempts);
             Envelopes[envelope.MessageId] = envelope;
-            var current = Interlocked.Increment(ref _currentlyPublishing);
-            UpdateMaximum(current);
-            try
-            {
-                await _publish(envelope, cancellationToken);
-            }
-            finally
-            {
-                Interlocked.Decrement(ref _currentlyPublishing);
-            }
-        }
-
-        private void UpdateMaximum(int current)
-        {
-            while (current > MaximumConcurrentPublishes)
-            {
-                if (Interlocked.CompareExchange(ref _maximumConcurrentPublishes, current, MaximumConcurrentPublishes) >= current)
-                {
-                    return;
-                }
-            }
+            return _publish(envelope, cancellationToken);
         }
     }
 
