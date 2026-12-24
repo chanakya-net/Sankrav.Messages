@@ -20,6 +20,8 @@ export class Delivery implements OnInit {
   readonly feedback = input<TemplateRef<unknown>>();
   private readonly modal = viewChild<ElementRef<HTMLDialogElement>>('timeline');
   readonly embedded = input(false);
+  readonly appliedExtras = signal(0);
+  private focusResults = false;
   readonly moreFilters = signal(false);
   readonly exceptions = input(false);
   readonly initial = input('');
@@ -52,8 +54,14 @@ export class Delivery implements OnInit {
   constructor() {
     afterRenderEffect(() => {
       const dialog = this.modal()?.nativeElement;
-      if (dialog && !dialog.open) {
-        dialog.showModal();
+      if (this.session.pending() || this.session.unavailable()) return;
+      if (this.focusResults) {
+        this.focusResults = false;
+        document.getElementById('delivery-results')?.focus();
+      }
+      if (dialog && !dialog.open) dialog.showModal();
+      if (dialog && (!dialog.contains(document.activeElement) || document.activeElement === dialog ||
+        document.activeElement === dialog.querySelector('header button'))) {
         dialog.querySelector<HTMLElement>('#delivery-heading')?.focus({ preventScroll: true });
       }
     });
@@ -118,6 +126,11 @@ export class Delivery implements OnInit {
     for (const [key, value] of new FormData(form)) {
       if (String(value).trim()) this.filters.set(key, String(value).trim());
     }
+    let extras = 0;
+    for (const name of ['merchant', 'template', 'date', 'conflict']) {
+      if (this.filters.has(name)) extras++;
+    }
+    this.appliedExtras.set(extras);
     this.move(0);
   }
 
@@ -133,8 +146,8 @@ export class Delivery implements OnInit {
     this.modal()?.nativeElement.close();
     this.store.show(null);
     if (!this.store.results()) {
+      this.focusResults = true;
       this.load();
-      focusNext('delivery-results');
     }
     else focusNext('delivery-' + id);
   }

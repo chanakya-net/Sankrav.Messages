@@ -17,6 +17,10 @@ test('unpublished reports lead to independent delivery filters and a readable st
     }
   };
   const queries: string[] = [];
+  let reports = 0;
+  page.on('request', request => {
+    if (/\/v1\/(usage|messages)\?/.test(request.url())) reports++;
+  });
   for (const endpoint of ['usage', 'messages']) {
     await page.route('**/v1/' + endpoint + '?*', r => r.fulfill({ json: { rows: [], metadata } }));
   }
@@ -39,6 +43,7 @@ test('unpublished reports lead to independent delivery filters and a readable st
   await expect(page.getByText('Awaiting first report')).toBeVisible();
   await expect(page.getByLabel('Through')).toHaveValue(metadata.filters.to);
   await capture('usage');
+  const initialReports = reports;
   await page.getByRole('button', { name: 'View delivery history' }).click();
   await expect(page.getByRole('heading', { name: 'Delivery history' })).toBeVisible();
   await expect(page.getByText('Awaiting first report')).toBeHidden();
@@ -48,11 +53,14 @@ test('unpublished reports lead to independent delivery filters and a readable st
   await page.locator('.delivery-fields input[name=merchant]').fill('workshop');
   await page.getByRole('button', { name: 'Apply filters' }).click();
   await expect.poll(() => queries.at(-1)).toContain('merchant=workshop');
+  await page.getByRole('button', { name: /More filters/ }).click();
+  await expect(page.getByRole('button', { name: 'More filters (1)' })).toBeVisible();
   await page.locator('#delivery-' + id).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByText('Preview recovery').click();
   await expect(dialog.getByText(/Status unchanged/)).toBeVisible();
   await page.clock.fastForward(46000);
+  expect(reports).toBe(initialReports);
   const warning = dialog.getByRole('alert');
   await expect(warning).toContainText('cancel the review');
   await warning.scrollIntoViewIfNeeded();
@@ -82,4 +90,26 @@ test('published usage shows totals, activity and message records together', asyn
     await page.screenshot({ path: '.ui-audit/report-' + info.project.name + '.png', scale: 'css' });
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
+});
+
+test('switching views waits for protected requests to finish', async ({ page }) => {
+  let release = () => {};
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/v1/deliveries?*', async route => {
+    await gate;
+    await route.fulfill({ json: { rows: [], issues: [], asOf: createdAt } });
+  });
+  await page.goto('/usage');
+  await page.getByRole('button', { name: 'View delivery history' }).click();
+  const report = page.getByRole('button', { name: 'Usage report' });
+  try {
+    await expect(report).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(report).toBeEnabled();
+  await report.click();
+  await expect(page.getByRole('button', { name: 'View delivery history' })).toBeVisible();
 });

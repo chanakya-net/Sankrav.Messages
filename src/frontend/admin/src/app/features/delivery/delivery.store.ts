@@ -44,11 +44,12 @@ export interface Preview {
 }
 
 export const DeliveryStore = signalStore(
-  withState({ results: null as Results | null, detail: null as Detail | null, preview: null as Preview | null }),
+  withState({ results: null as Results | null, detail: null as Detail | null, preview: null as Preview | null, reason: '' }),
   withMethods(store => ({
-    list(results: Results) { patchState(store, { results, detail: null, preview: null }); },
-    show(detail: Detail | null) { patchState(store, { detail, preview: null }); },
-    previewResult(preview: Preview | null) { patchState(store, { preview }); },
+    list(results: Results) { patchState(store, { results, detail: null, preview: null, reason: '' }); },
+    show(detail: Detail | null) { patchState(store, { detail, preview: null, reason: '' }); },
+    setReason(reason: string) { patchState(store, { reason }); },
+    previewResult(preview: Preview | null) { patchState(store, { preview, reason: '' }); },
   })),
 );
 

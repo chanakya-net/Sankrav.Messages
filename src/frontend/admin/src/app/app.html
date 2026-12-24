@@ -190,11 +190,11 @@
                     <header class="usage-heading">
                       <h1>Usage and history</h1>
                       <div class="usage-switch" role="group" aria-label="History view">
-                        <button type="button" [attr.aria-pressed]="!deliveryOpen()" (click)="deliveryOpen.set(false)">
+                        <button type="button" [disabled]="state.pending()" [attr.aria-pressed]="!deliveryOpen()" (click)="switchHistory(false)">
                           <svg lucideActivity [size]="17" aria-hidden="true" />
                           <span>Usage report</span>
                         </button>
-                        <button type="button" [attr.aria-pressed]="deliveryOpen()" (click)="deliveryOpen.set(true)">
+                        <button type="button" [disabled]="state.pending()" [attr.aria-pressed]="deliveryOpen()" (click)="switchHistory(true)">
                           <svg lucideSend [size]="16" aria-hidden="true" />
                           <span>Delivery review and repair</span>
                         </button>
@@ -204,7 +204,7 @@
                   @defer (on immediate) {
                     <mb-operations #operationsView [screen]="section()" (open)="openFromOperations($event)"
                       [paused]="usagePage && deliveryOpen()" [hidden]="usagePage && deliveryOpen()"
-                      (review)="deliveryOpen.set(true)" />
+                      (review)="switchHistory(true)" />
                   } @placeholder {
                     <p class="muted" role="status">Loading workspace…</p>
                   } @error {

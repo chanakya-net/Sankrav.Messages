@@ -61,6 +61,9 @@ test('test-message View timeline opens dispatch detail directly without list fal
   await expect(page.locator('#delivery-heading')).toBeVisible();
   expect(detailHits).toBe(1);
   expect(listHits).toBe(0);
+  await page.getByRole('button', { name: 'Back to results' }).click();
+  await expect(page.getByText('No matching requests. Try another filter.')).toBeVisible();
+  await expect(page.locator('#delivery-results')).toBeFocused();
 });
 
 test('timeline overlays usage, preserves results and closes with Escape or the close button', async ({ page }, info) => {
@@ -97,4 +100,23 @@ test('timeline overlays usage, preserves results and closes with Escape or the c
   await open.click();
   await dialog.getByRole('button', { name: 'Close timeline' }).click();
   await expect(open).toBeFocused();
+});
+
+test('retry from the exceptions dialog reloads that request and restores focus', async ({ page }) => {
+  const row = { id, applicationId: 'garage', templateRevision: 'receipt:1', messageId: id, createdAt: revision.observed,
+    state: 'Accepted', processing: 'Completed', attempts: 1 };
+  await page.route('**/v1/deliveries?*', r => r.fulfill({ json: { rows: [row], issues: [], asOf: revision.observed } }));
+  let reads = 0;
+  await page.route('**/v1/deliveries/' + id, r => {
+    if (++reads === 2) return r.fulfill({ status: 503, json: { error: 'Temporary issue' } });
+    return r.fulfill({ json: { ...row, state: reads > 2 ? 'Delivered' : 'Accepted', attempts: [], facts: [], audit: [], links: [] } });
+  });
+  await page.goto('/exceptions');
+  await page.getByRole('button', { name: 'View timeline' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Refresh timeline').click();
+  await dialog.getByText('Reload saved state').click();
+  await expect(dialog.getByText('Delivered', { exact: true })).toBeVisible();
+  await expect(dialog.locator(':focus')).toHaveCount(1);
+  expect(reads).toBe(3);
 });

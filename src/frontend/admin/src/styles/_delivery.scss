@@ -153,6 +153,8 @@ dialog.delivery-modal {
 
 .delivery-modal {
   .timeline-warning { margin-bottom: 1.15rem; }
+  .evidence.uncertain { background: var(--sk-warn-bg); color: var(--sk-warn-fg); }
+  .evidence.uncertain svg { color: inherit; }
   .evidence.refused {
     color: var(--sk-danger-fg);
     background: var(--sk-danger-bg);

@@ -109,7 +109,7 @@ mb-operations[hidden] { display: none; }
   .pill { font-size: .875rem; }
 }
 
-@media (width <= 760px) {
+@media (width <= 740px) {
   .usage-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .usage-switch {
     width: 100%;

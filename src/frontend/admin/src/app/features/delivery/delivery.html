@@ -1,4 +1,4 @@
-<section class="stack delivery" [class.delivery-workspace]="embedded()" [attr.inert]="session.pending() ? '' : null">
+<section class="stack delivery" [class.delivery-workspace]="embedded()">
   @if (stale() && !store.detail()) {
     <div class="mb-warn-box" role="alert">Data may be out of date. Refresh to check the latest evidence.</div>
   }
@@ -9,7 +9,7 @@
         <header>
           <svg lucideHistory [size]="22" aria-hidden="true" />
           <h2 id="delivery-heading" tabindex="-1">Delivery timeline</h2>
-          <button class="ghost" type="button" aria-label="Close timeline" (click)="back(d.id)">
+          <button class="ghost" type="button" aria-label="Close timeline" [disabled]="session.pending()" (click)="back(d.id)">
             <svg lucideX [size]="20" aria-hidden="true" />
           </button>
         </header>
@@ -28,15 +28,15 @@
               [class.bad]="statusTone(d.state) === 'bad'" [class.warn]="statusTone(d.state) === 'warn'">{{ d.state }}</strong>
           </div>
           <p class="context">{{ d.applicationId }} · {{ d.destination || 'Destination withheld' }} · {{ d.policy }}</p>
-          <div class="evidence" [class.refused]="d.state === 'Rejected'">
+          <div class="evidence" [class.refused]="d.state === 'Rejected' || d.conflict" [class.uncertain]="d.state === 'Unknown'">
             <svg lucideInfo [size]="17" aria-hidden="true" />
             <div>
               @if (d.state === 'Unverified') { <p>Historical request. Submission could not be verified. Do not resend.</p> }
               @if (d.reason === 'LateReceipt') { <p>Late evidence arrived after the submission lease expired.</p> }
               @if (d.conflict) {
-                <div class="alert" role="alert">Conflicting evidence. Review all provider events before acting.</div>
+                <p role="alert">Conflicting evidence. Review all provider events before acting.</p>
               }
-              @if (d.state === 'Unknown') { <div class="mb-warn-box">WhatsApp may have received this message. No automatic resend.</div> }
+              @if (d.state === 'Unknown') { <p>WhatsApp may have received this message. No automatic resend.</p> }
               @if (d.state === 'Accepted') { <p>WhatsApp accepted the message. Delivery remains unconfirmed.</p> }
               @if (d.reason === 'WhatsApp.Rejected') { <p>WhatsApp rejected this submission.</p> }
               @if (d.policy === 'MetaTest' && !d.callbacks && d.state !== 'Rejected') { <p>Delivery callbacks are not configured for this environment.</p> }
@@ -108,13 +108,14 @@
               }
               <p role="status">{{ preview.decision?.canRepair ? '' : preview.blocker }} Recording a review does not change delivery or send a message.</p>
               <small>Preview expires {{ time(preview.expires) }}</small>
-              <label>Review reason<input id="review-reason" #reason (input)="reason.value" maxlength="160" placeholder="Exclude personal details"></label>
+              <label>Review reason<input id="review-reason" #reason [value]="store.reason()" (input)="store.setReason(reason.value)"
+                maxlength="160" placeholder="Exclude personal details"></label>
               <div class="actions">
                 <button type="button" (click)="store.previewResult(null); focusNext('preview-recovery')">Cancel</button>
-                <button type="button" class="primary" [disabled]="!reason.value.trim()" (click)="review(d.id, preview.previewId, reason.value)">Record review</button>
+                <button type="button" class="primary" [disabled]="!store.reason().trim()" (click)="review(d.id, preview.previewId, reason.value)">Record review</button>
               </div>
               @if (preview.decision?.canRepair) {
-                <button type="button" [disabled]="!reason.value.trim()" (click)="review(d.id, preview.previewId, reason.value, false, true)">
+                <button type="button" [disabled]="!store.reason().trim()" (click)="review(d.id, preview.previewId, reason.value, false, true)">
                   Rebuild status from verified evidence
                 </button>
               }
@@ -124,7 +125,7 @@
                   <label class="actions"><input #risk type="checkbox" (change)="risk.checked">
                     The original may still arrive. I accept the risk of a duplicate.</label>
                   <div>
-                    <button type="button" class="danger" [disabled]="!risk.checked || !reason.value.trim()"
+                    <button type="button" class="danger" [disabled]="!risk.checked || !store.reason().trim()"
                       (click)="review(d.id, preview.previewId, reason.value, risk.checked)">
                       Confirm one linked resend
                     </button>
@@ -161,13 +162,13 @@
           <button type="button" [disabled]="session.pending() || !!store.preview()" (click)="load(d.id)">
             <svg lucideRefreshCw [size]="15" aria-hidden="true" /> Refresh timeline
           </button>
-          <button class="primary" type="button" (click)="back(d.id)">Back to results</button>
+          <button class="primary" type="button" [disabled]="session.pending()" (click)="back(d.id)">Back to results</button>
         </footer>
       </dialog>
     }
   }
 
-  <div class="stack">
+  <div class="stack" [attr.inert]="session.pending() ? '' : null">
     <div class="mb-page-header">
       <div class="mb-page-header__copy">
         @if (embedded()) {
@@ -198,7 +199,7 @@
           </select></label>
           <div class="actions">
             <button type="button" class="ghost" [attr.aria-expanded]="moreFilters()" (click)="moreFilters.set(!moreFilters())">
-              <svg lucideSlidersHorizontal [size]="15" aria-hidden="true" /> More filters
+              <svg lucideSlidersHorizontal [size]="15" aria-hidden="true" /> More filters{{ appliedExtras() ? ' (' + appliedExtras() + ')' : '' }}
             </button>
             <button type="button" (click)="filters.reset(); apply(filters)">Clear</button>
             <button type="submit" class="primary">Apply filters</button>
@@ -275,7 +276,7 @@
               <tbody>
                 @for (row of result.rows; track row.id) {
                   <tr>
-                    <td data-label="Product">
+                    <td data-label="Application and template">
                       <strong>{{ row.applicationId }}@if (row.tenantId) { ({{ row.tenantId }}) }</strong>
                       <br><small class="muted">{{ row.templateRevision }}</small>
                     </td>

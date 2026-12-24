@@ -590,7 +590,7 @@
                 <p>Try a different application or date range, or check individual delivery requests.</p>
               }
             </div>
-            <button type="button" (click)="review.emit()">View delivery history
+            <button type="button" [disabled]="session.pending()" (click)="review.emit()">View delivery history
               <svg lucideArrowRight [size]="16" aria-hidden="true" />
             </button>
           </section>
