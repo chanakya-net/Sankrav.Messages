@@ -80,6 +80,7 @@ test('verified repair keeps operator input on failure and never submits a messag
   await page.route('**/v1/deliveries/*/repair', r => {
     expect(r.request().postDataJSON()).toEqual({ previewId: id, reason: 'Confirmed evidence' });
     if (++requests === 1) return r.fulfill({ status: 503, json: { error: 'Temporary issue' } });
+    if (requests === 2) return r.fulfill({ status: 503, json: { error: 'Verification interrupted', accessUnavailable: true } });
     detail.state = 'Delivered';
     return r.fulfill({ json: {} });
   });
@@ -95,9 +96,15 @@ test('verified repair keeps operator input on failure and never submits a messag
   await expect(page.getByRole('alert')).toContainText('Temporary issue');
   await expect(reason).toHaveValue('Confirmed evidence');
   await repair.click();
-  await expect(page.getByText('Delivered', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('temporarily unavailable');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reload saved state' }).click();
+  await expect(reason).toHaveValue('Confirmed evidence');
+  await repair.click();
+  await expect(page.getByRole('dialog').getByText('Delivered', { exact: true })).toBeVisible();
   await expect(repair).toHaveCount(0);
-  expect(requests).toBe(2);
+  expect(requests).toBe(3);
+  await expect(page.locator('dialog :focus')).toHaveCount(1);
 });
 
 test('one refresh on tab return and the sender resume notice survives reload', async ({ page }) => {

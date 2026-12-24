@@ -1,3 +1,4 @@
+import { LucideLayoutGrid, LucideCalendarClock, LucideShieldAlert } from '@lucide/angular';
 import { JsonPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, linkedSignal } from '@angular/core';
 import { Failure } from '../../../core/api';
@@ -8,6 +9,12 @@ import type { Draft, EditorData, Grant, Product } from '../models';
 import { base, CatalogFacade } from '../store/catalog.facade';
 
 type Action = 'Publish' | 'Withdraw' | 'Disable' | 'Retire';
+const impactNotice: Partial<Record<Action, string>> = {
+  Withdraw: 'Withdrawal blocks waiting messages for all revisions of this variant in the selected applications. ' +
+    'Committed sends cannot be recalled.',
+  Publish: 'New requests will use this revision. Messages already assigned a revision may still finish.',
+};
+
 type Selection = Product & { selected: boolean; result: string; readonly diff: readonly (keyof Draft)[] };
 
 const DIFF_KEYS: readonly (keyof Draft)[] =
@@ -20,7 +27,7 @@ function computeDiff(previous: Draft | null, current: Draft): readonly (keyof Dr
 
 @Component({
   selector: 'mb-publication',
-  imports: [JsonPipe],
+  imports: [JsonPipe, LucideLayoutGrid, LucideCalendarClock, LucideShieldAlert],
   templateUrl: './publication.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -31,7 +38,7 @@ export class Publication {
   private readonly dialog = inject(Dialog);
   private readonly destroy = inject(DestroyRef);
   readonly time = time;
-  readonly title = title;
+
   readonly rows = linkedSignal<Selection[]>(() => {
     const draft = this.saved().revision.draft;
     return this.saved().impact.rows.map(row => ({
@@ -41,6 +48,13 @@ export class Publication {
       diff: computeDiff(row.previous ?? null, draft),
     }));
   });
+  readonly selectedCount = computed(() => this.rows().filter(row => row.selected).length);
+
+  select(row: Selection, checked: boolean): void {
+    row.selected = checked;
+    this.rows.update(rows => [...rows]);
+  }
+
   readonly active = computed(() => {
     const id = this.saved().revision.id;
     return this.rows().filter(row => row.grant?.current === id || row.grant?.scheduled === id || row.waiting);
@@ -67,7 +81,8 @@ export class Publication {
     const scope = stop ? 'All pinned work and active applications including ' + (apps || 'none') : apps;
     const r = this.saved().revision;
     const epoch = this.session.epoch();
-    const description = [title(r), scope, effective ? time(effective) : 'Immediately', reason].join(' · ');
+    const impact = impactNotice[action];
+    const description = [title(r), scope, effective ? time(effective) : 'Immediately', reason, impact].filter(Boolean).join(' · ');
     if (!await this.dialog.ask(action + '?', description, ['Cancel', action], this.destroy)) return;
     if (!this.session.active(epoch, !this.destroy.destroyed)) return;
     await this.session.run(async () => {

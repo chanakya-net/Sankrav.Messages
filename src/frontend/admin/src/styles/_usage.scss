@@ -1,0 +1,137 @@
+.usage-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding-bottom: 1.2rem;
+  margin-bottom: 1.4rem;
+  border-bottom: 1px solid var(--sk-border);
+}
+
+.usage-switch {
+  display: flex;
+  padding: .24rem;
+  background: var(--sk-surface);
+  border: 1px solid var(--sk-border-strong);
+  border-radius: var(--sk-radius-lg);
+
+  button {
+    transition: none;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    color: var(--sk-muted);
+    gap: .55rem;
+    min-height: 2.5rem;
+    padding-inline: 1rem;
+  }
+
+  button[aria-pressed='true'], button[aria-pressed='true']:hover {
+    color: var(--sk-primary-fg);
+    background: var(--sk-primary);
+  }
+}
+
+mb-operations[hidden] { display: none; }
+
+.usage-report, .delivery-workspace {
+  .mb-page-header h2 { font-size: 1.26rem; }
+  .mb-page-header__meta { font-size: .9rem; }
+  .mb-toolbar, form.panel { padding: 1rem 1.15rem; box-shadow: var(--sk-shadow-xs); }
+  .mb-toolbar__row, .delivery-fields { gap: .85rem; }
+  th, td, small { font-size: .875rem; }
+  td { vertical-align: middle; overflow-wrap: anywhere; }
+  .mb-table-wrap { min-width: 0; }
+}
+
+.report-period {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .9rem;
+  align-items: center;
+  strong { color: var(--sk-warn-fg); }
+}
+
+.usage-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+  padding: clamp(1.25rem, 3vw, 2.25rem);
+
+  > svg {
+    background: var(--sk-primary-soft);
+    color: var(--sk-primary-ink);
+    border-radius: var(--sk-radius-lg);
+    box-sizing: content-box;
+    padding: .9rem;
+  }
+  > div { flex: 1 1 24rem; }
+  h2 { margin-bottom: .35rem; }
+  p { font-size: .94rem; line-height: 1.6; color: var(--sk-muted); }
+  button { color: var(--sk-primary-ink); }
+}
+
+.usage-counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--sk-border);
+  background: var(--sk-border);
+  border-radius: var(--sk-radius-lg);
+
+  div { padding: 1rem 1.2rem; background: var(--sk-surface); }
+  dt { font-size: .9rem; color: var(--sk-muted); }
+  dd { font: 650 1.55rem var(--sk-font-display); font-variant-numeric: tabular-nums; margin: .25rem 0 0; }
+}
+
+.delivery-fields {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+
+  > label { flex: 1 1 9rem; min-width: 0; }
+  > label:first-child { flex-grow: 1.6; }
+  > .actions { margin-left: auto; }
+  &.extras { padding-top: 1rem; border-top: 1px solid var(--sk-border); }
+  &.extras > label.actions { flex: 0 1 auto; min-height: var(--sk-touch-min); }
+  &[hidden] { display: none; }
+}
+
+.delivery-workspace {
+  .attempt-count { display: block; margin-top: .2rem; color: var(--sk-muted); }
+  .mb-col-actions button { color: var(--sk-primary-ink); white-space: nowrap; }
+  td:first-child small { display: inline-block; margin-top: .15rem; }
+  td:nth-child(2) { font-variant-numeric: tabular-nums; }
+  .pill { font-size: .875rem; }
+}
+
+@media (width <= 740px) {
+  .usage-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .usage-switch {
+    width: 100%;
+    button { flex: 1 1 auto; padding-inline: .5rem; white-space: normal; line-height: 1.25; }
+    svg { display: none; }
+  }
+  .usage-heading { padding-bottom: 0; border: 0; }
+  .usage-empty { align-items: flex-start; gap: .85rem; }
+  .usage-empty button { width: 100%; }
+  .usage-report .mb-toolbar__field:first-child, .delivery-fields > label:first-child { flex-basis: 100%; }
+  .delivery-fields > .actions, .usage-report .mb-toolbar__actions {
+    width: 100%;
+    margin: 0;
+    button { flex: 1 1 auto; }
+  }
+  .delivery-workspace .mb-page-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .delivery-workspace .panel--flush { background: transparent; border: 0; box-shadow: none; }
+  .delivery-workspace tbody tr:hover td { background: transparent; }
+  .delivery-workspace .mb-col-actions button { width: 100%; margin-top: .5rem; }
+  .delivery-workspace td.mb-col-actions::before { display: none; }
+}

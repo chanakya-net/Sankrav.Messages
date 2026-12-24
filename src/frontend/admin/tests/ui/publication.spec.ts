@@ -97,3 +97,27 @@ test('publication stops all remaining work after a fresh-proof denial', async ({
   expect(preparations).toHaveLength(1);
   expect(grants).toBe(0);
 });
+
+test('access distinguishes current grants from selected applications', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('sankrav.theme.v1', 'dark'));
+  await page.route('**' + path + '/impact', route => route.fulfill({ json: {
+    asOf: revision.observed, usage: [], rows: [
+      { applicationId: 'metatest', current: null, waiting: 0 },
+      { applicationId: 'sankrav-garage', current: 2, waiting: 0, grant: { current: id } },
+    ],
+  } }));
+  await page.goto('/templates?revision=' + id);
+  const access = page.locator('.access-panel');
+  await expect(access).toContainText('Unpublished');
+  await expect(access).toContainText('Using v2');
+  await expect(access).toContainText('0 of 2 selected');
+  await access.getByRole('checkbox', { name: /sankrav-garage/ }).check();
+  await expect(access).toContainText('1 of 2 selected');
+  if (process.env['MB_APP_PREVIEW']) {
+    await access.screenshot({ path: '.ui-audit/access-' + info.project.name + '.png', scale: 'css' });
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await access.getByRole('checkbox', { name: /sankrav-garage/ }).uncheck();
+  await expect(access).toContainText('Using v2');
+  await expect(access).toContainText('0 of 2 selected');
+});

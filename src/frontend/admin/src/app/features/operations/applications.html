@@ -1,195 +1,237 @@
-<div class="stack" [attr.inert]="session.pending() ? '' : null">
-  <div class="mb-page-header">
+<div class="stack app-workspace" [attr.inert]="session.pending() ? '' : null">
+  <header class="mb-page-header">
     <div class="mb-page-header__copy">
       <h1>Applications</h1>
-      <p class="mb-page-header__meta">Manage sending access, credentials and template grants.</p>
+      <p class="mb-page-header__meta">Manage connections, sending access and template grants.</p>
     </div>
-    <div class="actions">
-    @if (product()) {
-      <button type="button" (click)="balances.emit(app())">View balances</button>
-    }
-    <button class="primary" type="button" (click)="editor.open('create')">New application</button>
-    </div>
-  </div>
+    <button class="primary" type="button" (click)="editor.open('create')">
+      <svg lucidePlus [size]="17" aria-hidden="true" /> New application
+    </button>
+  </header>
 
-  @if (registry().products.length) {
-    <section class="panel stack">
-      <div class="panel__head panel__head--divided">
-        <div>
-          <h2>Applications by status</h2>
-          <p class="panel__sub">Select an application to review its connection and sending access.</p>
-        </div>
-      </div>
-      <div class="mb-table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Application</th>
-              <th>Status</th>
-              <th>Connection</th><th>Key</th><th>Attempts this month</th>
-              <th>Active grants</th>
-              <th class="mb-col-actions">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (item of registry().products; track item.applicationId) {
-              @let frozen = registry().freezes.includes('') || registry().freezes.includes(item.applicationId);
-              <tr>
-                <td data-label="Application"><strong>{{ item.displayName || item.applicationId }}</strong>
-                  @if (item.displayName) { <br><small>{{ item.applicationId }}</small> }</td>
-                <td data-label="Status">
-                  <span
-                    class="pill"
-                    [class.good]="item.enabled && !frozen"
-                    [class.bad]="frozen"
-                    [class.warn]="!item.enabled"
-                  >{{ !item.enabled ? 'Disabled' : frozen ? 'Finance hold' : 'Enabled' }}</span>
-                </td>
-                <td data-label="Connection">
-                  @if (item.credential; as k) {
-                    <span class="pill" [class.good]="k.ready && !k.issue && !k.revoked" [class.bad]="k.revoked || k.issue">
-                      {{ k.revoked ? 'Revoked' : k.issue ? 'Retrying' : k.ready ? 'Ready' : 'Provisioning' }}
-                    </span>
-                  } @else { <small>Preconfigured</small> }
-                </td>
-                <td data-label="Key">{{ item.credentialVersion ? 'v' + item.credentialVersion : '—' }}</td>
-                <td data-label="Attempts this month">{{ item.thisMonth ?? 0 }}{{ item.perMonth ? ' / ' + item.perMonth : '' }}</td>
-                @let grantSummary = grantCounts().get(item.applicationId);
-                <td data-label="Active grants" class="sk-num">
-                  {{ grantSummary?.active ?? 0 }}
-                  @if (grantSummary?.scheduled) {
-                    <small class="muted"> (+{{ grantSummary?.scheduled }} scheduled)</small>
-                  }
-                </td>
-                <td data-label="Actions" class="mb-col-actions">
-                  <div class="mb-row-actions">
-                    <button
-                      type="button"
-                      class="mb-btn-sm"
-                      [class.primary]="item.applicationId === app()"
-                      (click)="selectApp(item.applicationId)"
-                    >{{ item.applicationId === app() ? 'Selected' : 'Inspect' }}</button>
-                    <button type="button" class="mb-btn-sm" (click)="balances.emit(item.applicationId)">Balances</button>
-                  </div>
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </div>
-    </section>
-  }
-
-  <section class="panel stack">
-    @if (registry().products.length) {
-    <label>Application<select #productList (change)="selectApp(productList.value)">
-      @for (p of registry().products; track p.applicationId) {
-        <option [value]="p.applicationId" [selected]="p.applicationId === app()">
-          {{ p.applicationId }} ({{ p.enabled ? 'Enabled' : 'Disabled' }})
-        </option>
-      }
-    </select></label>
-    } @else {
-      <p class="muted">Create your first application to connect a backend and manage its sending access.</p>
-    }
-
-    @if (registry().freezes.includes('') || registry().freezes.includes(app())) {
-      <div class="alert" role="alert">Statement discrepancy: submissions frozen</div>
-    }
-
-    @if (product(); as p) {
-      <div class="panel__head panel__head--divided">
-        <div>
-          <h2>{{ p.displayName || p.applicationId }}</h2>
-          @if (p.credentialVersion) {
-            <p class="panel__sub">{{ p.applicationId }} · {{ p.description || 'Application access' }}</p>
-          } @else {
-            <p class="panel__sub">Merchants: {{ p.tenants.join(', ') }}</p>
-          }
-        </div>
-        <span class="pill" [class.good]="p.enabled" [class.warn]="!p.enabled">
-          {{ p.enabled ? 'Enabled' : 'Disabled' }}
-        </span>
-      </div>
-
-      @if (p.credential; as key) {
-        <div class="app-summary">
-          <div><small>Credentials</small><strong>Version {{ key.version }} · {{ key.revoked ? 'Revoked' : 'Issued' }}</strong></div>
-          <div><small>Issued</small><strong>{{ time(key.created) }}</strong></div>
-          <div><small>Daily limit</small><strong>{{ p.perDay || 'Default' }}</strong></div>
-          <div><small>Monthly limit</small><strong>{{ p.perMonth || 'Default' }}</strong></div>
-        </div>
-        @if (p.pricing; as price) {
-          <div class="app-summary">
-            <div><small>Utility price</small><strong>{{ money(price.utilityPrice) }}</strong></div>
-            <div><small>OTP price</small><strong>{{ money(price.authenticationPrice) }}</strong></div>
-            <div><small>Marketing price</small><strong>{{ money(price.marketingPrice) }}</strong></div>
-            <div><small>Monthly balance</small><strong>{{ money(balance()) }}</strong></div>
-          </div>
-        } @else {
-          <p class="muted">No message prices set. Open Settings to charge this application per message.</p>
+  @if (product(); as p) {
+    @let key = p.credential;
+    @let frozen = registry().freezes.includes('') || registry().freezes.includes(p.applicationId);
+    <div class="app-picker">
+      <label>Application<select #productList (change)="app.set(productList.value)">
+        @for (option of registry().products; track option.applicationId) {
+          <option [value]="option.applicationId" [selected]="option.applicationId === app()">
+            {{ option.displayName && option.displayName !== option.applicationId ? option.displayName + ' · ' : '' }}{{ option.applicationId }}
+          </option>
         }
-        @if (key.issue) { <p class="alert">{{ key.issue }}</p> }
-        <div class="actions">
-          <button type="button" (click)="editor.open('edit', p, balance())">Settings</button>
-          <button type="button" (click)="editor.open('activity', p)">Activity</button>
-          <button type="button" (click)="editor.open('rotate', p)">Rotate credentials</button>
-          @if (!key.revoked) {
-            <button type="button" (click)="editor.open('revoke', p)">Revoke credentials</button>
-          }
+      </select></label>
+      <div class="actions">
+        @if (key) {
+          <button type="button" (click)="editor.open('edit', p, balance())">
+            <svg lucideSettings [size]="16" aria-hidden="true" /> Settings
+          </button>
+          <button type="button" (click)="editor.open('activity', p)">
+            <svg lucideActivity [size]="16" aria-hidden="true" /> Activity
+          </button>
+        }
+        <button type="button" (click)="balances.emit(app())">
+          <svg lucideWallet [size]="16" aria-hidden="true" /> View balances
+        </button>
+      </div>
+    </div>
+    <details #directory class="app-directory" (toggle)="comparing.set(directory.open)">
+      <summary>Compare applications ({{ registry().products.length }})</summary>
+      @if (comparing()) {
+        <div class="mb-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Application</th>
+                <th>Status</th>
+                <th>Connection</th><th>Key</th><th>Attempts this month</th>
+                <th>Active grants</th>
+                <th class="mb-col-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (item of registry().products; track item.applicationId) {
+                @let frozen = registry().freezes.includes('') || registry().freezes.includes(item.applicationId);
+                <tr [class.current]="item.applicationId === app()">
+                  <td data-label="Application"><strong>{{ item.displayName || item.applicationId }}</strong>
+                    @if (item.displayName) { <br><small>{{ item.applicationId }}</small> }</td>
+                  <td data-label="Status">
+                    <span
+                      class="pill"
+                      [class.good]="item.enabled && !frozen"
+                      [class.bad]="item.enabled && frozen"
+                      [class.warn]="!item.enabled"
+                    >{{ !item.enabled ? 'Disabled' : frozen ? 'Finance hold' : 'Enabled' }}</span>
+                  </td>
+                  <td data-label="Connection">
+                    @if (item.credential; as k) {
+                      <span class="pill" [class.good]="k.ready && !k.issue && !k.revoked" [class.bad]="k.revoked || k.issue">
+                        {{ k.revoked ? 'Revoked' : k.issue ? 'Retrying' : k.ready ? 'Ready' : 'Provisioning' }}
+                      </span>
+                    } @else { <small>Preconfigured</small> }
+                  </td>
+                  <td data-label="Key">{{ item.credentialVersion ? 'v' + item.credentialVersion : '—' }}</td>
+                  <td data-label="Attempts this month">{{ item.thisMonth ?? 0 }}{{ item.perMonth ? ' / ' + item.perMonth : '' }}</td>
+                  @let grantSummary = grantCounts().get(item.applicationId);
+                  <td data-label="Active grants" class="sk-num">
+                    {{ grantSummary?.active ?? 0 }}
+                    @if (grantSummary?.scheduled) {
+                      <small class="muted"> (+{{ grantSummary?.scheduled }} scheduled)</small>
+                    }
+                  </td>
+                  <td data-label="Actions" class="mb-col-actions">
+                    <div class="mb-row-actions">
+                      <button
+                        type="button"
+                        class="mb-btn-sm"
+                        [class.primary]="item.applicationId === app()"
+                        (click)="app.set(item.applicationId); directory.open = false; productList.focus()"
+                      >{{ item.applicationId === app() ? 'Selected' : 'Inspect' }}</button>
+                      <button type="button" class="mb-btn-sm" (click)="balances.emit(item.applicationId)">Balances</button>
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
         </div>
       }
-      <div class="stack">
-        <h3>Template grants</h3>
-        @for (item of grants(); track $index) {
-          <div class="mb-list-row">
-            <div>
-              <strong>{{ item.grant.key }}</strong>
-              <small> ({{ item.grant.locale }}, {{ item.grant.variant }})</small>
-              @if (item.view.detail) {
-                <br><small class="muted">{{ item.view.detail }}</small>
-              }
+    </details>
+    @if (frozen) {
+      <div class="alert" role="alert">A statement discrepancy has paused sending for this application.</div>
+    }
+    <div class="app-columns">
+      <div class="stack app-controls">
+        <section class="panel stack">
+          <div class="row">
+            <div class="app-title">
+              <svg lucideLayoutGrid [size]="19" aria-hidden="true" />
+              <h2>{{ p.displayName || p.applicationId }}</h2>
             </div>
-            <span
-              class="pill"
-              [class.good]="item.view.tone === 'good'"
-              [class.warn]="item.view.tone === 'warn'"
-              [class.info]="item.view.tone === 'info'"
-              [attr.title]="item.grant.current || item.grant.scheduled || 'Withdrawn'"
-            >
-              {{ item.view.label }}
+            <span class="pill" [class.good]="p.enabled && !frozen" [class.warn]="!p.enabled" [class.bad]="p.enabled && frozen">
+              {{ !p.enabled ? 'Disabled' : frozen ? 'Finance hold' : 'Enabled' }}
             </span>
           </div>
-        } @empty { <p class="muted">No template grants.</p> }
-      </div>
-
-      <div class="stack">
-        <div class="mb-toolbar__row">
-          <label class="mb-toolbar__field max-w-[22rem]">Access reason
-            <input
-              #accessReason
-              maxlength="160"
-              [attr.aria-invalid]="!!accessError()"
-              [attr.aria-describedby]="accessError() ? 'access-reason-error' : null"
-              (input)="accessError.set('')"
+          <div class="app-description">
+            @if (p.displayName && p.displayName !== p.applicationId) { <p>{{ p.applicationId }}</p> }
+            @if (p.description) { <p>{{ p.description }}</p> }
+            @if (!key && p.tenants.length) { <p>Merchants · {{ p.tenants.join(', ') }}</p> }
+          </div>
+          <div class="app-volume">
+            <div class="row">
+              <strong>Attempts this month</strong>
+              <span class="sk-num">{{ p.thisMonth ?? 0 }}{{ p.perMonth ? ' / ' + p.perMonth : '' }}</span>
+            </div>
+            @if (p.perMonth) {
+              <progress aria-label="Attempts this month" [value]="p.thisMonth ?? 0" [max]="p.perMonth"></progress>
+            }
+          </div>
+          <dl class="app-facts">
+            <div><dt>Daily limit</dt><dd>{{ p.perDay || 'Default' }}</dd></div>
+            <div><dt>Monthly limit</dt><dd>{{ p.perMonth || 'Default' }}</dd></div>
+          </dl>
+          @if (p.pricing; as price) {
+            <dl class="app-facts pricing">
+              <div><dt>Utility price</dt><dd>{{ money(price.utilityPrice) }}</dd></div>
+              <div><dt>OTP price</dt><dd>{{ money(price.authenticationPrice) }}</dd></div>
+              <div><dt>Marketing price</dt><dd>{{ money(price.marketingPrice) }}</dd></div>
+              <div><dt>Monthly balance</dt><dd>{{ money(balance()) }}</dd></div>
+            </dl>
+          } @else if (key) {
+            <p class="muted pricing">No message prices set. Use Settings to add per-message pricing.</p>
+          }
+        </section>
+        <section class="panel stack">
+          <div class="row">
+            <div class="app-title">
+              <svg lucideKeyRound [size]="18" aria-hidden="true" />
+              <h2>Credentials</h2>
+            </div>
+            @if (key) {
+              <span class="pill" [class.good]="key.ready && !key.issue && !key.revoked" [class.bad]="key.revoked || key.issue">
+                {{ key.revoked ? 'Revoked' : key.issue ? 'Retrying' : key.ready ? 'Ready' : 'Provisioning' }}
+              </span>
+            } @else { <span class="muted">Preconfigured</span> }
+          </div>
+          @if (key) {
+            <p>Version {{ key.version }} · Issued {{ time(key.created) }}</p>
+            @if (key.issue) { <p class="alert">{{ key.issue }}</p> }
+            <div class="actions">
+              <button type="button" (click)="editor.open('rotate', p)">Rotate credentials</button>
+              @if (!key.revoked) {
+                <button type="button" class="danger" (click)="editor.open('revoke', p)">Revoke credentials</button>
+              }
+            </div>
+          }
+        </section>
+        <section class="panel stack">
+          <div class="app-title">
+            <svg lucideShieldCheck [size]="18" aria-hidden="true" />
+            <h2>Sending access</h2>
+          </div>
+          <div class="mb-toolbar__row">
+            <label class="mb-toolbar__field max-w-[22rem]">Access reason
+              <input
+                #accessReason
+                maxlength="160"
+                [attr.aria-invalid]="!!accessError()"
+                [attr.aria-describedby]="accessError() ? 'access-reason-error' : null"
+                [value]="reasonText()"
+                (input)="reasonText.set(accessReason.value); accessError.set('')"
+              >
+            </label>
+            <button
+              type="button"
+              [class.danger]="p.enabled"
+              [class.primary]="!p.enabled"
+              (click)="access(app(), accessReason, !p.enabled)"
             >
-          </label>
-          <button
-            type="button"
-            [class.danger]="p.enabled"
-            [class.primary]="!p.enabled"
-            (click)="access(app(), accessReason, !p.enabled)"
-          >
-            {{ p.credentialVersion ? (p.enabled ? 'Block sending' : 'Allow sending') : (p.enabled ? 'Disable product' : 'Enable product') }}
-          </button>
-        </div>
-        @if (accessError()) {
-          <p id="access-reason-error" class="mb-field-error" role="alert">{{ accessError() }}</p>
-        }
+              {{ p.credentialVersion ? (p.enabled ? 'Block sending' : 'Allow sending') : (p.enabled ? 'Disable product' : 'Enable product') }}
+            </button>
+          </div>
+          @if (accessError()) {
+            <p id="access-reason-error" class="mb-field-error" role="alert">{{ accessError() }}</p>
+          }
+        </section>
       </div>
-    }
+      <section class="panel grant-panel">
+        <div class="row">
+          <div class="app-title">
+            <svg lucideFileText [size]="18" aria-hidden="true" />
+            <h2>Template grants</h2>
+          </div>
+          <span class="muted">{{ grantCounts().get(app())?.active ?? 0 }} active · {{ grants().length }} total</span>
+        </div>
+        @if (grants().length) {
+          <label class="grant-search">
+            <svg lucideSearch [size]="16" aria-hidden="true" />
+            <input #filter type="search" aria-label="Search template grants" placeholder="Search templates, languages or status"
+              [value]="search()" (input)="search.set(filter.value)">
+          </label>
+        }
+        <ul class="grant-list">
+          @for (item of visibleGrants(); track $index) {
+            <li>
+              <div>
+                <strong>{{ item.grant.key }}</strong>
+                <small>{{ item.grant.locale }} · {{ item.grant.variant }}</small>
+                @if (item.view.detail) { <small>{{ item.view.detail }}</small> }
+              </div>
+              <span class="pill" [class.good]="item.view.tone === 'good'" [class.warn]="item.view.tone === 'warn'"
+                [class.info]="item.view.tone === 'info'" [attr.title]="item.grant.current || item.grant.scheduled || 'Withdrawn'">
+                {{ item.view.label }}
+              </span>
+            </li>
+          } @empty {
+            <li class="muted" role="status">{{ grants().length ? 'No grants match your search.' : 'No template grants.' }}</li>
+          }
+        </ul>
+      </section>
+    </div>
+  } @else {
+    <p class="panel muted">Create your first application to connect a backend and manage its sending access.</p>
+  }
 
-    @if (unregistered().length) {
+  @if (unregistered().length) {
     <details>
       <summary>Register from a provisioned binding</summary>
       <div class="stack">
@@ -215,7 +257,6 @@
         </div>
       </div>
     </details>
-    }
-  </section>
+  }
 </div>
 <mb-application-dialog #editor (changed)="changed($event)" />

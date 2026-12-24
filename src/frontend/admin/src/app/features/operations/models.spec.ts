@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it } from 'vitest';
-import { describeGrant, validateOperatorReason } from './applications';
+import { describeGrant } from './grant-display';
+import { validateOperatorReason } from './applications';
 import { parseResponse } from './operations-api';
 import { change, commitment, emptyTotals, money, type Allocation, type Registry, type Usage } from './models';
 import {

@@ -8,15 +8,16 @@ import {
   linkedSignal,
   output,
   signal,
-  viewChild,
-  type ElementRef,
 } from '@angular/core';
+import { LucidePlus, LucideSettings, LucideActivity, LucideWallet, LucideKeyRound, LucideSearch,
+  LucideLayoutGrid, LucideFileText, LucideShieldCheck } from '@lucide/angular';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { endWith, NEVER } from 'rxjs';
 import { SessionStore } from '../../core/session.store';
 import { Dialog } from '../../shared/dialog';
 import { time } from '../../shared/time';
-import { current, grants, money, type Grant, type Registry } from './models';
+import { current, grants, money, type Registry } from './models';
+import { describeGrant } from './grant-display';
 import { ApplicationDialog } from './application-dialog';
 import { OperationsApi } from './operations-api';
 import { monthlyBalance } from './pricing';
@@ -38,38 +39,10 @@ export function validateOperatorReason(raw: string, isRegistration: boolean): st
   return '';
 }
 
-function shortRevisionId(id: string): string {
-  return id.length > 12 ? id.slice(0, 8) : id;
-}
-
-export function describeGrant(grant: Grant): { readonly label: string; readonly tone: 'good' | 'warn' | 'info'; readonly detail: string } {
-  const when = grant.effective ? time(grant.effective) : '';
-  const status = grant.scheduleStatus?.trim() ?? '';
-  if (status.toLowerCase().startsWith('blocked')) {
-    const suffix = when ? ` at ${when}` : '';
-    return grant.current
-      ? { label: `Active (${shortRevisionId(grant.current)})`, tone: 'warn', detail: `${status}${suffix}` }
-      : { label: status, tone: 'warn', detail: when ? `Scheduled for ${when}` : 'Scheduled activation blocked' };
-  }
-  if (grant.current) {
-    const detail = grant.scheduled
-      ? `${status || 'Scheduled'} ${shortRevisionId(grant.scheduled)}${when ? ' at ' + when : ''}`
-      : status;
-    return { label: `Active (${shortRevisionId(grant.current)})`, tone: 'good', detail };
-  }
-  if (grant.scheduled) {
-    return {
-      label: `${status || 'Scheduled'} (${shortRevisionId(grant.scheduled)})`,
-      tone: 'info',
-      detail: when ? `Effective ${when}` : '',
-    };
-  }
-  return { label: 'Withdrawn', tone: 'warn', detail: '' };
-}
-
 @Component({
   selector: 'mb-applications',
-  imports: [ApplicationDialog],
+  imports: [ApplicationDialog, LucidePlus, LucideSettings, LucideActivity, LucideWallet, LucideKeyRound,
+    LucideSearch, LucideLayoutGrid, LucideFileText, LucideShieldCheck],
   templateUrl: './applications.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -92,15 +65,24 @@ export class Applications {
       return current(registry, selected)?.applicationId ?? registry.products[0]?.applicationId ?? '';
     },
   });
-  readonly accessError = signal('');
+  private readonly emptyText = () => '';
+  readonly accessError = linkedSignal({ source: this.app, computation: this.emptyText });
+  readonly reasonText = linkedSignal({ source: this.app, computation: this.emptyText });
   readonly registerError = signal('');
-  readonly accessReasonInput = viewChild<ElementRef<HTMLInputElement>>('accessReason');
   readonly product = computed(() => current(this.registry(), this.app()));
   readonly balance = computed(() => monthlyBalance(this.registry(), this.app()));
   readonly money = money;
   readonly grants = computed(() => grants(this.registry(), this.app()).map(g => ({ grant: g, view: describeGrant(g) })));
   readonly unregistered = computed(() => this.registry().configured.filter(id =>
     !this.registry().products.some(product => product.applicationId === id)));
+  readonly comparing = signal(false);
+  readonly search = linkedSignal({ source: this.app, computation: this.emptyText });
+  readonly visibleGrants = computed(() => {
+    const query = this.search().trim().toLowerCase();
+    if (!query) return this.grants();
+    return this.grants().filter(({ grant, view }) =>
+      [grant.key, grant.locale, grant.variant, view.label, view.detail].join(' ').toLowerCase().includes(query));
+  });
   readonly grantCounts = computed(() => {
     const counts = new Map<string, { active: number; scheduled: number }>();
     for (const item of this.registry().grants) {
@@ -116,13 +98,6 @@ export class Applications {
   private readonly dialog = inject(Dialog);
   private readonly destroy = inject(DestroyRef);
   private readonly stop = NEVER.pipe(takeUntilDestroyed(this.destroy), endWith(undefined));
-
-  selectApp(applicationId: string): void {
-    this.app.set(applicationId);
-    this.accessError.set('');
-    const inputEl = this.accessReasonInput()?.nativeElement;
-    if (inputEl) inputEl.value = '';
-  }
 
   access(app: string, reasonInput: HTMLInputElement, enabled?: boolean): void {
     const isRegistration = enabled == null;
@@ -144,7 +119,8 @@ export class Applications {
       if (isRegistration) await this.api.request(path + '/register', 'POST', { reasonText }, '', false, this.stop);
       else await this.api.request(path + '/access', 'PUT', { enabled, reason: reasonText }, '', false, this.stop);
       if (this.session.active(epoch, !this.destroy.destroyed)) {
-        reasonInput.value = '';
+        if (isRegistration) reasonInput.value = '';
+        else this.reasonText.set('');
         this.refresh.emit();
       }
     });
