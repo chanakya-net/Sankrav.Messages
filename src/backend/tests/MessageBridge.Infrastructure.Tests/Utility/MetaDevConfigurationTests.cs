@@ -58,6 +58,16 @@ public sealed class MetaDevConfigurationTests : IDisposable
         CatalogClient.CatalogAccess(settings.Sender).ShouldBeTrue();
     }
 
+    [Fact]
+    public void Needs_no_age_limit_when_consents_end_on_their_own_date()
+    {
+        CatalogSettings.Load(_config).Rules.ConsentUntilEndDate.ShouldBeFalse();
+        _config["Utility:Rules:ConsentDays"] = null;
+        Assert.Throws<InvalidOperationException>(() => CatalogSettings.Load(_config));
+        _config["Utility:Rules:ConsentUntilEndDate"] = "true";
+        CatalogSettings.Load(_config).Rules.ConsentUntilEndDate.ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData("Environment", "production")]
     [InlineData("Rules:Enabled", "false")]

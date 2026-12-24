@@ -51,6 +51,41 @@ public sealed class GovernanceConsentTests : GovernanceFixture
     }
 
     [Fact]
+    public async Task Without_an_age_limit_consents_last_exactly_until_their_own_end_date()
+    {
+        using var s = new Scenario(true);
+        var c = await SetupAsync(s, false);
+        var policy = new ContactPolicy(s.Db, s.Settings);
+        var grant = Grant();
+        var century = grant.Effective.AddYears(100);
+        var limited = Now.AddDays(60);
+        await policy.UpdateAsync(App, grant with { Until = century });
+        await policy.UpdateAsync(App, Grant() with { Reference = "limited", Until = limited });
+        (await policy.CheckAsync(c, Now.AddDays(31))).ShouldBe("ConsentRequired");
+        s.Settings.Rules.ConsentDays = 36500;
+        (await policy.CheckAsync(c, grant.Effective.AddDays(36500))).ShouldBe("ConsentRequired");
+
+        s.Settings.Rules.ConsentDays = 30;
+        s.Settings.Rules.ConsentUntilEndDate = true;
+        foreach (var (reference, end) in new[] { (grant.Reference, century), ("limited", limited) })
+        {
+            c.ConsentRef = reference;
+            (await policy.CheckAsync(c, end.AddTicks(-1))).ShouldBeNull();
+            (await policy.CheckAsync(c, end)).ShouldBe("ConsentRequired");
+        }
+        c.ConsentRef = grant.Reference;
+        (await policy.CheckAsync(c, grant.Effective.AddDays(36500))).ShouldBeNull();
+        (await policy.CheckAsync(c, grant.Effective.AddTicks(-1))).ShouldBe("ConsentRequired");
+        s.Settings.Rules.Notice = "next";
+        (await policy.CheckAsync(c, Now)).ShouldBe("ConsentRequired");
+        s.Settings.Rules.Notice = grant.Notice;
+        var stored = await s.Db.Set<ContactFact>().SingleAsync(x => x.Reference == grant.Reference);
+        s.Db.Entry(stored).Property(x => x.Until).CurrentValue = null;
+        await s.Db.SaveChangesAsync();
+        (await policy.CheckAsync(c, Now)).ShouldBe("ConsentRequired");
+    }
+
+    [Fact]
     public async Task A_sender_stop_survives_narrow_withdrawal_and_requires_a_new_reference_and_the_latest_token()
     {
         using var s = new Scenario(true);

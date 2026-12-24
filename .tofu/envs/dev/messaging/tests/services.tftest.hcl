@@ -100,6 +100,19 @@ run "release_starts_the_app" {
   }
 }
 
+run "consents_do_not_expire_by_age" {
+  command = plan
+  assert {
+    condition = alltrue([
+      for env in [
+        azurerm_container_app.worker.template[0].container[0].env,
+        one([for c in azapi_resource.admin.body.properties.template.containers : c.env if c.name == "admin"])
+      ] : one([for e in env : e.value if e.name == "Utility__Rules__ConsentUntilEndDate"]) == "true"
+    ])
+    error_message = "A consent must last until the end date sent by the product."
+  }
+}
+
 run "manual_domains_survive_an_update" {
   command = plan
   assert {

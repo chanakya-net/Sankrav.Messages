@@ -200,9 +200,13 @@ public sealed class ContactPolicy(MessageBridgeDbContext db, CatalogSettings set
 
     private static string? ValidateGrant(ContactFact? grant, DispatchRules rules, DateTimeOffset now)
     {
-        return grant == null || grant.Notice != rules.Notice || grant.Until <= now || grant.Effective > now ||
-            rules.ConsentDays is <= 0 or > 36500 || grant.Effective <= now.AddDays(-rules.ConsentDays) ? "ConsentRequired" : null;
+        // A grant without an end date is never valid, so that turning off the age limit cannot make it permanent.
+        return grant == null || grant.Notice != rules.Notice || grant.Until == null || grant.Until <= now ||
+            grant.Effective > now || !rules.ConsentUntilEndDate && TooOld(grant, rules.ConsentDays, now) ? "ConsentRequired" : null;
     }
+
+    private static bool TooOld(ContactFact grant, int days, DateTimeOffset now) =>
+        days is <= 0 or > 36500 || grant.Effective <= now.AddDays(-days);
 
     internal async Task InboundAsync(string id, string phone, string? body, string? button)
     {

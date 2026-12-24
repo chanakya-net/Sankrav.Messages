@@ -10,6 +10,8 @@ public sealed class DispatchRules
     public string? MigrationApplication { get; set; }
     public string Notice { get; set; } = "";
     public int ConsentDays { get; set; }
+    /// <summary>Consents end only on the date the product sent. The age limit in ConsentDays is ignored.</summary>
+    public bool ConsentUntilEndDate { get; set; }
     public string[] StopPhrases { get; set; } = ["STOP"];
     public Dictionary<string, string> StopButtons { get; set; } = [];
     public Dictionary<string, string> Issuers { get; set; } = [];

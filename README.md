@@ -248,6 +248,18 @@ Use application-only commands with an approved template revision, consent and
 transaction references. Check consent, suppression, rate and budget settings
 before enabling any publisher. Local Compose keeps its existing defaults.
 
+Consents in Azure Dev do not expire by age, because
+`Utility__Rules__ConsentUntilEndDate` is `true`. Each consent ends on the `Until`
+date that the product sent with it, so a product that wants a shorter consent
+must send an earlier date. The setting covers every application, including
+Retail, and consents that are already stored: one that an earlier age limit had
+blocked is valid again until its own `Until` date. Without the setting, a consent
+also ends `Utility__Rules__ConsentDays` days after it was given.
+
+Messages compares the notice of each consent with `Utility__Rules__Notice` at
+every send. Changing that setting blocks all consents given under another notice.
+Changing it back makes them valid again if they have not ended.
+
 The workload root is `.tofu/envs/dev/messaging`. The Common database owner
 provisions `sankrav_messaging` and the required network access separately.
 Use the database bootstrap in `scripts/db/bootstrap-dev-messaging.sql` and

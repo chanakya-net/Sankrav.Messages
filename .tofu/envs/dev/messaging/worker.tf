@@ -6,7 +6,8 @@ locals {
     Utility__ProviderWrites                               = "false"
     Utility__Rules__Enabled                               = "true"
     Utility__Rules__Notice                                = "sankrav-whatsapp-dev-v1"
-    Utility__Rules__ConsentDays                           = "30"
+    Utility__Rules__ConsentUntilEndDate                   = "true"
+    Utility__Rules__ConsentDays                           = "36500" # Only for older images, which need it to start.
     Utility__Rules__SenderPerSecond                       = "1"
     Utility__Rules__RecipientPerMinute                    = "1"
     MessageBridge__WhatsApp__GraphVersion                 = "v25.0"
