@@ -76,6 +76,39 @@ public sealed class ApplicationTests
     }
 
     [Fact]
+    public async Task A_managed_application_registers_consent_with_its_control_token()
+    {
+        await using var host = new AdminHost { Protector = new Wrapper() };
+        await host.SeedAsync();
+        using var browser = host.Browser();
+        await AdminHost.SignInAsync(browser, "alpha");
+        using var response = await browser.PostAsJsonAsync(Path + "create", Edit);
+        var h = (await response.Content.ReadFromJsonAsync<Handoff>()).ShouldNotBeNull();
+        host.EnableContactTests();
+        const string contact = "/product/contact";
+        var effective = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var grant = new Contracts.V2.ContactUpdate("consent-1", "Grant", "", "job_received", "customer-1", effective)
+        {
+            Recipient = "+919876543210",
+            Notice = "notice",
+            Source = "staff",
+            Until = effective.AddYears(100)
+        };
+        using var caller = host.Browser(false);
+        foreach (var wrong in new[] { h.ManifestToken, h.EncryptionKey })
+        {
+            caller.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", wrong);
+            (await caller.PostAsJsonAsync(contact, grant)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        }
+        caller.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", h.ControlToken);
+        (await caller.PostAsJsonAsync(contact, grant)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await caller.PostAsJsonAsync(contact, grant)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await caller.PostAsJsonAsync(contact, grant with { Reference = "customer-2" })).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        host.Services.GetRequiredService<CatalogSettings>().Rules.Enabled = false;
+        (await caller.PostAsJsonAsync(contact, grant)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Restoring_sending_keeps_the_key_and_sets_a_cutoff_for_older_messages()
     {
         await using var host = new AdminHost { Protector = new Wrapper() };
