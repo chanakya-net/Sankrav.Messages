@@ -3,7 +3,7 @@
 #   data/      everything of RabbitMQ, also the waiting messages
 #   agent/     the agent's ledger. It keeps removed accounts from ever coming back
 #   backup/    a daily export of accounts, permissions, queues and the ledger, but not of messages
-#   arrived    move-files.sh brought data/ and agent/ completely, and they did not run here yet
+#   arrived    data/ and agent/ were copied here completely from another VM, and did not run here yet. Nothing writes it now
 #   complete   data/ and agent/ have run here
 # Files that arrived or come from an export can be older than the database. So before their first start is over, all accounts of the
 # products are removed. Worker then creates exactly those that the database lists as active.

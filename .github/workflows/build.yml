@@ -1,7 +1,7 @@
 name: Main Validation
 
-# Checks every commit on main, then builds and publishes its images. deploy-dev.yml and release-k3s.yml only use images from here, and so
-# does the migration of the cluster, which Deploy Platform Dev in Sankrav.Identity runs.
+# Checks every commit on main, then builds and publishes its images. release-k3s.yml only uses images from here, and so does the
+# migration, which Deploy Platform Dev in Sankrav.Identity runs.
 on:
   push:
     branches:
@@ -33,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
       - id: services
-        run: python3 scripts/infra/pipeline.py services
+        run: python3 scripts/infra/services.py
 
   images:
     name: Build ${{ matrix.service.name }}
@@ -47,7 +47,7 @@ jobs:
       matrix:
         service: ${{ fromJSON(needs.services.outputs.services) }}
         include:
-          # Only the cluster runs it, so it is not in services.json.
+          # It belongs to RabbitMQ and is not one of the apps in services.json.
           - service: { name: agent, dockerfile: scripts/infra/rabbitmq/agent/Dockerfile }
     env:
       IMAGE_NAME: ${{ matrix.service.name }}

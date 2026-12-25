@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       change:
-        description: RabbitMQ and Worker are started and stopped on their own, because they must never run on two hostings
+        description: RabbitMQ and Worker are started and stopped on their own. Stop Worker before RabbitMQ
         type: choice
         options: [release, start-worker, stop-worker, stop-all, start-rabbitmq, restore-rabbitmq, stop-rabbitmq]
         default: release
@@ -68,13 +68,14 @@ jobs:
             exit 1
           fi
           case "$CHANGE" in
-            start-worker) echo "**It starts to send.** Approve only if the old Worker has no running copy and \"move.sh hand-over\"" \
-              "succeeded. Without that, it refuses to start. See deploy/k3s/README.md." ;;
-            start-rabbitmq) echo "RabbitMQ starts with the files that are on the cluster, or changes. See deploy/k3s/README.md." ;;
+            start-worker) echo "**It starts to send.** Approve only if RabbitMQ runs with the messages that you expect." \
+              "See deploy/k3s/README.md." ;;
+            start-rabbitmq) echo "RabbitMQ starts with its files, or changes. See deploy/k3s/README.md." ;;
             restore-rabbitmq) echo "RabbitMQ starts from its newest daily export, **without messages**. See deploy/k3s/README.md." ;;
-            stop-worker) echo "This stops Worker on the cluster. Messages wait in RabbitMQ until a Worker runs again." ;;
-            stop-rabbitmq) echo "This stops RabbitMQ on the cluster. Approve only if Worker is stopped. Messages stay in its folder." ;;
-            stop-all) echo "This stops Worker and Admin on the cluster. Approve only if they run elsewhere or may be down." ;;
+            stop-worker) echo "This stops Worker. Messages wait in RabbitMQ until a Worker runs again." ;;
+            stop-rabbitmq) echo "This stops RabbitMQ. Approve only if Worker is stopped. Messages stay in its folder." ;;
+            stop-all) echo "This stops Worker and Admin. The dashboard, Meta's callbacks and Identity's events are down until" \
+              "the next release." ;;
           esac >> "$GITHUB_STEP_SUMMARY"
 
       - name: Find the images and show them to the approver

@@ -2,33 +2,11 @@ locals {
   # From the repository OIDC customization endpoint. GitHub uses immutable IDs
   # for this repository. A rename or transfer must trigger a fresh review.
   github_subject = "repo:chanakya-net@43135504/Sankrav.Messages@1290173233"
-  environments = merge(
-    {
-      plan   = "dev-${var.target}-plan"
-      deploy = "dev-${var.target}"
-    },
-    # Messages separates infrastructure changes from application releases.
-    var.target == "messaging" ? { infra = "dev-messaging-infra" } : {}
-  )
-  network_writes = [
-    "Microsoft.Network/virtualNetworks/write",
-    "Microsoft.Network/virtualNetworks/subnets/write",
-    "Microsoft.Network/virtualNetworks/subnets/join/action",
-    "Microsoft.Network/networkSecurityGroups/write",
-    "Microsoft.Network/networkSecurityGroups/join/action",
-    "Microsoft.Network/networkSecurityGroups/securityRules/write",
-  ]
-  # The deploy identity of each target. For Messages it only releases images.
-  workload_writes = {
-    rabbitmq = concat(local.network_writes, [
-      "Microsoft.Network/networkInterfaces/write",
-      "Microsoft.Network/networkInterfaces/join/action",
-      "Microsoft.Network/publicIPAddresses/write",
-      "Microsoft.Network/publicIPAddresses/join/action",
-      "Microsoft.Compute/disks/write",
-      "Microsoft.Compute/virtualMachines/write",
-    ])
-    messaging = concat(local.app_updates, ["Microsoft.App/jobs/start/action"])
+  # The environments, identities and rights are from when workflows released to Azure Container Apps. No workflow signs in with them now.
+  environments = {
+    plan   = "dev-messaging-plan"
+    deploy = "dev-messaging"
+    infra  = "dev-messaging-infra"
   }
   # The provider reads an app's secret list whenever it updates that app.
   app_updates = [
@@ -57,7 +35,7 @@ locals {
 
 resource "azurerm_user_assigned_identity" "github" {
   for_each            = local.environments
-  name                = "id-${var.target}-${each.key}-dev"
+  name                = "id-messaging-${each.key}-dev"
   location            = azurerm_resource_group.dev.location
   resource_group_name = azurerm_resource_group.dev.name
   tags                = merge(local.tags, { purpose = each.key })
@@ -95,12 +73,12 @@ resource "azurerm_role_assignment" "workload_state" {
 # Bootstrap operators retain vault settings, secret values, peering and these
 # pipeline permissions.
 resource "azurerm_role_definition" "workload" {
-  name              = "Sankrav Dev ${var.target} workload updates"
+  name              = "Sankrav Dev messaging workload updates"
   scope             = azurerm_resource_group.dev.id
   assignable_scopes = [azurerm_resource_group.dev.id]
-  description       = "Create or update the ${var.target} Dev workload and its local network."
+  description       = "Create or update the messaging Dev workload and its local network."
   permissions {
-    actions = local.workload_writes[var.target]
+    actions = concat(local.app_updates, ["Microsoft.App/jobs/start/action"])
   }
 }
 
@@ -113,7 +91,6 @@ resource "azurerm_role_assignment" "workload" {
 }
 
 resource "azurerm_role_definition" "infra" {
-  count             = var.target == "messaging" ? 1 : 0
   name              = "Sankrav Dev messaging infrastructure"
   scope             = azurerm_resource_group.dev.id
   assignable_scopes = [azurerm_resource_group.dev.id]
@@ -124,9 +101,8 @@ resource "azurerm_role_definition" "infra" {
 }
 
 resource "azurerm_role_assignment" "infra" {
-  count                            = var.target == "messaging" ? 1 : 0
   scope                            = azurerm_resource_group.dev.id
-  role_definition_id               = azurerm_role_definition.infra[0].role_definition_resource_id
+  role_definition_id               = azurerm_role_definition.infra.role_definition_resource_id
   principal_id                     = azurerm_user_assigned_identity.github["infra"].principal_id
   principal_type                   = "ServicePrincipal"
   skip_service_principal_aad_check = true
@@ -136,7 +112,6 @@ resource "azurerm_role_assignment" "infra" {
 # the two roles above and blocks direct grants to the pipeline identities. An
 # app with vault access can still read its secrets, so review each change.
 resource "azurerm_role_assignment" "infra_access" {
-  count                            = var.target == "messaging" ? 1 : 0
   scope                            = azurerm_resource_group.dev.id
   role_definition_name             = "Role Based Access Control Administrator"
   principal_id                     = azurerm_user_assigned_identity.github["infra"].principal_id
@@ -164,4 +139,19 @@ resource "azurerm_role_assignment" "infra_access" {
       )
     )
   EOT
+}
+
+moved {
+  from = azurerm_role_definition.infra[0]
+  to   = azurerm_role_definition.infra
+}
+
+moved {
+  from = azurerm_role_assignment.infra[0]
+  to   = azurerm_role_assignment.infra
+}
+
+moved {
+  from = azurerm_role_assignment.infra_access[0]
+  to   = azurerm_role_assignment.infra_access
 }

@@ -1,3 +1,0 @@
-Provisioning|Unknown|sha256:abc123def456
-Provisioning|Unknown|sha256:abc123def456
-Provisioned|Unhealthy|sha256:abc123def456

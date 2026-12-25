@@ -1,13 +1,10 @@
 #!/bin/sh
-# Produce an unsaved plan for exactly one new Dev bootstrap root.
+# Show an unsaved plan for .tofu/bootstrap/messaging.
 set -eu
 umask 077
-case "${1-}:$#" in
-  rabbitmq:1) subscription='Visual Studio Professional'; group='Sankrav-dev-RabbitMQ' ;;
-  messaging:1) subscription='POC Deployments'; group='Sankrav-dev-Messaging' ;;
-  *) echo "Usage: $0 rabbitmq|messaging" >&2; exit 2 ;;
-esac
-root=$(CDPATH='' cd "$(dirname "$0")/../.." && pwd)/.tofu/bootstrap/$1
+subscription='POC Deployments'
+group='Sankrav-dev-Messaging'
+root=$(CDPATH='' cd "$(dirname "$0")/../.." && pwd)/.tofu/bootstrap/messaging
 
 # Resolve the session by name, then explicitly target its subscription and tenant.
 # Never change the caller's CLI default or pass through flags from a deployment job.
@@ -33,7 +30,7 @@ az rest --method get --subscription "$ARM_SUBSCRIPTION_ID" --only-show-errors --
 # Azure CLI backend authentication accepts one account selector. The provider
 # still verifies both IDs via the TF_VAR inputs above.
 unset ARM_TENANT_ID
-printf 'Planning %s bootstrap in %s\n' "$1" "$subscription"
+printf 'Planning the bootstrap in %s\n' "$subscription"
 tofu -chdir="$root" init -input=false -lockfile=readonly
 tofu -chdir="$root" state pull | jq -e --arg id "/subscriptions/$ARM_SUBSCRIPTION_ID/resourceGroups/$group" '
   .resources | any(

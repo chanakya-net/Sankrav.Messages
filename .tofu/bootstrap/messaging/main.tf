@@ -18,7 +18,6 @@ module "foundation" {
   source          = "../../modules/dev-foundation"
   subscription_id = var.subscription_id
   tenant_id       = var.tenant_id
-  target          = "messaging"
 }
 
 output "state_storage" {

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Changes the apps of Messages on the cluster. release-k3s.yml runs it after approval. It never touches the database.
-#   release           Puts Admin of one commit on the cluster, and also Worker if it already runs here. Both always start again.
-#   start-worker      Starts Worker with the commit that Admin runs. It refuses to start before "move.sh hand-over".
+#   release           Puts Admin of one commit on the cluster, and also Worker if it runs. Both always start again.
+#   start-worker      Starts Worker with the commit that Admin runs. It refuses to start without the file "start-allowed", see README.md.
 #   stop-worker       Removes Worker and waits until it is gone.
 #   stop-all          The same for Worker and Admin.
 # RabbitMQ is in its own namespace, with an approval of its own:
@@ -51,7 +51,7 @@ stop() {
   local app
   for app in "$@"; do
     if ! remove "$app"; then
-      echo "$app may still run. Look at its pods before you start it anywhere else." >&2
+      echo "$app may still run. Look at its pods before you go on." >&2
       return 1
     fi
     echo "$app is gone."
@@ -73,7 +73,7 @@ put_back() {
   fi
 }
 
-# DNS may still lead to the old hosting, so this asks the cluster's own address.
+# Asks the cluster's own address, so a wrong DNS record does not hide what runs here.
 expect() {
   local wanted=$1 host=$2 path=$3 address=${API_URL#https://} status=""
   shift 3
@@ -138,7 +138,7 @@ release() {
   if [[ -n $running ]]; then
     apps+=(worker)
   else
-    echo "Worker does not run here yet, so this release leaves it out."
+    echo "Worker does not run, so this release leaves it out."
   fi
   deploy "${apps[@]}"
 }
@@ -153,7 +153,7 @@ start_worker() {
     return 1
   fi
   if ! deploy worker; then
-    echo "It cannot start before move.sh hand-over. After that, it may have sent messages already. See deploy/k3s/README.md." >&2
+    echo "Without the file start-allowed it never starts. With it, it may have sent messages already. See deploy/k3s/README.md." >&2
     return 1
   fi
 }

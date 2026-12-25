@@ -1,5 +1,5 @@
 # Prints everything about RabbitMQ that must be the same after a copy, as short as possible: Azure returns only the last 4,096 bytes. Lines
-# that start with "Now" may differ. Worker creates the accounts of the products again after every move. move-files.sh runs this on the VM.
+# that start with "Now" may differ. Worker creates the accounts of the products again after a restore. maintain-vm.sh runs this on the VM.
 import hashlib, json, re, sqlite3, sys
 
 definitions, queues = (json.load(open(f"/staging/{name}")) for name in ("definitions", "queues"))
@@ -13,14 +13,20 @@ def entries(name, keep=lambda entry: True):
 
 users = [dict(user) for user in entries("users", lambda user: user["name"] in own)]
 for user in users:
-    # Each hosting gives these two their own passwords.
+    # Every new pod gives these two new passwords.
     if user["name"] in ("sankrav-provisioner", "mb-agent"):
         del user["password_hash"]
 permissions = [entries(name, lambda entry: entry["user"] in own) for name in ("permissions", "topic_permissions")]
 # RabbitMQ makes the exchanges "amq." itself, and after a restore one fewer.
 topology = [entries(name, lambda entry: not str(entry.get("name")).startswith("amq."))
     for name in ("vhosts", "queues", "exchanges", "bindings", "policies", "parameters")]
-others = [user["name"] for user in entries("users") if user["name"] not in own]
+# The owner's account for RabbitMQ's page, with the same rules as in the agent's backup.py. If it may do more, it counts as unknown.
+viewer = [user["tags"] for user in entries("users", lambda user: user["name"] == "viewer")]
+viewer_rights = [entry[kind] for entry in entries("permissions", lambda entry: entry["user"] == "viewer")
+    for kind in ("configure", "read", "write")]
+only_looks = viewer == [["monitoring"]] and all(right == "^$" for right in viewer_rights)
+known = own | {"viewer"} if only_looks else own
+others = [user["name"] for user in entries("users") if user["name"] not in known]
 unknown = [name for name in others if not re.fullmatch("mb-[0-9a-f]{32}", name)]
 
 if {queue["name"] for queue in queues} != {queue["name"] for queue in definitions["queues"] if queue["vhost"] == "dev"}:
@@ -46,3 +52,4 @@ for name, numbers in sorted(counts.items()):
 # The total of a queue also counts the messages that it keeps back until later.
 print(f"Now: {ready} ready, {taken} being delivered, {total - ready - taken} delayed until later")
 print("Now:", len(others) - len(unknown), "accounts of products")
+print("Now: viewer is", "there and may only look" if only_looks else "there and MAY DO MORE THAN LOOK" if viewer else "absent")

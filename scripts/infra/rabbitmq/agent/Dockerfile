@@ -1,4 +1,4 @@
-# The provisioning agent and the daily export, for the cluster. On a VM of its own, install.sh sets the agent up instead.
+# The provisioning agent and the daily export, for the cluster.
 FROM docker.io/library/python:3.12-alpine@sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc
 RUN apk upgrade --no-cache \
     && echo 'pika==1.3.2 --hash=sha256:0779a7c1fafd805672796085560d290213a465e4f6f76a6fb19e378d8041a14f' \

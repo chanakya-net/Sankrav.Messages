@@ -29,7 +29,7 @@ def install():
 
 
 def topology():
-    # AMQPS credentials for the host agent and remote Worker are distinct.
+    # The agent and Worker sign in with accounts of their own.
     for user, configure, write, read in [
         ("mb-agent", "^$", "^amq[.]default$", "^mb[.]requests$"),
         ("mb-controller", "^mb[.]reply[.][0-9a-f]{32}$", "^mb[.]commands$", "^mb[.]reply[.][0-9a-f]{32}$"),
