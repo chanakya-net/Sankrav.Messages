@@ -85,6 +85,21 @@ class BackupTests(unittest.TestCase):
     def test_second_administrator(self):
         self.refuse("special rights", lambda broker: broker["users"][-1].update(tags=["management"]))
 
+    def test_viewer_is_left_out(self):
+        nothing = {"user": "viewer", "vhost": "dev", "configure": "^$", "read": "^$", "write": "^$"}
+        broker = {
+            **BROKER,
+            "users": [*BROKER["users"], account("viewer", ["monitoring"])],
+            "permissions": [*BROKER["permissions"], nothing],
+        }
+        self.assertEqual(BROKER, json.loads((self.export(broker=broker) / "definitions.json").read_text()))
+
+    def test_viewer_with_other_rights(self):
+        reading = {"user": "viewer", "vhost": "dev", "configure": "^$", "read": ".*", "write": "^$"}
+        self.refuse("more than look", lambda broker: broker["users"].append(account("viewer", ["administrator"])))
+        self.refuse("more than look", lambda broker: broker["users"].append(account("viewer")))
+        self.refuse("more than look", lambda broker: broker["permissions"].append(reading))
+
     def test_other_permissions(self):
         self.refuse("other permissions", lambda broker: broker["permissions"].append(permission(ACTIVE, vhost="mb-control-dev")))
         self.refuse("other permissions", lambda broker: broker.update(permissions=[permission(ACTIVE, app="garage")]))

@@ -23,6 +23,8 @@ RETRY_SECONDS = 60
 KEEP = 3
 ADMINISTRATOR = "sankrav-provisioner"
 OWN_ACCOUNTS = {ADMINISTRATOR, "sankrav-worker", "mb-agent", "mb-controller"}
+# The owner's account for RabbitMQ's own page. It sees queues and connections, but no message, and changes nothing.
+VIEWER = "viewer"
 
 
 def next_export(now):
@@ -36,6 +38,19 @@ def copy_ledger(source, target):
         ledger.backup(copy)
         check(copy)
         return dict(copy.execute("SELECT name, app FROM accounts WHERE retired = 0"))
+
+
+def without_viewer(definitions):
+    """An export never holds this account, so a restored broker has only the accounts that it needs."""
+    tags = [user["tags"] for user in definitions["users"] if user["name"] == VIEWER]
+    rights = [permission for permission in definitions["permissions"] if permission["user"] == VIEWER]
+    if tags not in ([], [["monitoring"]]) or any(right[kind] != "^$" for right in rights for kind in ("configure", "read", "write")):
+        raise ValueError("The viewer may do more than look")
+    return {
+        **definitions,
+        "users": [user for user in definitions["users"] if user["name"] != VIEWER],
+        "permissions": [permission for permission in definitions["permissions"] if permission["user"] != VIEWER],
+    }
 
 
 def check_accounts(definitions, active):
@@ -69,7 +84,7 @@ def export(files, now, api=manage):
     unfinished = exports / "unfinished"
     shutil.rmtree(unfinished, ignore_errors=True)
     unfinished.mkdir(parents=True)
-    definitions = api("GET", "definitions")
+    definitions = without_viewer(api("GET", "definitions"))
     # The agent changes the ledger first when it retires an account, so read afterwards it shows every account that must not be here.
     active = copy_ledger(files / "agent/registry.sqlite3", unfinished / "registry.sqlite3")
     check_control(definitions)

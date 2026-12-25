@@ -132,6 +132,10 @@ spec:
           env:
             - { name: RABBITMQ_MNESIA_BASE, value: /files/data/mnesia }
             - { name: RESTORE, value: "${RESTORE}" }
+          # RabbitMQ's own page. It answers only inside this pod, so only a tunnel of the cluster reaches it. This entry opens nothing:
+          # programs such as Freelens read it to offer that tunnel.
+          ports:
+            - { name: page, containerPort: 15672 }
           lifecycle:
             postStart:
               exec:
