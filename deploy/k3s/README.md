@@ -317,8 +317,8 @@ A normal restart of the VM needs none of this.
 
 ## Restore from a backup
 
-The daily backup holds accounts, permissions, queues and the agent's ledger, but **no messages**. RabbitMQ never uses it by itself, and
-never over other files.
+The daily backup holds accounts, permissions, queues and the agent's ledger, but **no messages**. It also leaves out `viewer`, the owner's
+account for RabbitMQ's own page: create it again after a restore. RabbitMQ never uses a backup by itself, and never over other files.
 
 1. `./move.sh forbid`. Release, `stop-worker` and `stop-rabbitmq`. Worker must stay stopped until step 5.
 2. Follow **Restore a product's files** in the platform's README for `broker`. Then only the export is there.
