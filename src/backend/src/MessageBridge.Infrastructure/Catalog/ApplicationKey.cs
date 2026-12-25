@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using Azure.Identity;
+using Azure.Core;
 using Azure.Security.KeyVault.Keys.Cryptography;
 using Microsoft.Extensions.Configuration;
 
@@ -47,7 +47,7 @@ public interface IApplicationProtector
 internal sealed class VaultProtector(IConfiguration config) : IApplicationProtector
 {
     public string Master { get; } = config["Applications:VaultKey"]!;
-    private readonly ManagedIdentityCredential _identity = new(ManagedIdentityId.SystemAssigned);
+    private readonly TokenCredential _identity = AzureSignIn.Create();
     private CryptographyClient Client(string master)
     {
         // Never follow a key URL supplied by a database row to another vault or key.

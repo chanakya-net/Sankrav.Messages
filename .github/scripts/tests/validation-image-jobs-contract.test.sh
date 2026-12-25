@@ -226,19 +226,45 @@ assert_dev_deployment() {
     'The application release must not overlap an infrastructure change.'
   assert_contains "$(WORKFLOW="$infra" job_block apply)" '^      group: dev-change-\$\{\{ inputs\.target \}\}$' \
     'Infrastructure changes must not overlap an application release.'
-  for file in prepare images release; do
+  for file in prepare release; do
     assert_absent "$(job_block "$file")" 'id-token: write|azure/login' "The $file job must not reach Azure."
   done
 }
 
+assert_main_build() {
+  local WORKFLOW="$REPO_ROOT/.github/workflows/build.yml" job
+  [ "$(sed -n '/^on:$/,/^permissions:/p' "$WORKFLOW" | sed '/^$/d')" = \
+    $'on:\n  push:\n    branches:\n      - main\npermissions:' ] || fail 'Images must come only from pushes to main.'
+  assert_contains "$(job_block images)" '^    needs: \[validate, services\]$' 'Images must wait for the validation.'
+  assert_contains "$(job_block images)" "exit-code: [\"']?1[\"']?" 'Images with fixable vulnerabilities must not be published.'
+  [ "$(grep -Ec '^[^#]*: write$' "$WORKFLOW")" = 1 ] || fail 'Only the image job may write, and only packages.'
+  assert_contains "$(job_block images)" '^      packages: write$' 'The image job must publish the images.'
+  for job in validate services images digests; do
+    assert_absent "$(job_block "$job")" 'environment:|azure/login' "The $job job must not deploy."
+  done
+}
+
+assert_cluster_release() {
+  local WORKFLOW="$REPO_ROOT/.github/workflows/release-k3s.yml"
+  assert_contains "$(job_block prepare)" "github\\.ref == 'refs/heads/main'" 'A cluster release must start from main.'
+  assert_contains "$(job_block prepare)" 'required_reviewers' 'A cluster release must confirm its approval gate.'
+  assert_absent "$(job_block prepare)" ': write' 'Preparing a cluster release must stay read-only.'
+  assert_contains "$(job_block release)" \
+    "^    environment: \\$\\{\\{ endsWith\\(inputs\\.change, '-rabbitmq'\\) && 'dev-k3s-broker' \\|\\| 'dev-k3s' \\}\\}$" \
+    'A cluster release must wait for approval, and RabbitMQ for its own.'
+  assert_absent "$(job_block release)" 'azure/login|packages: write' 'A cluster release must not reach Azure or publish images.'
+}
+
 [ -f "$WORKFLOW" ] || fail "Missing validation workflow: $WORKFLOW"
 assert_dev_deployment
+assert_main_build
+assert_cluster_release
 assert_dev_federation_probe "$REPO_ROOT/.github/workflows/verify-dev-federation.yml"
 for workflow in "$REPO_ROOT"/.github/workflows/*.{yml,yaml}; do
   [ -f "$workflow" ] || continue
   case "${workflow##*/}" in
-    _validation.yml|main-validation.yml|pr-validation.yml) ;;
-    verify-dev-federation.yml|deploy-dev.yml|_infrastructure-dev.yml) continue ;; # Checked above.
+    _validation.yml|pr-validation.yml) ;;
+    build.yml|release-k3s.yml|verify-dev-federation.yml|deploy-dev.yml|_infrastructure-dev.yml) continue ;; # Checked above.
     *) fail "Unexpected workflow in build-only CI: $workflow" ;;
   esac
   if grep -Eq '^[[:space:]]*(environment:|push: true|[^:]+: write$)|azure/login|docker/login-action|dotnet nuget push' "$workflow"; then

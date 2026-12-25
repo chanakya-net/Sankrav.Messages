@@ -1,0 +1,175 @@
+# Takes messages from RabbitMQ and sends them. Two copies would ignore the shared sending limits, so an update stops the old one first,
+# and release.sh starts Worker only after an approved "start-worker". It also needs the file "start-allowed" next to its keys: move.sh puts
+# it there only when the old RabbitMQ can never start again with these messages.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      platform.sankrav.com/app: worker
+  template:
+    metadata:
+      labels:
+        platform.sankrav.com/app: worker
+      # Every release starts a new pod, because a running one can need a day to see login keys that were added.
+      annotations:
+        platform.sankrav.com/started: "${STARTED}"
+    spec:
+      serviceAccountName: worker
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # RabbitMQ in this cluster, by the name in its certificate. The address is fixed in cluster/products/broker.yaml of Sankrav.Identity.
+      hostAliases:
+        - { ip: 10.43.0.71, hostnames: [rabbitmq-dev.sankrav.com] }
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 1654
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # With an empty folder the app would create new keys, and what the old ones protected could never be read again.
+        - name: keys
+          image: docker.io/nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+          command: [sh, -ec]
+          args:
+            - |
+              fail() {
+                echo "$1 See deploy/k3s/README.md."
+                exit 1
+              }
+              [ -e /keys/start-allowed ] || fail "Worker may not start here."
+              ls /keys/key-*.xml > /dev/null || fail "The login keys are missing."
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: keys, mountPath: /keys, readOnly: true }
+        # RabbitMQ can be reached only when it and its agent are ready, see rabbitmq.yaml.
+        - name: broker
+          image: docker.io/nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+          command: [sh, -c]
+          args:
+            - |
+              for _ in $(seq 60); do
+                if nc -z -w 3 rabbitmq-dev.sankrav.com 5671; then exit; fi
+                sleep 2
+              done
+              echo "RabbitMQ is not ready."
+              exit 1
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      containers:
+        - name: worker
+          image: ${WORKER_IMAGE}
+          env:
+            - { name: AZURE_AUTHORITY_HOST, value: "https://login.microsoftonline.com/" }
+            - { name: AZURE_CLIENT_ID, value: 8654eec1-9214-4b14-a909-c4ccf638d8da }
+            - { name: AZURE_FEDERATED_TOKEN_FILE, value: /var/run/secrets/azure/token }
+            - { name: AZURE_TENANT_ID, value: "${AZURE_TENANT_ID}" }
+            - { name: ASPNETCORE_ENVIRONMENT, value: Production }
+            - name: Applications__VaultKey
+              value: "https://kv-sankrav-msg-dev.vault.azure.net/keys/application-keys/1705f870ef0847c4927f960664cc15d2"
+            - { name: DOTNET_ENVIRONMENT, value: Production }
+            - { name: Database__Database, value: sankrav_messaging }
+            - { name: Database__Host, value: psql-sankrav-common-dev.postgres.database.azure.com }
+            - { name: Database__ManagedIdentityClientId, value: 8654eec1-9214-4b14-a909-c4ccf638d8da }
+            - { name: Database__MaxPoolSize, value: "6" }
+            - { name: Database__Port, value: "5432" }
+            - { name: Database__UseEntraAuth, value: "true" }
+            - { name: Database__Username, value: messaging_worker }
+            - { name: Delivery__Enabled, value: "true" }
+            - { name: Delivery__KeyDirectory, value: /keys }
+            - { name: Delivery__Retries, value: "true" }
+            - { name: MessageBridge__Tenants__AllowedTenantIds__0, value: dev-test }
+            - { name: MessageBridge__Topology__Durable, value: "true" }
+            - { name: MessageBridge__Topology__EnvironmentPrefix, value: dev }
+            - { name: MessageBridge__TransportRetry__UseQuorumRedelivery, value: "true" }
+            - { name: MessageBridge__WhatsApp__DevApplications__0, value: retail }
+            - { name: MessageBridge__WhatsApp__DevApplications__1, value: sankrav-garage }
+            - { name: MessageBridge__WhatsApp__DigestKeyEnvironmentVariable, value: MB_DIGEST }
+            - { name: MessageBridge__WhatsApp__GraphVersion, value: v25.0 }
+            - { name: MessageBridge__WhatsApp__Mode, value: MetaDev }
+            - { name: MessageBridge__WhatsApp__TokenEnvironmentVariable, value: MB_META_TOKEN }
+            - { name: RabbitMq__VirtualHost, value: dev }
+            - { name: Utility__Environment, value: dev }
+            - { name: Utility__ProviderWrites, value: "false" }
+            - { name: Utility__Rules__ConsentDays, value: "36500" }
+            - { name: Utility__Rules__ConsentUntilEndDate, value: "true" }
+            - { name: Utility__Rules__Enabled, value: "true" }
+            - { name: Utility__Rules__Notice, value: sankrav-whatsapp-dev-v1 }
+            - { name: Utility__Rules__RecipientPerMinute, value: "1" }
+            - { name: Utility__Rules__SenderPerSecond, value: "1" }
+            - name: Applications__AgentKey
+              valueFrom:
+                secretKeyRef: { name: worker, key: rabbitmq-agent-key }
+            - name: Applications__AgentUri
+              valueFrom:
+                secretKeyRef: { name: worker, key: rabbitmq-agent-uri }
+            - name: MB_DIGEST
+              valueFrom:
+                secretKeyRef: { name: worker, key: sender-digest }
+            - name: MB_META_TOKEN
+              valueFrom:
+                secretKeyRef: { name: worker, key: meta-access-token }
+            - name: MessageBridge__WhatsApp__PhoneNumberId
+              valueFrom:
+                secretKeyRef: { name: worker, key: meta-phone-id }
+            - name: MessageBridge__WhatsApp__WabaId
+              valueFrom:
+                secretKeyRef: { name: worker, key: meta-waba-id }
+            - name: RabbitMq__ConnectionString
+              valueFrom:
+                secretKeyRef: { name: worker, key: rabbitmq-connection-string }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            httpGet: { path: /health/live, port: 8080 }
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /health/live, port: 8080 }
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 8080 }
+            periodSeconds: 15
+            timeoutSeconds: 6
+            failureThreshold: 4
+            successThreshold: 3
+          volumeMounts:
+            - { name: azure, mountPath: /var/run/secrets/azure, readOnly: true }
+            - { name: keys, mountPath: /keys }
+      volumes:
+        - name: azure
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: api://AzureADTokenExchange
+                  expirationSeconds: 3600
+                  path: token
+        - name: keys
+          persistentVolumeClaim:
+            claimName: worker

@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using Azure;
-using Azure.Identity;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using MessageBridge.Infrastructure.Catalog;
@@ -95,7 +94,7 @@ public interface IPrivateFiles
 
 internal sealed class AzureFiles(CatalogSettings settings) : IPrivateFiles
 {
-    internal Azure.Core.TokenCredential Credential { get; init; } = new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned);
+    internal Azure.Core.TokenCredential Credential { get; init; } = AzureSignIn.Create();
     internal BlobClientOptions Options { get; init; } = new()
     {
         Diagnostics = { IsLoggingEnabled = false, IsDistributedTracingEnabled = false }
