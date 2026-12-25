@@ -1,0 +1,114 @@
+name: Main Validation
+
+# Checks every commit on main, then builds and publishes its images. deploy-dev.yml and release-k3s.yml only use images from here, and so
+# does the migration of the cluster, which Deploy Platform Dev in Sankrav.Identity runs.
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-validation
+  cancel-in-progress: false
+
+env:
+  COMMIT: ${{ github.sha }}
+  IMAGES: ghcr.io/chanakya-net/sankrav.messages
+
+jobs:
+  validate:
+    uses: ./.github/workflows/_validation.yml
+
+  services:
+    name: List the images to build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      services: ${{ steps.services.outputs.services }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: services
+        run: python3 scripts/infra/pipeline.py services
+
+  images:
+    name: Build ${{ matrix.service.name }}
+    needs: [validate, services]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        service: ${{ fromJSON(needs.services.outputs.services) }}
+        include:
+          # Only the cluster runs it, so it is not in services.json.
+          - service: { name: agent, dockerfile: scripts/infra/rabbitmq/agent/Dockerfile }
+    env:
+      IMAGE_NAME: ${{ matrix.service.name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Build the image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: ${{ matrix.service.dockerfile }}
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          tags: ${{ env.IMAGES }}/${{ matrix.service.name }}:${{ env.COMMIT }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.service.name }}
+      - name: Block fixable vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGES }}/${{ matrix.service.name }}:${{ env.COMMIT }}
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Publish the image
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$REGISTRY_TOKEN"
+          trap 'docker logout ghcr.io' EXIT
+          docker push "$IMAGES/$IMAGE_NAME:$COMMIT"
+
+  digests:
+    name: Publish the image digests
+    needs: [services, images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SERVICES: ${{ needs.services.outputs.services }}
+    steps:
+      - name: Pin each image by digest
+        run: |
+          set -euo pipefail
+          images='{}'
+          for name in agent $(jq -r '.[].name' <<< "$SERVICES"); do
+            # The cluster pulls without a login, and so does this step.
+            digest="$(docker buildx imagetools inspect "$IMAGES/$name:$COMMIT" --format '{{.Manifest.Digest}}')" || {
+              echo "::error::The package sankrav.messages/$name is not public. Change its visibility on GitHub, then re-run the failed jobs."
+              exit 1; }
+            images="$(jq -c --arg name "$name" --arg image "$IMAGES/$name@$digest" '.[$name] = $image' <<< "$images")"
+          done
+          jq -c '{ initial_images: . }' <<< "$images" > images.tfvars.json
+          cat images.tfvars.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: image-digests-${{ github.sha }}
+          path: images.tfvars.json
+          if-no-files-found: error
+          retention-days: 90

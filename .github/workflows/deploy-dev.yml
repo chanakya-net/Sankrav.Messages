@@ -1,6 +1,6 @@
 name: Deploy Messages Dev
 
-# After every validated merge to main: build the images, then ask for approval twice.
+# After every validated merge to main: take the images that build.yml published, then ask for approval twice.
 #   1. Infrastructure change   containers, identities and access. Skipped when nothing changed.
 #   2. Application deployment  database migration and new images. Never starts before step 1 is done.
 # Start it by hand to deploy the newest validated main commit again.
@@ -58,61 +58,13 @@ jobs:
               echo "::error::$environment must require a reviewer without an administrator bypass. Nothing will be deployed."; exit 1; }
           done
           .github/scripts/require-newest-commit.sh
-      - name: List the services to build
+      - name: List the services
         id: services
         run: python3 scripts/infra/pipeline.py services
 
-  images:
-    name: Build ${{ matrix.service.name }}
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      matrix:
-        service: ${{ fromJSON(needs.prepare.outputs.services) }}
-    env:
-      IMAGE_NAME: ${{ matrix.service.name }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ env.COMMIT }}
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-      - name: Build the image
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-        with:
-          context: .
-          file: ${{ matrix.service.dockerfile }}
-          platforms: linux/amd64
-          load: true
-          provenance: false
-          tags: ${{ env.IMAGES }}/${{ matrix.service.name }}:${{ env.COMMIT }}
-          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          cache-from: type=gha,scope=${{ matrix.service.name }}
-      - name: Block fixable vulnerabilities
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: image
-          image-ref: ${{ env.IMAGES }}/${{ matrix.service.name }}:${{ env.COMMIT }}
-          format: table
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-      - name: Publish the image
-        env:
-          REGISTRY_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$REGISTRY_TOKEN"
-          trap 'docker logout ghcr.io' EXIT
-          docker push "$IMAGES/$IMAGE_NAME:$COMMIT"
-
   release:
     name: Describe the application release
-    needs: [prepare, images]
+    needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

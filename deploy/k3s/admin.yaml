@@ -1,0 +1,290 @@
+# The dashboard, the address for Meta and the address for Identity. The router sends each request to one of the two apps in this pod.
+# Two copies are safe: the database gives each piece of work to one of them.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: admin
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      platform.sankrav.com/app: admin
+  template:
+    metadata:
+      labels:
+        platform.sankrav.com/app: admin
+      # Every release starts new pods, because a running one can need a day to see login keys that were added.
+      annotations:
+        platform.sankrav.com/started: "${STARTED}"
+    spec:
+      serviceAccountName: admin
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 1654
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # With an empty folder the app would create new keys, and what the old ones protected could never be read again.
+        - name: keys
+          image: docker.io/nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+          command: [sh, -c, "ls /keys/key-*.xml > /dev/null || { echo 'The login keys are missing. See deploy/k3s/README.md.'; exit 1; }"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: keys, mountPath: /keys, readOnly: true }
+      containers:
+        - name: admin
+          image: ${ADMIN_IMAGE}
+          env:
+            - { name: AZURE_AUTHORITY_HOST, value: "https://login.microsoftonline.com/" }
+            - { name: AZURE_CLIENT_ID, value: 4cb7874c-fdd1-4d07-8ee0-b34ee84e5911 }
+            - { name: AZURE_FEDERATED_TOKEN_FILE, value: /var/run/secrets/azure/token }
+            - { name: AZURE_TENANT_ID, value: "${AZURE_TENANT_ID}" }
+            - { name: ASPNETCORE_ENVIRONMENT, value: Production }
+            - { name: ASPNETCORE_Kestrel__Certificates__Default__KeyPath, value: /identity/local-tls-key }
+            - { name: ASPNETCORE_Kestrel__Certificates__Default__Path, value: /identity/local-tls-cert }
+            - { name: ASPNETCORE_URLS, value: "https://127.0.0.1:8443;https://127.0.0.1:5187" }
+            - { name: Admin__KeyDirectory, value: /keys }
+            - name: Applications__VaultKey
+              value: "https://kv-sankrav-msg-dev.vault.azure.net/keys/application-keys/1705f870ef0847c4927f960664cc15d2"
+            - { name: DOTNET_ENVIRONMENT, value: Production }
+            - { name: Database__Database, value: sankrav_messaging }
+            - { name: Database__Host, value: psql-sankrav-common-dev.postgres.database.azure.com }
+            - { name: Database__ManagedIdentityClientId, value: 4cb7874c-fdd1-4d07-8ee0-b34ee84e5911 }
+            - { name: Database__MaxPoolSize, value: "6" }
+            - { name: Database__Port, value: "5432" }
+            - { name: Database__UseEntraAuth, value: "true" }
+            - { name: Database__Username, value: messaging_admin }
+            - { name: MessageBridge__Topology__Durable, value: "true" }
+            - { name: MessageBridge__Topology__EnvironmentPrefix, value: dev }
+            - { name: MessageBridge__WhatsApp__DevApplications__0, value: retail }
+            - { name: MessageBridge__WhatsApp__DevApplications__1, value: sankrav-garage }
+            - { name: MessageBridge__WhatsApp__DigestKeyEnvironmentVariable, value: MB_DIGEST }
+            - { name: MessageBridge__WhatsApp__GraphVersion, value: v25.0 }
+            - { name: MessageBridge__WhatsApp__Mode, value: MetaDev }
+            - { name: MessageBridge__WhatsApp__TokenEnvironmentVariable, value: MB_META_TOKEN }
+            - { name: OperatorAccess__IssuanceEnabled, value: "false" }
+            - { name: OperatorAccess__RedemptionEnabled, value: "false" }
+            - { name: OperatorIdentity__ClientCertificate, value: /identity/workload-cert }
+            - { name: OperatorIdentity__ClientId, value: messages-dev-web-dev }
+            - { name: OperatorIdentity__ClientPrivateKey, value: /identity/workload-key }
+            - { name: OperatorIdentity__Issuer, value: "https://identity.sankrav.com" }
+            - { name: OperatorIdentity__Mode, value: Publisher }
+            - { name: OperatorIdentity__Product, value: messages-dev }
+            - { name: OperatorIdentity__PublicOrigin, value: "https://messages.sankrav.com" }
+            - { name: OperatorIdentity__Publisher, value: "https://identity-publisher.sankrav.com" }
+            - { name: OperatorIdentity__ReceiverOrigin, value: "https://messages-receiver.sankrav.com" }
+            - { name: OperatorIdentity__ReceiverPort, value: "5187" }
+            - { name: OperatorIdentity__ReportApplication, value: "true" }
+            - { name: OperatorIdentity__Workload, value: messages-dev-admin }
+            - { name: Utility__Environment, value: dev }
+            - { name: Utility__ProviderWrites, value: "true" }
+            - { name: Utility__Rules__ConsentDays, value: "36500" }
+            - { name: Utility__Rules__ConsentUntilEndDate, value: "true" }
+            - { name: Utility__Rules__Enabled, value: "true" }
+            - { name: Utility__Rules__Notice, value: sankrav-whatsapp-dev-v1 }
+            - { name: Utility__Rules__RecipientPerMinute, value: "1" }
+            - { name: Utility__Rules__SenderPerSecond, value: "1" }
+            - name: MB_DIGEST
+              valueFrom:
+                secretKeyRef: { name: admin, key: sender-digest }
+            - name: MB_META_TOKEN
+              valueFrom:
+                secretKeyRef: { name: admin, key: meta-access-token }
+            - name: MessageBridge__WhatsApp__PhoneNumberId
+              valueFrom:
+                secretKeyRef: { name: admin, key: meta-phone-id }
+            - name: MessageBridge__WhatsApp__WabaId
+              valueFrom:
+                secretKeyRef: { name: admin, key: meta-waba-id }
+            - name: Utility__MetaAppId
+              valueFrom:
+                secretKeyRef: { name: admin, key: meta-app-id }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: azure, mountPath: /var/run/secrets/azure, readOnly: true }
+            - { name: identity, mountPath: /identity, readOnly: true }
+            - { name: keys, mountPath: /keys }
+        - name: webhooks
+          image: ${WEBHOOKS_IMAGE}
+          env:
+            - { name: AZURE_AUTHORITY_HOST, value: "https://login.microsoftonline.com/" }
+            - { name: AZURE_CLIENT_ID, value: 4cb7874c-fdd1-4d07-8ee0-b34ee84e5911 }
+            - { name: AZURE_FEDERATED_TOKEN_FILE, value: /var/run/secrets/azure/token }
+            - { name: AZURE_TENANT_ID, value: "${AZURE_TENANT_ID}" }
+            - { name: ASPNETCORE_ENVIRONMENT, value: Production }
+            - { name: ASPNETCORE_URLS, value: "http://127.0.0.1:8090;http://0.0.0.0:8091" }
+            - name: Applications__VaultKey
+              value: "https://kv-sankrav-msg-dev.vault.azure.net/keys/application-keys/1705f870ef0847c4927f960664cc15d2"
+            - { name: DOTNET_ENVIRONMENT, value: Production }
+            - { name: Database__Database, value: sankrav_messaging }
+            - { name: Database__Host, value: psql-sankrav-common-dev.postgres.database.azure.com }
+            - { name: Database__ManagedIdentityClientId, value: 4cb7874c-fdd1-4d07-8ee0-b34ee84e5911 }
+            - { name: Database__MaxPoolSize, value: "3" }
+            - { name: Database__Port, value: "5432" }
+            - { name: Database__UseEntraAuth, value: "true" }
+            - { name: Database__Username, value: messaging_admin }
+            - { name: MessageBridge__Topology__Durable, value: "true" }
+            - { name: MessageBridge__Topology__EnvironmentPrefix, value: dev }
+            - { name: MessageBridge__WhatsApp__DevApplications__0, value: retail }
+            - { name: MessageBridge__WhatsApp__DevApplications__1, value: sankrav-garage }
+            - { name: MessageBridge__WhatsApp__DigestKeyEnvironmentVariable, value: MB_DIGEST }
+            - { name: MessageBridge__WhatsApp__GraphVersion, value: v25.0 }
+            - { name: MessageBridge__WhatsApp__Mode, value: MetaDev }
+            - { name: MessageBridge__WhatsApp__TokenEnvironmentVariable, value: MB_META_TOKEN }
+            - { name: Utility__Environment, value: dev }
+            - { name: Utility__ProviderWrites, value: "false" }
+            - { name: Utility__Rules__ConsentDays, value: "36500" }
+            - { name: Utility__Rules__ConsentUntilEndDate, value: "true" }
+            - { name: Utility__Rules__Enabled, value: "true" }
+            - { name: Utility__Rules__Notice, value: sankrav-whatsapp-dev-v1 }
+            - { name: Utility__Rules__RecipientPerMinute, value: "1" }
+            - { name: Utility__Rules__SenderPerSecond, value: "1" }
+            - { name: Webhook__ProbePort, value: "8091" }
+            - { name: Webhook__TrustedProxies__0, value: 127.0.0.1 }
+            - name: MB_DIGEST
+              valueFrom:
+                secretKeyRef: { name: admin, key: sender-digest }
+            - name: MessageBridge__WhatsApp__PhoneNumberId
+              valueFrom:
+                secretKeyRef: { name: admin, key: meta-phone-id }
+            - name: MessageBridge__WhatsApp__WabaId
+              valueFrom:
+                secretKeyRef: { name: admin, key: meta-waba-id }
+            - name: Webhook__Secret
+              valueFrom:
+                secretKeyRef: { name: admin, key: meta-webhook-secret }
+            - name: Webhook__Token
+              valueFrom:
+                secretKeyRef: { name: admin, key: meta-webhook-verify }
+          resources:
+            requests: { cpu: 50m, memory: 192Mi }
+            limits: { cpu: 250m, memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 8091 }
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 4
+          volumeMounts:
+            - { name: azure, mountPath: /var/run/secrets/azure, readOnly: true }
+        - name: router
+          image: docker.io/nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+          command: [sh, -ec]
+          args:
+            - |
+              cat > /tmp/nginx.conf << 'EOF'
+              pid /tmp/nginx.pid;
+              worker_processes 1;
+              events { worker_connections 512; }
+              http {
+                access_log off;
+                error_log /dev/stderr crit;
+                server_tokens off;
+                client_max_body_size 12m;
+                client_body_temp_path /tmp/body;
+                proxy_temp_path /tmp/proxy;
+                fastcgi_temp_path /tmp/fastcgi;
+                scgi_temp_path /tmp/scgi;
+                uwsgi_temp_path /tmp/uwsgi;
+                proxy_http_version 1.1;
+                proxy_ssl_server_name on;
+                proxy_ssl_name localhost;
+                proxy_ssl_verify on;
+                proxy_ssl_trusted_certificate /trust/local-tls-cert;
+                proxy_set_header Host $host;
+                proxy_set_header Connection "";
+                proxy_set_header Forwarded "";
+                proxy_set_header X-Forwarded-Host $host;
+                proxy_set_header X-Forwarded-Proto https;
+                # Only Traefik reaches this pod. It throws away what a visitor sends and puts the one real address here.
+                proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+                server {
+                  listen 8080 default_server;
+                  server_name _;
+                  return 404;
+                }
+                server {
+                  listen 8080;
+                  server_name messages.sankrav.com;
+                  location ~* ^/internal { return 404; }
+                  location = /webhooks/whatsapp {
+                    if ($request_method !~ ^(GET|POST)$) { return 405; }
+                    client_max_body_size 1m;
+                    proxy_pass http://127.0.0.1:8090/webhooks/whatsapp;
+                  }
+                  location / { proxy_pass https://127.0.0.1:8443; }
+                }
+                server {
+                  listen 8080;
+                  server_name messages-receiver.sankrav.com;
+                  client_max_body_size 1m;
+                  location ~ ^/internal/identity/(events|backchannel-logout)$ {
+                    if ($request_method !~ ^(POST|HEAD)$) { return 405; }
+                    proxy_pass https://127.0.0.1:5187;
+                  }
+                  location / { return 404; }
+                }
+              }
+              EOF
+              exec nginx -c /tmp/nginx.conf -g 'daemon off;'
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 250m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          # It asks Admin through the router, and so also the database.
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 8080, httpHeaders: [{ name: Host, value: messages.sankrav.com }] }
+            periodSeconds: 15
+            timeoutSeconds: 6
+            failureThreshold: 5
+          volumeMounts:
+            - { name: trust, mountPath: /trust, readOnly: true }
+      volumes:
+        - name: azure
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: api://AzureADTokenExchange
+                  expirationSeconds: 3600
+                  path: token
+        - name: identity
+          secret:
+            secretName: admin
+            defaultMode: 0440
+            items:
+              - { key: local-tls-cert, path: local-tls-cert }
+              - { key: local-tls-key, path: local-tls-key }
+              - { key: workload-cert, path: workload-cert }
+              - { key: workload-key, path: workload-key }
+        - name: keys
+          persistentVolumeClaim:
+            claimName: admin
+        - name: trust
+          secret:
+            secretName: admin
+            items:
+              - { key: local-tls-cert, path: local-tls-cert }

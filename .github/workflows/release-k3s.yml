@@ -1,0 +1,147 @@
+name: Release Messages on k3s
+
+# Changes the apps of Messages on the cluster, after approval on the "dev-k3s" environment. RabbitMQ needs the approval of
+# "dev-k3s-broker" instead: each of the two can change only its own namespace. They must never get an Azure identity. The cluster signs
+# in only a workflow with this file name.
+# First run the migration of the same commit with Deploy Platform Dev in Sankrav.Identity. To put an earlier version back, start this with
+# its commit.
+on:
+  workflow_dispatch:
+    inputs:
+      change:
+        description: RabbitMQ and Worker are started and stopped on their own, because they must never run on two hostings
+        type: choice
+        options: [release, start-worker, stop-worker, stop-all, start-rabbitmq, restore-rabbitmq, stop-rabbitmq]
+        default: release
+      commit:
+        description: Not for a stop. The full ID of the main commit whose tested images should run
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-k3s
+  cancel-in-progress: false
+
+env:
+  COMMIT: ${{ inputs.commit }}
+  GATE: ${{ endsWith(inputs.change, '-rabbitmq') && 'dev-k3s-broker' || 'dev-k3s' }}
+
+jobs:
+  prepare:
+    name: Prepare the release
+    # Stays off until the owner has set the variable, which happens after the approval gate exists.
+    if: vars.K3S_RELEASES == 'on' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      images: ${{ steps.find.outputs.images }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Confirm the approval gate
+        run: |
+          set -euo pipefail
+          # GitHub silently creates a missing environment without any protection, so check before relying on it.
+          gate=$(gh api "repos/$GITHUB_REPOSITORY/environments/$GATE" --jq 'any(.protection_rules[]; .type == "required_reviewers")')
+          if [[ "$gate" != true ]]; then
+            echo "::error::The $GATE environment has no required reviewer. Nothing will be deployed."
+            exit 1
+          fi
+
+      - name: Show the approver what to check first
+        env:
+          CHANGE: ${{ inputs.change }}
+        run: |
+          set -euo pipefail
+          # A stop always runs the script of main. Another commit could hold a script that nobody reviewed.
+          if [[ "$CHANGE" == stop-* && -n "$COMMIT" ]]; then
+            echo "::error::Leave the commit empty to stop something."
+            exit 1
+          fi
+          case "$CHANGE" in
+            start-worker) echo "**It starts to send.** Approve only if the old Worker has no running copy and \"move.sh hand-over\"" \
+              "succeeded. Without that, it refuses to start. See deploy/k3s/README.md." ;;
+            start-rabbitmq) echo "RabbitMQ starts with the files that are on the cluster, or changes. See deploy/k3s/README.md." ;;
+            restore-rabbitmq) echo "RabbitMQ starts from its newest daily export, **without messages**. See deploy/k3s/README.md." ;;
+            stop-worker) echo "This stops Worker on the cluster. Messages wait in RabbitMQ until a Worker runs again." ;;
+            stop-rabbitmq) echo "This stops RabbitMQ on the cluster. Approve only if Worker is stopped. Messages stay in its folder." ;;
+            stop-all) echo "This stops Worker and Admin on the cluster. Approve only if they run elsewhere or may be down." ;;
+          esac >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Find the images and show them to the approver
+        id: find
+        if: ${{ !startsWith(inputs.change, 'stop-') }}
+        run: |
+          set -euo pipefail
+          build=$(deploy/k3s/find-images.sh "$GITHUB_REPOSITORY" "$COMMIT")
+          {
+            echo "### Release commit \`$COMMIT\`"
+            jq -r '.images | del(.migrate)[] | "- `\(.)`"' <<< "$build"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # GitHub drops an output that contains any line of a secret, which can be as short as "}". So no plain JSON.
+          echo "images=$(jq -ce .images <<< "$build" | base64 -w0)" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: Release after approval
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ endsWith(inputs.change, '-rabbitmq') && 'dev-k3s-broker' || 'dev-k3s' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      KUBECONFIG: ${{ github.workspace }}/kubeconfig
+    steps:
+      # The settings belong to the images, so both come from the same commit. The history shows whether its migration ran.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ !startsWith(inputs.change, 'stop-') && inputs.commit || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install kubectl
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 3 -o kubectl https://dl.k8s.io/release/v1.37.4/bin/linux/amd64/kubectl
+          sha256sum --check --quiet << 'EOF'
+          dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8  kubectl
+          EOF
+          sudo install kubectl /usr/local/bin/
+
+      - name: Sign in to the cluster
+        env:
+          API_URL: ${{ vars.K3S_API_URL }}
+          CA_CERT: ${{ vars.K3S_CA_CERT }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$CA_CERT" > "$RUNNER_TEMP/ca.crt"
+          kubectl config set-cluster platform --server="$API_URL" --certificate-authority="$RUNNER_TEMP/ca.crt" --embed-certs
+          kubectl config set-credentials github --exec-api-version=client.authentication.k8s.io/v1 \
+            --exec-interactive-mode=Never --exec-command="$GITHUB_WORKSPACE/deploy/k3s/github-token.sh"
+          kubectl config set-context platform --cluster=platform --user=github
+          kubectl config use-context platform
+          kubectl auth whoami
+
+      - name: Change the apps
+        env:
+          CHANGE: ${{ inputs.change }}
+          API_URL: ${{ vars.K3S_API_URL }}
+          # From the environment. The variable of the repository with this name belongs to another tenant.
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          IMAGES_BASE64: ${{ needs.prepare.outputs.images }}
+        run: |
+          set -euo pipefail
+          IMAGES=$(base64 --decode <<< "$IMAGES_BASE64")
+          export IMAGES
+          deploy/k3s/release.sh "$CHANGE"

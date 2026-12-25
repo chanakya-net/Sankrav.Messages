@@ -1,0 +1,251 @@
+# The broker, and the agent that creates and removes the broker accounts of the products for Worker. Only one broker may ever run with
+# these messages, so release.sh starts it only after an approved "start-rabbitmq". Its folder holds:
+#   data/      everything of RabbitMQ, also the waiting messages
+#   agent/     the agent's ledger. It keeps removed accounts from ever coming back
+#   backup/    a daily export of accounts, permissions, queues and the ledger, but not of messages
+#   arrived    move-files.sh brought data/ and agent/ completely, and they did not run here yet
+#   complete   data/ and agent/ have run here
+# Files that arrived or come from an export can be older than the database. So before their first start is over, all accounts of the
+# products are removed. Worker then creates exactly those that the database lists as active.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rabbitmq
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      platform.sankrav.com/app: rabbitmq
+  template:
+    metadata:
+      labels:
+        platform.sankrav.com/app: rabbitmq
+    spec:
+      serviceAccountName: rabbitmq
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # RabbitMQ stores its data under this name.
+      hostname: rabbitmq-dev
+      terminationGracePeriodSeconds: 100
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: files
+          image: docker.io/library/rabbitmq@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5
+          command: [sh, -ec]
+          args:
+            - |
+              umask 077
+              cp /etc/rabbitmq/conf.d/* /config/
+              cat > /config/90-sankrav.conf << 'EOF'
+              listeners.tcp = none
+              listeners.ssl.default = 5671
+              ssl_options.certfile = /certificate/tls.crt
+              ssl_options.keyfile = /certificate/tls.key
+              ssl_options.verify = verify_none
+              ssl_options.fail_if_no_peer_cert = false
+              ssl_options.versions.1 = tlsv1.3
+              ssl_options.versions.2 = tlsv1.2
+              management.tcp.ip = 127.0.0.1
+              management.ssl.ip = 127.0.0.1
+              management.ssl.port = 15671
+              management.ssl.certfile = /certificate/tls.crt
+              management.ssl.keyfile = /certificate/tls.key
+              management.ssl.verify = verify_none
+              management.ssl.fail_if_no_peer_cert = false
+              disk_free_limit.absolute = 1GB
+              vm_memory_high_watermark.absolute = 600MB
+              # The log of the queues stays in memory until it has this size, and RabbitMQ needs three times as much for it.
+              quorum_queue.wal_max_size_bytes = 134217728
+              EOF
+              # RabbitMQ and its commands must not create two different ones at the same moment.
+              if [ ! -e /home/.erlang.cookie ]; then
+                od -An -tx1 -N32 /dev/urandom | tr -d ' \n' > /home/.erlang.cookie
+                chmod 400 /home/.erlang.cookie
+              fi
+              cp /secrets/rabbitmq-agent-key /accounts/agent-key
+
+              fail() {
+                echo "$1 See deploy/k3s/README.md."
+                exit 1
+              }
+              if { [ -e /files/complete ] && { [ -z "$RESTORE" ] || [ "$RESTORE" = "$(cat /files/complete)" ]; }; } ||
+                { [ -e /files/arrived ] && [ -z "$RESTORE" ]; }; then
+                # RabbitMQ would silently start empty without one of them. The next container checks the ledger.
+                for folder in coordination quorum; do
+                  ls "/files/data/mnesia/rabbit@rabbitmq-dev/$folder/rabbit@rabbitmq-dev/"*.wal > /dev/null ||
+                    fail "Files of RabbitMQ are missing."
+                done
+                exit
+              fi
+              [ -n "$RESTORE" ] || fail "RabbitMQ has no complete files, and an empty one would lock out every product."
+              [ ! -e /files/data ] && [ ! -e /files/agent ] || fail "There are other files. An export never replaces them."
+              export=$(find /files/backup -mindepth 1 -maxdepth 1 -name '*Z' | sort | tail -n 1)
+              [ -n "$export" ] || fail "There is no export."
+              echo "Starting from $export, without messages."
+              mkdir /files/data /files/agent
+              cp "$export/registry.sqlite3" /files/agent/
+              printf '%s\n' 'definitions.import_backend = local_filesystem' "definitions.local.path = $export/definitions.json" \
+                > /config/95-export.conf
+          env:
+            - { name: RESTORE, value: "${RESTORE}" }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: accounts, mountPath: /accounts }
+            - { name: config, mountPath: /config }
+            - { name: files, mountPath: /files }
+            - { name: home, mountPath: /home }
+            - { name: secrets, mountPath: /secrets, readOnly: true }
+        - name: ledger
+          image: ${AGENT_IMAGE}
+          command: [python, ledger.py]
+          env:
+            - { name: STATE_DIRECTORY, value: /files/agent }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 100m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: files, mountPath: /files }
+      containers:
+        # It must stay the first one: Kubernetes starts the next container only after "postStart".
+        - name: rabbitmq
+          image: docker.io/library/rabbitmq@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5
+          env:
+            - { name: RABBITMQ_MNESIA_BASE, value: /files/data/mnesia }
+            - { name: RESTORE, value: "${RESTORE}" }
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - sh
+                  - -ec
+                  - |
+                    timeout 300 sh -c 'until rabbitmqctl -q await_startup --timeout 300; do sleep 1; done'
+                    if [ ! -e /files/complete ]; then
+                      accounts=$(rabbitmqctl -q list_users --no-table-headers)
+                      for user in $(echo "$accounts" | cut -f1 | grep -xE 'mb-[0-9a-f]{32}'); do
+                        rabbitmqctl -q delete_user "$user"
+                      done
+                      left=$(rabbitmqctl -q list_users --no-table-headers | cut -f1 | sort | tr '\n' ' ')
+                      [ "$left" = "mb-agent mb-controller sankrav-provisioner sankrav-worker " ]
+                    fi
+                    # Only the agent in this pod uses these two accounts, so each new pod gives them new passwords and nothing stores them.
+                    for user in sankrav-provisioner mb-agent; do
+                      [ -s "/accounts/$user" ] || od -An -tx1 -N32 /dev/urandom | tr -d ' \n' > "/accounts/$user"
+                      rabbitmqctl -q change_password "$user" < "/accounts/$user"
+                    done
+                    if [ ! -e /files/complete ]; then
+                      printf '%s' "$RESTORE" > /files/complete
+                      rm -f /files/arrived /etc/rabbitmq/conf.d/95-export.conf
+                    fi
+            preStop:
+              exec:
+                command: [rabbitmqctl, -q, stop_app]
+          resources:
+            requests: { cpu: 200m, memory: 512Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          # A renewed certificate needs no restart: RabbitMQ reads the files again after a few minutes.
+          startupProbe:
+            tcpSocket: { port: 5671 }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            tcpSocket: { port: 5671 }
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          readinessProbe:
+            tcpSocket: { port: 5671 }
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: accounts, mountPath: /accounts }
+            - { name: certificate, mountPath: /certificate, readOnly: true }
+            - { name: config, mountPath: /etc/rabbitmq/conf.d }
+            - { name: files, mountPath: /files }
+            - { name: home, mountPath: /var/lib/rabbitmq }
+        - name: agent
+          image: ${AGENT_IMAGE}
+          # The check comes before every start, also when only this container starts again.
+          command: [sh, -c, "python ledger.py && exec python provision.py"]
+          env:
+            - { name: CREDENTIALS_DIRECTORY, value: /accounts }
+            - { name: STATE_DIRECTORY, value: /files/agent }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 100m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          # Worker reaches RabbitMQ only when all of this pod is ready. The agent must have signed in with the real certificate and wait
+          # for work.
+          startupProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - |
+                  from provision import CONTROL, REQUEST, manage
+                  raise SystemExit(not manage("GET", f"queues/{CONTROL}/{REQUEST}").get("consumers"))
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 30
+          volumeMounts:
+            - { name: accounts, mountPath: /accounts, readOnly: true }
+            - { name: files, mountPath: /files }
+        - name: backup
+          image: ${AGENT_IMAGE}
+          command: [python, backup.py]
+          env:
+            - { name: CREDENTIALS_DIRECTORY, value: /accounts }
+            - { name: FILES_DIRECTORY, value: /files }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { cpu: 100m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: accounts, mountPath: /accounts, readOnly: true }
+            - { name: files, mountPath: /files }
+      volumes:
+        - name: accounts
+          emptyDir: { medium: Memory }
+        - name: certificate
+          secret:
+            secretName: rabbitmq-certificate
+        - name: config
+          emptyDir: {}
+        - name: files
+          persistentVolumeClaim:
+            claimName: rabbitmq
+        - name: home
+          emptyDir: {}
+        - name: secrets
+          secret:
+            secretName: rabbitmq
