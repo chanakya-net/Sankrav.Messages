@@ -23,13 +23,8 @@ run "roles_contain_only_required_resource_families" {
   command = plan
 
   assert {
-    condition     = toset(keys(azurerm_role_definition.operations)) == toset(["plan", "shared", "environment"])
-    error_message = "Planning, shared, and environment operations require distinct custom roles."
-  }
-
-  assert {
-    condition     = toset(azurerm_role_definition.operations["plan"].permissions[0].actions) == toset(["*/read"]) && length(azurerm_role_definition.operations["plan"].permissions[0].data_actions) == 0
-    error_message = "Planning role must be control-plane read-only."
+    condition     = toset(keys(azurerm_role_definition.operations)) == toset(["shared", "environment"])
+    error_message = "Only shared and environment roles are allowed."
   }
 
   assert {
@@ -56,8 +51,6 @@ run "assignments_are_environment_scoped" {
 
   assert {
     condition = toset(keys(azurerm_role_assignment.workflow)) == toset([
-      "plan-shared-control", "plan-dev-control", "plan-prod-control",
-      "plan-shared-state", "plan-dev-state", "plan-prod-state",
       "shared-control", "shared-state", "dev-control", "dev-state",
       "prod-control", "prod-state"
     ])
@@ -88,12 +81,10 @@ run "cross_environment_pairs_are_denied" {
 
   assert {
     condition = alltrue([
-      for forbidden in [
-        "shared-dev-control", "shared-prod-control", "dev-shared-control",
-        "dev-prod-control", "prod-shared-control", "prod-dev-control",
-        "shared-dev-state", "shared-prod-state", "dev-shared-state",
-        "dev-prod-state", "prod-shared-state", "prod-dev-state"
-      ] : !contains(keys(azurerm_role_assignment.workflow), forbidden)
+      for environment in ["shared", "dev", "prod"] :
+      local.role_assignments["${environment}-state"].principal_key == environment &&
+      local.role_assignments["${environment}-control"].principal_key == environment &&
+      azurerm_role_assignment.workflow["${environment}-state"].scope == "${azurerm_storage_account.state.id}/blobServices/default/containers/${environment}"
     ])
     error_message = "Cross-environment control-plane and state assignments are forbidden."
   }

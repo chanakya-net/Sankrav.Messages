@@ -18,16 +18,19 @@ variables {
   bootstrap_serial = "042"
 }
 
-run "creates_four_workflow_identities" {
+run "creates_only_environment_workflow_identities" {
   command = plan
 
   assert {
-    condition     = toset(keys(azurerm_user_assigned_identity.workflow)) == toset(["plan", "shared", "dev", "prod"])
-    error_message = "Plan, shared, dev, and prod workflows require separate identities."
+    condition     = toset(keys(azurerm_user_assigned_identity.workflow)) == toset(["shared", "dev", "prod"])
+    error_message = "Only shared, dev, and prod may have workflow identities."
   }
 
   assert {
-    condition     = azurerm_user_assigned_identity.workflow["plan"].name == "id-messagebridge-plan-cin-042" && azurerm_user_assigned_identity.workflow["prod"].name == "id-messagebridge-prod-cin-042"
+    condition = alltrue([
+      for environment, identity in azurerm_user_assigned_identity.workflow :
+      identity.name == "id-messagebridge-${environment}-cin-042"
+    ])
     error_message = "Identity names must be deterministic and environment-specific."
   }
 }
@@ -41,8 +44,8 @@ run "federation_is_exactly_scoped" {
   }
 
   assert {
-    condition     = azurerm_federated_identity_credential.workflow["plan"].subject == "repo:chanakya-net/whatsapp-messaging:pull_request"
-    error_message = "The read-only plan identity must trust pull requests only."
+    condition     = toset(keys(azurerm_federated_identity_credential.workflow)) == toset(["shared", "dev", "prod"])
+    error_message = "Only environment credentials are allowed."
   }
 
   assert {
@@ -54,7 +57,7 @@ run "federation_is_exactly_scoped" {
   }
 
   assert {
-    condition     = length([for credential in values(azurerm_federated_identity_credential.workflow) : credential.subject if strcontains(credential.subject, "ref:") || strcontains(credential.subject, "*")]) == 0
-    error_message = "Branch and wildcard federated subjects are forbidden."
+    condition     = length([for credential in values(azurerm_federated_identity_credential.workflow) : credential.subject if strcontains(credential.subject, "pull_request") || strcontains(credential.subject, "ref:") || strcontains(credential.subject, "*")]) == 0
+    error_message = "Pull request, branch and wildcard federated subjects are forbidden."
   }
 }
