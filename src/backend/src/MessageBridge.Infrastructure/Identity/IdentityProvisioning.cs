@@ -98,7 +98,8 @@ public sealed partial class IdentityProvisioning(
         var gapSince = await db.Set<IdentityStream>().Where(s => s.Scope == Scope && s.Uncertain)
             .Select(s => s.GapSince).MinAsync(ct);
         await output.WriteLineAsync(FormattableString.Invariant(
-            $"Signals pending: {signals}; parked: {parked}; terminations: {terms}; gaps: {gaps}; quarantined streams: {quarantined}"));
+            $"Signals pending: {signals}; terminations pending: {terms}; gaps: {gaps}; quarantined streams: {quarantined}"));
+        await output.WriteLineAsync(FormattableString.Invariant($"Signals parked: {parked}"));
         await output.WriteLineAsync(FormattableString.Invariant(
             $"Positions known only from snapshots: {replay}; deletion reviews pending: {review}"));
         await output.WriteLineAsync(FormattableString.Invariant($"Oldest pending signal: {oldest:O}; oldest gap: {gapSince:O}"));
