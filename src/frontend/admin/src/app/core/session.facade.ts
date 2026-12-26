@@ -72,10 +72,11 @@ export class SessionFacade {
     if (location.pathname === '/sign-in' && query.has('error')) {
       clearAttempt();
       history.replaceState(history.state, '', '/sign-in');
-      const message = query.get('error') === 'mfa_enrollment'
+      const mfaEnrollment = query.get('error') === 'mfa_enrollment';
+      const message = mfaEnrollment
         ? 'Enroll an authenticator in Sankrav Account before signing in to Sankrav Messages.'
         : 'Sign-in could not be completed. Continue again.';
-      await this.state.login(message + ' If you were joining, reopen your invitation email.');
+      await this.state.login(message + ' If you were joining, reopen your invitation email.', mfaEnrollment);
       return;
     }
     clearAttempt();
