@@ -308,6 +308,7 @@ jobs:
       - name: Validate build image contracts
         run: |
           ruby .github/scripts/check-pr-state.rb
+          bash .github/scripts/tests/infra-plan-workflow-contract.test.sh
           docker compose -f src/docker/docker-compose.yml config --quiet
           bash .github/scripts/tests/metatest-compose.test.sh
           bash .github/scripts/tests/validation-image-jobs-contract.test.sh
