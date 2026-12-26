@@ -305,6 +305,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Keep PR validation offline
+        if: github.event_name == 'pull_request'
+        run: |
+          ruby .github/scripts/check-pr-state.rb
+          bash .github/scripts/tests/pr-state.test.sh
       - name: Validate build image contracts
         run: |
           docker compose -f src/docker/docker-compose.yml config --quiet
@@ -343,6 +348,14 @@ jobs:
           tofu -chdir=.tofu/bootstrap/cluster test
           tofu -chdir=.tofu/envs/dev/messaging test
           tofu -chdir=.tofu/modules/dev-foundation test
+      - name: Verify legacy bootstrap trust offline
+        if: github.event_name == 'pull_request'
+        run: |
+          tofu -chdir=.tofu/bootstrap fmt -check
+          tofu -chdir=.tofu/bootstrap init -backend=false -lockfile=readonly
+          tofu -chdir=.tofu/bootstrap validate
+          tofu -chdir=.tofu/bootstrap test
+          bash .tofu/bootstrap/tests/bootstrap-driver.test.sh
 
   worker-image:
     name: Worker image contract

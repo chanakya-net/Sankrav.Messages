@@ -1,9 +1,5 @@
 locals {
   role_definitions = {
-    plan = {
-      description = "Read-only plan access to MessageBridge environment resources."
-      actions     = ["*/read"]
-    }
     shared = {
       description = "Manage MessageBridge shared database, network, observability, registry, identity, and vault control planes."
       actions = [

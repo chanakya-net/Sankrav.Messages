@@ -178,10 +178,10 @@ validate_output_contract() {
     keys == ["custom_roles","location","resource_groups","state_backends","storage_account_id","workflow_identities","workflow_role_assignments"] and
     (.resource_groups.value | keys) == ["bootstrap","dev","prod","shared"] and
     (.state_backends.value | keys) == ["bootstrap","dev","prod","shared"] and
-    (.workflow_identities.value | keys) == ["dev","plan","prod","shared"] and
+    (.workflow_identities.value | keys) == ["dev","prod","shared"] and
     ([.location.value,
       .resource_groups.value.shared.name, .resource_groups.value.dev.name, .resource_groups.value.prod.name,
-      .workflow_identities.value.plan.client_id, .workflow_identities.value.shared.client_id,
+      .workflow_identities.value.shared.client_id,
       .workflow_identities.value.dev.client_id, .workflow_identities.value.prod.client_id,
       .state_backends.value[].resource_group_name, .state_backends.value[].storage_account_name,
       .state_backends.value[].container_name, .state_backends.value[].key] | all(type == "string" and length > 0)) and
@@ -194,7 +194,6 @@ github_variable_rows() {
   printf 'AZURE_TENANT_ID\t%s\nAZURE_SUBSCRIPTION_ID\t%s\n' "$AZURE_TENANT_ID" "$AZURE_SUBSCRIPTION_ID"
   jq -r '. as $data |
     [["AZURE_LOCATION",.location.value],
-     ["AZURE_CLIENT_ID_PLAN",.workflow_identities.value.plan.client_id],
      ["AZURE_CLIENT_ID_SHARED",.workflow_identities.value.shared.client_id],
      ["AZURE_CLIENT_ID_DEV",.workflow_identities.value.dev.client_id],
      ["AZURE_CLIENT_ID_PROD",.workflow_identities.value.prod.client_id],
@@ -252,7 +251,6 @@ verify_bootstrap() {
   tofu -chdir="$BOOTSTRAP_DIR" validate
   tofu -chdir="$BOOTSTRAP_DIR" test
   bash "$BOOTSTRAP_DIR/tests/bootstrap-driver.test.sh"
-  bash "$BOOTSTRAP_DIR/tests/oidc-smoke-workflow.test.sh"
   if grep -REn --include='*.tf' '(client_secret|application_password|storage_account_key|connection_string)' "$BOOTSTRAP_DIR"; then
     fail "secret-bearing OpenTofu field detected"
   fi

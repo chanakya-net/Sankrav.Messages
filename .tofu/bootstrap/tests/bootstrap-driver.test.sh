@@ -176,7 +176,7 @@ write_output_fixture() {
   "resource_groups":{"value":{"bootstrap":{"id":"b","name":"rg-messagebridge-bootstrap-centralindia-042"},"shared":{"id":"s","name":"rg-messagebridge-shared-centralindia-042"},"dev":{"id":"d","name":"rg-messagebridge-dev-centralindia-042"},"prod":{"id":"p","name":"rg-messagebridge-prod-centralindia-042"}}},
   "state_backends":{"value":{"bootstrap":{"resource_group_name":"rg-messagebridge-bootstrap-centralindia-042","storage_account_name":"messagebridgetfstate042","container_name":"bootstrap","key":"messagebridge/bootstrap.tfstate","use_azuread_auth":true},"shared":{"resource_group_name":"rg-messagebridge-bootstrap-centralindia-042","storage_account_name":"messagebridgetfstate042","container_name":"shared","key":"messagebridge/shared.tfstate","use_azuread_auth":true},"dev":{"resource_group_name":"rg-messagebridge-bootstrap-centralindia-042","storage_account_name":"messagebridgetfstate042","container_name":"dev","key":"messagebridge/dev.tfstate","use_azuread_auth":true},"prod":{"resource_group_name":"rg-messagebridge-bootstrap-centralindia-042","storage_account_name":"messagebridgetfstate042","container_name":"prod","key":"messagebridge/prod.tfstate","use_azuread_auth":true}}},
   "storage_account_id":{"value":"/subscriptions/example/storage"},
-  "workflow_identities":{"value":{"plan":{"client_id":"00000000-0000-4000-8000-000000000010","principal_id":"x","resource_id":"x"},"shared":{"client_id":"00000000-0000-4000-8000-000000000011","principal_id":"x","resource_id":"x"},"dev":{"client_id":"00000000-0000-4000-8000-000000000012","principal_id":"x","resource_id":"x"},"prod":{"client_id":"00000000-0000-4000-8000-000000000013","principal_id":"x","resource_id":"x"}}},
+  "workflow_identities":{"value":{"shared":{"client_id":"00000000-0000-4000-8000-000000000011","principal_id":"x","resource_id":"x"},"dev":{"client_id":"00000000-0000-4000-8000-000000000012","principal_id":"x","resource_id":"x"},"prod":{"client_id":"00000000-0000-4000-8000-000000000013","principal_id":"x","resource_id":"x"}}},
   "custom_roles":{"value":{}},
   "workflow_role_assignments":{"value":{}}
 }
@@ -274,6 +274,7 @@ configure_github() {
   assert_not_contains "$CALL_LOG" "gh repo view --repo"
   assert_contains "$CALL_LOG" "role assignment create"
   assert_count "$CALL_LOG" "role assignment create" 1
+  assert_not_contains "$CALL_LOG" "AZURE_CLIENT_ID_PLAN"
   assert_contains "$CALL_LOG" "gh variable set AZURE_CLIENT_ID_PROD"
   assert_contains "$CALL_LOG" "gh variable set TOFU_STATE_KEY_DEV"
   assert_not_contains "$CALL_LOG" "gh secret"
