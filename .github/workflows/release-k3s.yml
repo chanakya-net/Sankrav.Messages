@@ -1,21 +1,27 @@
-name: Release Messages on k3s
+name: Release Messages
+run-name: ${{ inputs.change }}
 
-# Changes the apps of Messages on the cluster, after approval on the "dev-k3s" environment. RabbitMQ needs the approval of
-# "dev-k3s-broker" instead: each of the two can change only its own namespace. They must never get an Azure identity. The cluster signs
-# in only a workflow with this file name.
-# First run the migration of the same commit with Deploy Platform Dev in Sankrav.Identity. To put an earlier version back, start this with
-# its commit.
+# Releases Messages or puts the previous version back, after approval on the "dev-k3s" environment. RabbitMQ needs the approval of
+# "dev-k3s-broker" instead: each of the two can change only its own namespace. They must never get an
+# Azure identity: this job may only change these apps and start the database update of Messages. The cluster signs in only a workflow
+# with this file name.
 on:
   workflow_dispatch:
     inputs:
       change:
-        description: RabbitMQ and Worker are started and stopped on their own. Stop Worker before RabbitMQ
+        description: What to do
         type: choice
-        options: [release, start-worker, stop-worker, stop-all, start-rabbitmq, restore-rabbitmq, stop-rabbitmq]
-        default: release
-      commit:
-        description: Not for a stop. The full ID of the main commit whose tested images should run
-        type: string
+        options:
+          - Release newest version
+          - Roll back to previous version
+          - Maintenance - stop everything
+          - Maintenance - start again
+          - Maintenance - stop Worker
+          - Maintenance - start Worker
+          - Maintenance - start or update RabbitMQ
+          - Maintenance - stop RabbitMQ
+          - Maintenance - restore RabbitMQ from its export
+        default: Release newest version
 
 permissions:
   contents: read
@@ -25,26 +31,32 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  COMMIT: ${{ inputs.commit }}
-  GATE: ${{ endsWith(inputs.change, '-rabbitmq') && 'dev-k3s-broker' || 'dev-k3s' }}
+  GATE: ${{ contains(inputs.change, 'RabbitMQ') && 'dev-k3s-broker' || 'dev-k3s' }}
 
 jobs:
   prepare:
-    name: Prepare the release
+    name: Show what will change
     # Stays off until the owner has set the variable, which happens after the approval gate exists.
     if: vars.K3S_RELEASES == 'on' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # It can wait for the newest build.
+    timeout-minutes: 100
     permissions:
       actions: read
       contents: read
     outputs:
+      command: ${{ steps.choice.outputs.command }}
+      commit: ${{ steps.find.outputs.commit }}
       images: ${{ steps.find.outputs.images }}
+      version: ${{ steps.find.outputs.version }}
+      expected: ${{ steps.find.outputs.expected }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
+      # The history tells what is new since the last release.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Confirm the approval gate
@@ -57,56 +69,76 @@ jobs:
             exit 1
           fi
 
-      - name: Show the approver what to check first
+      - name: Read the choice
+        id: choice
         env:
           CHANGE: ${{ inputs.change }}
         run: |
           set -euo pipefail
-          # A stop always runs the script of main. Another commit could hold a script that nobody reviewed.
-          if [[ "$CHANGE" == stop-* && -n "$COMMIT" ]]; then
-            echo "::error::Leave the commit empty to stop something."
-            exit 1
-          fi
+          note=""
           case "$CHANGE" in
-            start-worker) echo "**It starts to send.** Approve only if RabbitMQ runs with the messages that you expect." \
-              "See deploy/k3s/README.md." ;;
-            start-rabbitmq) echo "RabbitMQ starts with its files, or changes. See deploy/k3s/README.md." ;;
-            restore-rabbitmq) echo "RabbitMQ starts from its newest daily export, **without messages**. See deploy/k3s/README.md." ;;
-            stop-worker) echo "This stops Worker. Messages wait in RabbitMQ until a Worker runs again." ;;
-            stop-rabbitmq) echo "This stops RabbitMQ. Approve only if Worker is stopped. Messages stay in its folder." ;;
-            stop-all) echo "This stops Worker and Admin. The dashboard, Meta's callbacks and Identity's events are down until" \
-              "the next release." ;;
-          esac >> "$GITHUB_STEP_SUMMARY"
+            "Release newest version") command=release ;;
+            "Roll back to previous version") command=roll-back ;;
+            "Maintenance - stop everything")
+              command=stop-all
+              note="This stops Worker and Admin. The dashboard, Meta's callbacks and Identity's events are down until you start them again."
+              ;;
+            "Maintenance - start again")
+              command=start
+              note="This starts the version that ran last, without Worker."
+              ;;
+            "Maintenance - stop Worker")
+              command=stop-worker
+              note="This stops Worker. Messages wait in RabbitMQ until it runs again."
+              ;;
+            "Maintenance - start Worker")
+              command=start-worker
+              note="**It starts to send.** Approve only if RabbitMQ runs with the messages that you expect. See deploy/k3s/README.md."
+              ;;
+            "Maintenance - start or update RabbitMQ")
+              command=start-rabbitmq
+              note="RabbitMQ starts with its files, or changes. See deploy/k3s/README.md."
+              ;;
+            "Maintenance - stop RabbitMQ")
+              command=stop-rabbitmq
+              note="This stops RabbitMQ. Approve only if Worker is stopped. Messages stay in its folder."
+              ;;
+            "Maintenance - restore RabbitMQ from its export")
+              command=restore-rabbitmq
+              note="RabbitMQ starts from its newest daily export, **without messages**. See deploy/k3s/README.md."
+              ;;
+            *) echo "::error::Unknown choice."; exit 1 ;;
+          esac
+          echo "command=$command" >> "$GITHUB_OUTPUT"
+          echo "$note" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Find the images and show them to the approver
+      - name: Show the approver what will change
         id: find
-        if: ${{ !startsWith(inputs.change, 'stop-') }}
+        if: contains(fromJSON('["release","roll-back","start-rabbitmq","restore-rabbitmq"]'), steps.choice.outputs.command)
+        env:
+          COMMAND: ${{ steps.choice.outputs.command }}
         run: |
           set -euo pipefail
-          build=$(deploy/k3s/find-images.sh "$GITHUB_REPOSITORY" "$COMMIT")
-          {
-            echo "### Release commit \`$COMMIT\`"
-            jq -r '.images | del(.migrate)[] | "- `\(.)`"' <<< "$build"
-          } >> "$GITHUB_STEP_SUMMARY"
-          # GitHub drops an output that contains any line of a secret, which can be as short as "}". So no plain JSON.
-          echo "images=$(jq -ce .images <<< "$build" | base64 -w0)" >> "$GITHUB_OUTPUT"
+          if [[ "$COMMAND" == *-rabbitmq ]]; then COMMAND=build; fi
+          deploy/k3s/prepare-release.sh "$COMMAND"
 
   release:
-    name: Release after approval
+    name: Change Messages after approval
     needs: prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    environment: ${{ endsWith(inputs.change, '-rabbitmq') && 'dev-k3s-broker' || 'dev-k3s' }}
+    timeout-minutes: 75
+    environment: ${{ contains(inputs.change, 'RabbitMQ') && 'dev-k3s-broker' || 'dev-k3s' }}
     permissions:
       contents: read
       id-token: write
     env:
       KUBECONFIG: ${{ github.workspace }}/kubeconfig
+      RECORD_FILE: ${{ github.workspace }}/release-record.json
     steps:
-      # The settings belong to the images, so both come from the same commit. The history shows whether its migration ran.
+      # The settings belong to the images, so both come from the same commit. The history shows whether the database is newer.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ !startsWith(inputs.change, 'stop-') && inputs.commit || github.sha }}
+          ref: ${{ needs.prepare.outputs.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -136,13 +168,28 @@ jobs:
 
       - name: Change the apps
         env:
-          CHANGE: ${{ inputs.change }}
+          COMMAND: ${{ needs.prepare.outputs.command }}
           API_URL: ${{ vars.K3S_API_URL }}
           # From the environment. The variable of the repository with this name belongs to another tenant.
           AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
           IMAGES_BASE64: ${{ needs.prepare.outputs.images }}
+          VERSION_BASE64: ${{ needs.prepare.outputs.version }}
+          EXPECTED_BASE64: ${{ needs.prepare.outputs.expected }}
         run: |
           set -euo pipefail
           IMAGES=$(base64 --decode <<< "$IMAGES_BASE64")
-          export IMAGES
-          deploy/k3s/release.sh "$CHANGE"
+          VERSION=$(base64 --decode <<< "$VERSION_BASE64")
+          EXPECTED=$(base64 --decode <<< "$EXPECTED_BASE64")
+          export IMAGES VERSION EXPECTED
+          deploy/k3s/release.sh "$COMMAND"
+
+      # The next run shows it before the approval, because it cannot look into the cluster by then.
+      - name: Keep the record of the versions
+        if: always() && hashFiles('release-record.json') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-record
+          path: release-record.json
+          overwrite: true
+          retention-days: 90

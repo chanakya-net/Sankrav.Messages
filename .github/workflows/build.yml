@@ -1,7 +1,7 @@
 name: Main Validation
 
-# Checks every commit on main, then builds and publishes its images. release-k3s.yml only uses images from here, and so does the
-# migration, which Deploy Platform Dev in Sankrav.Identity runs.
+# Checks every commit on main, then builds and publishes its images. release-k3s.yml only uses images from here, also to update the
+# database.
 on:
   push:
     branches:
