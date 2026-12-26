@@ -1,6 +1,6 @@
 # Takes messages from RabbitMQ and sends them. Two copies would ignore the shared sending limits, so an update stops the old one first,
-# and release.sh starts Worker only after an approved "start-worker". It also needs the file "start-allowed" next to its keys: move.sh puts
-# it there only when the old RabbitMQ can never start again with these messages.
+# and release.sh starts Worker only after an approved "start-worker". It also needs the file "start-allowed" next to its keys. The
+# owner takes it away with maintain.sh when a restore could bring back a Worker, and allows it again afterwards.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

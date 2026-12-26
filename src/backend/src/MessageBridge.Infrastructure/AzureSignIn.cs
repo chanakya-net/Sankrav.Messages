@@ -3,7 +3,7 @@ using Azure.Identity;
 
 namespace MessageBridge.Infrastructure;
 
-// Container Apps gives each app an identity of its own. On the cluster Kubernetes writes a token file instead.
+// On the cluster Kubernetes writes a token file. Without one, the app uses the identity that Azure gives its host.
 internal static class AzureSignIn
 {
     internal static TokenCredential Create() => For(Environment.GetEnvironmentVariable("AZURE_FEDERATED_TOKEN_FILE"));

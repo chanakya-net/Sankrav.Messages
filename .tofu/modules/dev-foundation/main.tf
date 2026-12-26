@@ -7,14 +7,6 @@ terraform {
   }
 }
 
-variable "target" {
-  type = string
-  validation {
-    condition     = contains(["messaging", "rabbitmq"], var.target)
-    error_message = "Choose a Dev bootstrap target."
-  }
-}
-
 variable "subscription_id" {
   type = string
 }
@@ -24,19 +16,14 @@ variable "tenant_id" {
 }
 
 locals {
-  targets = {
-    rabbitmq  = { subscription = "Visual Studio Professional", group = "Sankrav-dev-RabbitMQ", prefix = "stsankravrmqdev" }
-    messaging = { subscription = "POC Deployments", group = "Sankrav-dev-Messaging", prefix = "stsankravmsgdev" }
-  }
-  target = local.targets[var.target]
-  tags   = { product = var.target, environment = "dev", managed_by = "opentofu" }
+  tags = { product = "messaging", environment = "dev", managed_by = "opentofu" }
 }
 
 data "azurerm_subscription" "current" {}
 data "azurerm_client_config" "current" {}
 
 resource "azurerm_resource_group" "dev" {
-  name     = local.target.group
+  name     = "Sankrav-dev-Messaging"
   location = "centralindia"
   tags     = local.tags
 
@@ -45,20 +32,20 @@ resource "azurerm_resource_group" "dev" {
 
     precondition {
       condition = (
-        data.azurerm_subscription.current.display_name == local.target.subscription &&
+        data.azurerm_subscription.current.display_name == "POC Deployments" &&
         data.azurerm_subscription.current.state == "Enabled" &&
         lower(data.azurerm_subscription.current.subscription_id) == lower(var.subscription_id) &&
         lower(data.azurerm_client_config.current.subscription_id) == lower(var.subscription_id) &&
         lower(data.azurerm_subscription.current.tenant_id) == lower(var.tenant_id) &&
         lower(data.azurerm_client_config.current.tenant_id) == lower(var.tenant_id)
       )
-      error_message = "The active subscription, tenant or status does not match the selected Dev target."
+      error_message = "The active subscription, tenant or status is not the one of Messages Dev."
     }
   }
 }
 
 resource "azurerm_storage_account" "state" {
-  name                            = "${local.target.prefix}${substr(sha256(lower(var.subscription_id)), 0, 8)}"
+  name                            = "stsankravmsgdev${substr(sha256(lower(var.subscription_id)), 0, 8)}"
   resource_group_name             = azurerm_resource_group.dev.name
   location                        = azurerm_resource_group.dev.location
   account_tier                    = "Standard"

@@ -124,131 +124,85 @@ The category journey runs with `(cd src/frontend && node tests/browser/categorie
 
 The Playwright UI suite uses mocked API responses and requires Playwright Chromium; install it with `(cd src/frontend && bun x playwright install chromium)`. Integration tests start isolated PostgreSQL and RabbitMQ containers and require Docker. For coverage and architecture checks run `bash eng/verify-coverage.sh`, `python3 scripts/quality/dependencies.py`, `python3 -B scripts/quality/test_dependencies.py` and `bash scripts/quality/test-analyzer.sh`.
 
-## Preview the Azure Dev bootstrap
+## Dev deployment
 
-Use OpenTofu 1.9 or newer, Azure CLI and jq. Sign in to the tenant for the
-target you want to inspect. The accounts can have different usernames.
-From the repository root, run either command independently.
+Messages and RabbitMQ run on the shared k3s cluster. [The guide](deploy/k3s/README.md)
+describes releases, approvals, checks, backups and restores. Merges to `main`
+only build and publish the images. Every release is started and approved by the
+owner.
 
-```sh
-scripts/infra/plan-dev-bootstrap.sh rabbitmq
-scripts/infra/plan-dev-bootstrap.sh messaging
+**Add an application.** CI fails when a Dockerfile in `src/backend/src` is
+missing from `scripts/infra/services.json`:
+
+```json
+"reports": { "dockerfile": "src/backend/src/MessageBridge.Reports/Dockerfile" }
 ```
 
-| Target | Subscription | Resource group |
+From then on every build publishes its image. The rest is done by hand:
+
+- Make the new GHCR package public. The first build stops with a message until
+  then.
+- Describe the app in `deploy/k3s` and add it to `release.sh`. Add it, its
+  addresses and its secrets to `cluster/products/messaging.yaml` in
+  Sankrav.Identity.
+- Store secret values in the vault `kv-sankrav-msg-dev`. Then add their names to
+  `.tofu/bootstrap/cluster`, so that the cluster may read them.
+- An app that uses the database needs its own role. The Common database owner
+  adds it to `scripts/db/bootstrap-dev-messaging.sql` and runs it. Grant its
+  tables in a migration like `RuntimeTableAccess`. The Admin and Worker roles
+  need nothing: the migration gives them access to every table it creates.
+
+### What stays in Azure
+
+Everything is in the group `Sankrav-dev-Messaging` under POC Deployments. No
+workflow changes it. The owner plans and applies each root by hand:
+
+| Root | Content | State |
 | --- | --- | --- |
-| `rabbitmq` | Visual Studio Professional | `Sankrav-dev-RabbitMQ` |
-| `messaging` | POC Deployments | `Sankrav-dev-Messaging` |
+| `.tofu/bootstrap/messaging` | Group, state storage and the GitHub identities | `bootstrap/dev.tfstate` |
+| `.tofu/bootstrap/cluster` | What the cluster may use: identities and secrets | `bootstrap/cluster.tfstate` |
+| `.tofu/envs/dev/messaging` | Key vault, identities of the apps, copies of the login keys | `workload/dev.tfstate` |
 
-The script checks the selected subscription against Azure, leaves the CLI
-default unchanged and produces an unsaved plan. Each root under
-`.tofu/bootstrap/` uses its own Azure Blob backend and the signed-in operator's
-Entra credentials. The backend selects the subscription, while the provider
-checks the tenant and subscription together. The parent bootstrap and the older
-shared and Dev roots describe a separate deployment. Keep their state isolated.
+Use OpenTofu 1.9 or newer, Azure CLI and jq. Each root uses its own Azure Blob
+state and the signed-in operator's Entra credentials. The state storage account
+is versioned. The backend selects the subscription, while the provider checks
+the tenant and subscription together. If state is missing or the group does not
+match, stop and verify the subscription, backend and blob versions before
+recovery. Never start over with an empty state for an existing group.
 
-The existing Dev groups each contain one versioned storage account with
-private `bootstrap` and `workload` containers. The bootstrap operator has
-Storage Blob Data Contributor on that account. The bootstrap state key is
-`bootstrap/dev.tfstate`. If state is missing or the group does not match,
-stop and verify the subscription, backend and blob versions before recovery.
-Never start over with an empty state for an existing group. This preview does
-not deploy a VM, configure DNS or apply changes.
+`scripts/infra/plan-dev-bootstrap.sh` shows an unsaved plan for
+`.tofu/bootstrap/messaging`. It checks the subscription against Azure and leaves
+the CLI default unchanged. For the other two, set `TF_VAR_subscription_id` and
+`TF_VAR_tenant_id`, then run `tofu init` and `tofu plan` in the folder. Read the
+whole plan before you apply it. A plan that deletes or replaces the vault, an
+identity or a storage account is wrong.
 
-To test the subscription guards locally without Azure credentials, run
+The GitHub identities and their environments `dev-messaging-plan`,
+`dev-messaging` and `dev-messaging-infra` are from the time when workflows
+released to Azure Container Apps. No workflow uses them now. Keep the immutable
+subject prefix in `.tofu/modules/dev-foundation/federation.tf` aligned with
+GitHub when renaming or transferring this repository.
+
+The older roots directly in `.tofu/bootstrap`, `.tofu/envs/dev`,
+`.tofu/envs/shared` and `.tofu/envs/prod` describe a separate deployment that
+nothing here uses. Keep their state isolated.
+
+To test without Azure credentials, run
 
 ```sh
 tofu -chdir=.tofu/modules/dev-foundation init -backend=false -lockfile=readonly
 tofu -chdir=.tofu/modules/dev-foundation test
 ```
 
-### Deploy to Dev
+### Sending in Dev
 
-Every validated merge to `main` starts **Deploy Messages Dev**. It builds the
-images, then asks for approval in two separate steps:
-
-| Step | Approval environment | What it does |
-| --- | --- | --- |
-| 1a. Infrastructure, RabbitMQ | `dev-rabbitmq` | Broker VM and network changes |
-| 1b. Infrastructure, Messages | `dev-messaging-infra` | Containers, identities and vault access |
-| 2. Application deployment | `dev-messaging` | Database migration, then the new images |
-
-An infrastructure step without changes needs no approval. The run summary lists
-each change before you approve it, and only those exact changes are applied. The
-application step cannot start until infrastructure is done, and it stops if
-anything other than an image would change. Only the newest validated commit can
-be approved. Reject an older run that still waits, because it can hold up the
-newer one. Revert a commit to go back. Run the workflow by hand to deploy the
-newest commit again. The broker VM is off from 02:00 to 06:20 India time, so
-approve releases outside those hours.
-
-**Add an application.** Add its Dockerfile and one entry to
-`.tofu/envs/dev/messaging/services.json`:
-
-```json
-"reports": {
-  "dockerfile": "src/backend/src/MessageBridge.Reports/Dockerfile",
-  "app": {
-    "port": 8080,
-    "external": false,
-    "health_path": "/health/ready",
-    "env": { "Reports__Days": "7" },
-    "secrets": { "REPORTS_KEY": "reports-key" }
-  }
-}
-```
-
-Every setting in `app` is optional. `cpu`, `memory`, `min_replicas` and
-`max_replicas` default to 0.25, `0.5Gi`, 1 and 1. The infrastructure step creates
-`ca-messaging-reports-dev`, its identity and read access to the listed secrets,
-running a placeholder page. The application step then starts the real image. CI
-fails when a Dockerfile in `src/backend/src` is missing from the list.
-
-Some things stay manual:
-
-- Store secret values in the vault `kv-sankrav-msg-dev` before you approve the
-  infrastructure step. Azure grants access only to secrets that exist.
-- Custom domains and certificates are bound by hand. The pipeline leaves them as
-  they are.
-- A new app that uses the database needs its own role. The Common database owner
-  adds it to `scripts/db/bootstrap-dev-messaging.sql` and runs it. Set
-  `database_role` to that name, and grant its tables in a migration like
-  `RuntimeTableAccess`. The Admin and Worker roles need nothing: the migration
-  job gives them access to every table it creates.
-- GHCR packages must be public. The first release of a new image stops with a
-  message if its package is private.
-- The bootstrap operator applies vault settings, the key storage account and
-  `.tofu/bootstrap`. The pipeline refuses to change them.
-
-### GitHub federation
-
-Each environment has its own identity and accepts only the `main` branch. The
-`dev-rabbitmq-plan` and `dev-messaging-plan` environments are read-only and need
-no review, so that changes are visible before approval. The `dev-rabbitmq`,
-`dev-messaging-infra` and `dev-messaging` environments require owner review.
-`dev-messaging` can write container apps and jobs, and the pipeline limits it to
-their images. Only `dev-messaging-infra` can manage identities, delete apps,
-change the container environment, and grant the two Key Vault roles listed in
-`.tofu/modules/dev-foundation/federation.tf`. The operator manages the
-bootstrap state and IAM independently. Keep the immutable subject prefix in
-`.tofu/modules/dev-foundation/federation.tf` aligned with GitHub when renaming
-or transferring this repository.
-
-Each environment supplies `DEV_AZURE_TENANT_ID`, `DEV_AZURE_SUBSCRIPTION_ID`,
-`DEV_AZURE_CLIENT_ID` and `DEV_STATE_STORAGE_ACCOUNT`. Once the workflow is on
-main, manually run **Verify Azure Dev federation** to test token exchange, the
-expected resource group, managed identity and workload container. It does not
-read blob contents or deploy resources.
-
-### Azure Dev messaging
-
-**MetaDev sends real WhatsApp messages.** The Azure deployment uses a dedicated
+**MetaDev sends real WhatsApp messages.** The Dev deployment uses a dedicated
 sender and an application allowlist. Each product selects opted-in recipients.
 Use application-only commands with an approved template revision, consent and
 transaction references. Check consent, suppression, rate and budget settings
 before enabling any publisher. Local Compose keeps its existing defaults.
 
-Consents in Azure Dev do not expire by age, because
+Consents in Dev do not expire by age, because
 `Utility__Rules__ConsentUntilEndDate` is `true`. Each consent ends on the `Until`
 date that the product sent with it, so a product that wants a shorter consent
 must send an earlier date. The setting covers every application, including
@@ -260,26 +214,24 @@ Messages compares the notice of each consent with `Utility__Rules__Notice` at
 every send. Changing that setting blocks all consents given under another notice.
 Changing it back makes them valid again if they have not ended.
 
-The workload root is `.tofu/envs/dev/messaging`. The Common database owner
-provisions `sankrav_messaging` and the required network access separately.
-Use the database bootstrap in `scripts/db/bootstrap-dev-messaging.sql` and
-run the migration job before starting the application. The Dev deployment
-references Key Vault secrets by name. Import Meta credentials interactively
-with `python3 scripts/infra/enter-meta-dev.py` in a private terminal. Verify
-removal of the temporary vault role after an interrupted import.
+The Common database owner provisions `sankrav_messaging` and the required
+network access separately. Use the database bootstrap in
+`scripts/db/bootstrap-dev-messaging.sql` and run the migration before starting
+the application. Import Meta credentials interactively with
+`python3 scripts/infra/enter-meta-dev.py` in a private terminal. Verify removal
+of the temporary vault role after an interrupted import.
 
-Configure DNS and managed certificates for the dashboard and the Identity
-receiver. Follow the [hosted Identity procedure](eng/identity-publisher.md)
-with the product, client and workload from `admin.tf`. The verification account
-uses `identity-approve-test`. Grant permanent operator access separately.
-Configure the Meta callback on the dashboard host at `/webhooks/whatsapp`
-and verify signed callbacks before sending. Broker acceptance alone does
-not prove delivery.
+Follow the [hosted Identity procedure](eng/identity-publisher.md) with the
+product, client and workload from `deploy/k3s/admin.yaml`. The verification
+account uses `identity-approve-test`. Grant permanent operator access
+separately. Configure the Meta callback on the dashboard host at
+`/webhooks/whatsapp` and verify signed callbacks before sending. Broker
+acceptance alone does not prove delivery.
 
 ### Dev RabbitMQ
 
-See [RabbitMQ operations](scripts/infra/rabbitmq/README.md) for the independent
-VM workload, certificate renewal, access boundaries and the recovery check.
+See [RabbitMQ accounts](scripts/infra/rabbitmq/README.md) for the access of
+products and the agent that manages it.
 
 For a new RabbitMQ 4.4+ deployment set
 `MessageBridge__TransportRetry__UseQuorumRedelivery=true` on the Worker and
@@ -291,7 +243,7 @@ utility dispatch routes keep their existing database-backed recovery.
 Use a fresh environment prefix or migrate the queues before switching modes.
 RabbitMQ cannot change the type of an existing classic queue in place.
 Existing local Compose deployments retain the legacy plugin mode by default.
-The integration suite runs against the same RabbitMQ 4.4.2 image as the VM
+The integration suite runs against the same RabbitMQ 4.4.2 image as Dev
 without installing the delayed exchange plugin.
 
 ## Repository layout

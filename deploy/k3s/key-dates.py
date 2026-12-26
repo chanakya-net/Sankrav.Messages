@@ -1,4 +1,4 @@
-"""Prints the dates of the login keys in a folder: key-dates.py FOLDER. Fails if a new one can be made at any moment.
+"""Prints the dates of the login keys in a folder: key-dates.py FOLDER. Fails if none can be used now.
 
 Same rules as in ASP.NET Core: an app uses the key that became active last. It looks once a day, and makes a new key when that one, and
 the key after it, end within three days. If the one in use has ended or is revoked, it makes one at once.
@@ -40,7 +40,7 @@ for key in sorted(keys):
     print(f"{key[3]}  active from {key[0]:%Y-%m-%d %H:%M}  until {key[1]:%Y-%m-%d %H:%M} UTC{note}")
 key = in_use(now)
 if key is None:
-    sys.exit("No key can be used now. Each side would make its own new one.")
+    sys.exit("No key can be used now. The app would make a new one at once.")
 following = in_use(key[1])
 while following and following[1] > key[1]:
     key, following = following, in_use(following[1])
@@ -48,4 +48,4 @@ due = key[1] - datetime.timedelta(days=3)
 print(f"In use now: {in_use(now)[3]}")
 print(f"The next new key can be made from {due:%Y-%m-%d %H:%M} UTC on.")
 if due <= now:
-    sys.exit("That can happen at any moment, on each side separately.")
+    print("That can happen at any moment. Run sync-keys again afterwards.")

@@ -76,7 +76,7 @@ resource "azurerm_role_assignment" "secrets" {
   principal_type       = "ServicePrincipal"
 }
 
-# On Container Apps the apps open the products' credentials with a second identity, which exists only there.
+# Admin and Worker open the products' credentials with this key.
 resource "azurerm_role_assignment" "application_key" {
   for_each = toset(["admin", "worker"])
 

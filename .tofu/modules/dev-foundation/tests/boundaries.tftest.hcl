@@ -34,7 +34,7 @@ mock_provider "azurerm" {
   }
   mock_data "azurerm_subscription" {
     defaults = {
-      display_name    = "Visual Studio Professional"
+      display_name    = "POC Deployments"
       state           = "Enabled"
       tenant_id       = "00000000-0000-4000-8000-000000000001"
       subscription_id = "00000000-0000-4000-8000-000000000002"
@@ -43,17 +43,16 @@ mock_provider "azurerm" {
 }
 
 variables {
-  target          = "rabbitmq"
   tenant_id       = "00000000-0000-4000-8000-000000000001"
   subscription_id = "00000000-0000-4000-8000-000000000002"
 }
 
-run "private_broker_state" {
+run "private_state" {
   command = plan
   assert {
     condition = (
-      azurerm_resource_group.dev.name == "Sankrav-dev-RabbitMQ" &&
-      startswith(azurerm_storage_account.state.name, "stsankravrmqdev") &&
+      azurerm_resource_group.dev.name == "Sankrav-dev-Messaging" &&
+      startswith(azurerm_storage_account.state.name, "stsankravmsgdev") &&
       !azurerm_storage_account.state.shared_access_key_enabled &&
       !azurerm_storage_account.state.allow_nested_items_to_be_public &&
       azurerm_storage_account.state.blob_properties[0].versioning_enabled &&
@@ -63,37 +62,6 @@ run "private_broker_state" {
     )
     error_message = "Keep versioned state private, with separate bootstrap and workload containers."
   }
-}
-
-run "broker_environment_isolation" {
-  command = plan
-  assert {
-    condition = (
-      length(azurerm_federated_identity_credential.github) == 2 &&
-      length(azurerm_role_assignment.infra_access) == 0 &&
-      azurerm_federated_identity_credential.github["plan"].subject == "repo:chanakya-net@43135504/Sankrav.Messages@1290173233:environment:dev-rabbitmq-plan" &&
-      azurerm_federated_identity_credential.github["deploy"].subject == "repo:chanakya-net@43135504/Sankrav.Messages@1290173233:environment:dev-rabbitmq" &&
-      alltrue([for f in azurerm_federated_identity_credential.github : f.issuer == "https://token.actions.githubusercontent.com" && toset(f.audience) == toset(["api://AzureADTokenExchange"])])
-    )
-    error_message = "Broker identities must use exact, distinct protected environments."
-  }
-  assert {
-    condition = (
-      azurerm_role_assignment.workload_state["plan"].role_definition_name == "Storage Blob Data Reader" &&
-      azurerm_role_assignment.workload_state["deploy"].role_definition_name == "Storage Blob Data Contributor" &&
-      alltrue([for a in azurerm_role_assignment.workload_state : endswith(a.scope, "/containers/workload")]) &&
-      alltrue([for a in azurerm_role_assignment.read_group : a.role_definition_name == "Reader" && a.scope == azurerm_resource_group.dev.id]) &&
-      azurerm_role_assignment.workload.scope == azurerm_resource_group.dev.id &&
-      alltrue([for a in one(azurerm_role_definition.workload.permissions).actions : can(regex("^Microsoft[.](Network|Compute)/[a-zA-Z/]+$", a))])
-    )
-    error_message = "Broker state and deployment access must stay scoped to the workload."
-  }
-}
-
-run "reject_swapped_target" {
-  command = plan
-  variables { target = "messaging" }
-  expect_failures = [azurerm_resource_group.dev]
 }
 
 run "reject_wrong_tenant" {
@@ -113,7 +81,7 @@ run "reject_disabled_subscription" {
   override_data {
     target = data.azurerm_subscription.current
     values = {
-      display_name    = "Visual Studio Professional"
+      display_name    = "POC Deployments"
       state           = "Disabled"
       tenant_id       = "00000000-0000-4000-8000-000000000001"
       subscription_id = "00000000-0000-4000-8000-000000000002"
@@ -122,21 +90,18 @@ run "reject_disabled_subscription" {
   expect_failures = [azurerm_resource_group.dev]
 }
 
-run "independent_application_state" {
+run "separate_identities" {
   command = plan
-  variables { target = "messaging" }
-  override_data {
-    target = data.azurerm_subscription.current
-    values = {
-      display_name    = "POC Deployments"
-      state           = "Enabled"
-      tenant_id       = "00000000-0000-4000-8000-000000000001"
-      subscription_id = "00000000-0000-4000-8000-000000000002"
-    }
-  }
   assert {
-    condition     = azurerm_resource_group.dev.name == "Sankrav-dev-Messaging" && startswith(azurerm_storage_account.state.name, "stsankravmsgdev")
-    error_message = "Application infrastructure must use its own group and backend."
+    condition = (
+      length(azurerm_federated_identity_credential.github) == 3 &&
+      alltrue([for f in azurerm_federated_identity_credential.github : f.issuer == "https://token.actions.githubusercontent.com" && toset(f.audience) == toset(["api://AzureADTokenExchange"])]) &&
+      azurerm_role_assignment.workload_state["plan"].role_definition_name == "Storage Blob Data Reader" &&
+      alltrue([for a in azurerm_role_assignment.workload_state : endswith(a.scope, "/containers/workload")]) &&
+      alltrue([for a in azurerm_role_assignment.read_group : a.role_definition_name == "Reader" && a.scope == azurerm_resource_group.dev.id]) &&
+      azurerm_role_assignment.workload.scope == azurerm_resource_group.dev.id
+    )
+    error_message = "Each identity must use its own protected environment and stay in the group of Messages."
   }
   assert {
     condition = (
@@ -144,7 +109,7 @@ run "independent_application_state" {
       azurerm_federated_identity_credential.github["deploy"].subject == "repo:chanakya-net@43135504/Sankrav.Messages@1290173233:environment:dev-messaging" &&
       azurerm_federated_identity_credential.github["infra"].subject == "repo:chanakya-net@43135504/Sankrav.Messages@1290173233:environment:dev-messaging-infra"
     )
-    error_message = "Messages plans, infrastructure changes and releases need separate protected environments."
+    error_message = "Each identity needs a protected environment of its own."
   }
   assert {
     condition = alltrue([
@@ -158,11 +123,11 @@ run "independent_application_state" {
   }
   assert {
     condition = (
-      length([for a in one(azurerm_role_definition.infra[0].permissions).actions : a if can(regex("Authorization|KeyVault", a))]) == 0 &&
-      azurerm_role_assignment.infra_access[0].role_definition_name == "Role Based Access Control Administrator" &&
-      azurerm_role_assignment.infra_access[0].condition_version == "2.0" &&
-      strcontains(azurerm_role_assignment.infra_access[0].condition, "GuidEquals {4633458b-17de-408a-b874-0445c86b69e6, e147488a-f6f5-4113-8e2d-b22465e65bf6}") &&
-      strcontains(azurerm_role_assignment.infra_access[0].condition, "PrincipalId] ForAnyOfAllValues:GuidNotEquals {")
+      length([for a in one(azurerm_role_definition.infra.permissions).actions : a if can(regex("Authorization|KeyVault", a))]) == 0 &&
+      azurerm_role_assignment.infra_access.role_definition_name == "Role Based Access Control Administrator" &&
+      azurerm_role_assignment.infra_access.condition_version == "2.0" &&
+      strcontains(azurerm_role_assignment.infra_access.condition, "GuidEquals {4633458b-17de-408a-b874-0445c86b69e6, e147488a-f6f5-4113-8e2d-b22465e65bf6}") &&
+      strcontains(azurerm_role_assignment.infra_access.condition, "PrincipalId] ForAnyOfAllValues:GuidNotEquals {")
     )
     error_message = "Infrastructure changes may grant only the two vault roles, and never to the pipeline itself."
   }

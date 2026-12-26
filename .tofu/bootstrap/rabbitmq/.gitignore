@@ -1,9 +1,0 @@
-.terraform/
-*.tfstate
-*.tfstate.*
-*.tfplan
-backend_override.tf
-*.tfvars
-*.tfvars.json
-*.plan
-crash*.log
