@@ -251,7 +251,6 @@ verify_bootstrap() {
   tofu -chdir="$BOOTSTRAP_DIR" validate
   tofu -chdir="$BOOTSTRAP_DIR" test
   bash "$BOOTSTRAP_DIR/tests/bootstrap-driver.test.sh"
-  ruby "$REPO_ROOT/.github/scripts/check-pr-state.rb"
   if grep -REn --include='*.tf' '(client_secret|application_password|storage_account_key|connection_string)' "$BOOTSTRAP_DIR"; then
     fail "secret-bearing OpenTofu field detected"
   fi

@@ -46,3 +46,22 @@ check
 
 printf '    permissions:\n      id-token: write\n' >>.github/workflows/checks.yml
 reject '.github/workflows/checks.yml / checks'
+
+cat >.github/workflows/checks.yml <<'YAML'
+on: workflow_call
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          tofu init \
+            -backend=false
+YAML
+check
+cp .github/workflows/checks.yml offline
+for command in 'az login' 'az storage blob list' 'tofu refresh' 'terraform import' 'tofu workspace list' \
+               'echo ${{ toJSON(secrets) }}' 'ARM_ACCESS_KEY=${{ secrets.STATE_KEY }}'; do
+  cp offline .github/workflows/checks.yml
+  printf '          %s\n' "$command" >>.github/workflows/checks.yml
+  reject '.github/workflows/checks.yml / checks'
+done

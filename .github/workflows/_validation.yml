@@ -305,10 +305,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Validate build image contracts
+      - name: Keep PR validation offline
+        if: github.event_name == 'pull_request'
         run: |
           ruby .github/scripts/check-pr-state.rb
-          bash .github/scripts/tests/infra-plan-workflow-contract.test.sh
+          bash .github/scripts/tests/pr-state.test.sh
+      - name: Validate build image contracts
+        run: |
           docker compose -f src/docker/docker-compose.yml config --quiet
           bash .github/scripts/tests/metatest-compose.test.sh
           bash .github/scripts/tests/validation-image-jobs-contract.test.sh
@@ -337,16 +340,22 @@ jobs:
           "$RUNNER_TEMP/agent/bin/python" -B -m unittest test_backup
       - name: Check what Messages keeps in Azure, without Azure
         run: |
-          for root in bootstrap bootstrap/cluster bootstrap/messaging envs/dev/messaging modules/dev-foundation; do
+          for root in bootstrap/cluster bootstrap/messaging envs/dev/messaging modules/dev-foundation; do
             tofu fmt -check -recursive ".tofu/$root"
             tofu -chdir=".tofu/$root" init -backend=false -lockfile=readonly
             tofu -chdir=".tofu/$root" validate
           done
-          tofu -chdir=.tofu/bootstrap test
-          bash .tofu/bootstrap/tests/bootstrap-driver.test.sh
           tofu -chdir=.tofu/bootstrap/cluster test
           tofu -chdir=.tofu/envs/dev/messaging test
           tofu -chdir=.tofu/modules/dev-foundation test
+      - name: Verify legacy bootstrap trust offline
+        if: github.event_name == 'pull_request'
+        run: |
+          tofu -chdir=.tofu/bootstrap fmt -check
+          tofu -chdir=.tofu/bootstrap init -backend=false -lockfile=readonly
+          tofu -chdir=.tofu/bootstrap validate
+          tofu -chdir=.tofu/bootstrap test
+          bash .tofu/bootstrap/tests/bootstrap-driver.test.sh
 
   worker-image:
     name: Worker image contract

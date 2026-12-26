@@ -1,7 +1,0 @@
-{
-  "repository": "chanakya-net/whatsapp-messaging",
-  "pull_request": {
-    "head": { "repo": { "full_name": "untrusted/fork" } },
-    "base": { "repo": { "full_name": "chanakya-net/whatsapp-messaging" } }
-  }
-}
