@@ -187,7 +187,7 @@ assert_cluster_release() {
   assert_contains "$(job_block prepare)" 'required_reviewers' 'A cluster release must confirm its approval gate.'
   assert_absent "$(job_block prepare)" ': write' 'Preparing a cluster release must stay read-only.'
   assert_contains "$(job_block release)" \
-    "^    environment: \\$\\{\\{ endsWith\\(inputs\\.change, '-rabbitmq'\\) && 'dev-k3s-broker' \\|\\| 'dev-k3s' \\}\\}$" \
+    "^    environment: \\$\\{\\{ contains\\(inputs\\.change, 'RabbitMQ'\\) && 'dev-k3s-broker' \\|\\| 'dev-k3s' \\}\\}$" \
     'A cluster release must wait for approval, and RabbitMQ for its own.'
   if grep -E '^[[:space:]]+(- )?uses: ' "$WORKFLOW" | grep -Ev 'uses: [^@]+@[0-9a-f]{40}([[:space:]]|$)' >/dev/null; then
     fail 'A cluster release must pin every action by commit.'

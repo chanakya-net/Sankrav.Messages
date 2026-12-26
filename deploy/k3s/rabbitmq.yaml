@@ -1,5 +1,5 @@
 # The broker, and the agent that creates and removes the broker accounts of the products for Worker. Only one broker may ever run with
-# these messages, so release.sh starts it only after an approved "start-rabbitmq". Its folder holds:
+# these messages, so release.sh starts it only after an approved "start or update RabbitMQ". Its folder holds:
 #   data/      everything of RabbitMQ, also the waiting messages
 #   agent/     the agent's ledger. It keeps removed accounts from ever coming back
 #   backup/    a daily export of accounts, permissions, queues and the ledger, but not of messages

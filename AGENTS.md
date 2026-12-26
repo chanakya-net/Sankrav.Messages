@@ -8,6 +8,7 @@ Sankrav Messages is a messaging service with an operator dashboard. Existing nam
 - `Domain` holds domain rules, `Application` the use cases, and `Contracts` the versioned Protobuf messages. `Publisher` provides direct publishing; `Publisher.EntityFrameworkCore` adds a transactional outbox. Product applications choose recipients and supply messages or links.
 - `Infrastructure` implements persistence, transport and provider integration. `Worker` handles dispatch, recovery and reporting; `Webhooks` handles provider callbacks. `Admin` serves the API and Angular dashboard. The frontend build writes assets to `src/backend/src/MessageBridge.Admin/wwwroot`.
 - [Sankrav Identity](https://github.com/chanakya-net/Sankrav.Identity) supplies shared accounts, authentication, MFA and invitations. Sankrav Messages owns its scoped operator approvals and roles. PostgreSQL stores state; RabbitMQ transports messages.
+- Every database change must also work with the version that runs when it is released, because a rollback leaves the database as it is. Remove a column or table only when the version that runs no longer uses it.
 - WhatsApp supports disabled, simulated and allowlisted MetaTest modes; MetaLive is locked. Email is simulated. A queue acknowledgment does not establish provider delivery.
 
 ## Dependencies and verification
