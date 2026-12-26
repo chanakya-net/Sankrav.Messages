@@ -5,25 +5,15 @@ import { Failure } from '../../../core/api';
 import { Dialog } from '../../../shared/dialog';
 import { time } from '../../../shared/time';
 import { title } from '../draft';
-import type { Draft, EditorData, Grant, Product } from '../models';
+import type { EditorData, Grant } from '../models';
 import { base, CatalogFacade } from '../store/catalog.facade';
+import { computeDiff, outcome, published, unchangedApps, type Action, type Selection } from './access';
 
-type Action = 'Publish' | 'Withdraw' | 'Disable' | 'Retire';
 const impactNotice: Partial<Record<Action, string>> = {
   Withdraw: 'Withdrawal blocks waiting messages for all revisions of this variant in the selected applications. ' +
     'Committed sends cannot be recalled.',
   Publish: 'New requests will use this revision. Messages already assigned a revision may still finish.',
 };
-
-type Selection = Product & { selected: boolean; result: string; readonly diff: readonly (keyof Draft)[] };
-
-const DIFF_KEYS: readonly (keyof Draft)[] =
-  ['category', 'authentication', 'header', 'body', 'headerFields', 'bodyFields', 'buttons', 'footer', 'named'];
-
-function computeDiff(previous: Draft | null, current: Draft): readonly (keyof Draft)[] {
-  if (!previous) return [];
-  return DIFF_KEYS.filter(key => JSON.stringify(previous[key]) !== JSON.stringify(current[key]));
-}
 
 @Component({
   selector: 'mb-publication',
@@ -40,18 +30,24 @@ export class Publication {
   readonly time = time;
 
   readonly rows = linkedSignal<Selection[]>(() => {
-    const draft = this.saved().revision.draft;
-    return this.saved().impact.rows.map(row => ({
+    const { revision, impact, accessNotice } = this.saved();
+    return impact.rows.map(row => ({
       ...row,
-      selected: draft.proposed.includes(row.applicationId),
+      // Suggest only proposed applications that still need this revision, and nothing right after a change.
+      // Publishing cancels a pending schedule, so scheduled applications always need an explicit tick.
+      selected: !accessNotice && revision.draft.proposed.includes(row.applicationId)
+        && !row.grant?.scheduled && !published(row, revision),
       result: '',
-      diff: computeDiff(row.previous ?? null, draft),
+      diff: computeDiff(row.previous ?? null, revision.draft),
     }));
   });
+  readonly feedback = linkedSignal(() => this.saved().accessNotice ?? '');
   readonly selectedCount = computed(() => this.rows().filter(row => row.selected).length);
+  readonly unchanged = computed(() => unchangedApps(this.rows(), this.saved().revision));
 
   select(row: Selection, checked: boolean): void {
     row.selected = checked;
+    this.feedback.set('');
     this.rows.update(rows => [...rows]);
   }
 
@@ -67,15 +63,17 @@ export class Publication {
   }
 
   async change(action: Action, input: HTMLInputElement, when = ''): Promise<void> {
+    this.feedback.set('');
     const reason = input.value.trim();
     if (!reason) {
       input.focus();
-      return this.session.setNotice('Provide a reason.');
+      return this.feedback.set('Provide a reason.');
     }
-    if (this.session.dirty()) return this.session.setNotice('Save your edits first.');
+    if (this.session.dirty()) return this.feedback.set('Save your edits first.');
     const stop = action === 'Disable' || action === 'Retire';
-    const selected = stop ? this.active() : this.rows().filter(row => row.selected);
-    if (!stop && !selected.length) return this.session.setNotice('Select at least one application.');
+    const selected = stop ? this.active()
+      : this.rows().filter(row => row.selected && (action !== 'Publish' || !published(row, this.saved().revision)));
+    if (!stop && !selected.length) return this.feedback.set('Select at least one application.');
     const apps = selected.map(row => row.applicationId).join(', ');
     const effective = when ? new Date(when).toISOString() : null;
     const scope = stop ? 'All pinned work and active applications including ' + (apps || 'none') : apps;
@@ -96,7 +94,7 @@ export class Publication {
         if (selected.some(row => row.selected)) return;
       }
       if (!this.session.active(epoch, !this.destroy.destroyed)) return;
-      await this.catalog.load(r.id);
+      await this.catalog.load(r.id, false, outcome(action, r, selected));
       if (!this.session.active(epoch, !this.destroy.destroyed)) return;
       this.session.setNotice('Access changes saved.');
     });

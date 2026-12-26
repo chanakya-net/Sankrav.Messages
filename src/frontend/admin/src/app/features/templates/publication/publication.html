@@ -1,6 +1,8 @@
 @let r = saved().revision;
 @let impact = saved().impact;
 @let ready = eligible();
+@let skipped = unchanged();
+@let nothingToPublish = !!skipped.length && skipped.length === selectedCount();
 <section class="panel stack access-panel">
   <div class="row">
     <h2 class="access-title"><svg lucideLayoutGrid [size]="18" aria-hidden="true" /> Application access</h2>
@@ -76,9 +78,25 @@
         <input #when type="datetime-local" id="when" aria-describedby="schedule-help">
       </label>
       <small id="schedule-help">Leave blank to publish now or choose a local time. Withdrawal is immediate.</small>
-      <div class="actions">
-        <button class="primary" id="publish" [disabled]="!ready" (click)="change('Publish', reason, when.value)">Publish selected</button>
-        <button id="withdraw" (click)="change('Withdraw', reason)">Withdraw selected</button>
+      <div>
+        <div class="actions">
+          <button class="primary" id="publish" [disabled]="!ready || nothingToPublish"
+            [attr.aria-describedby]="ready && skipped.length ? 'publish-hint' : null"
+            (click)="change('Publish', reason, when.value)">Publish selected</button>
+          <button id="withdraw" (click)="change('Withdraw', reason)">Withdraw selected</button>
+        </div>
+        <div class="access-feedback" role="status">
+          @if (ready && skipped.length) {
+            <p id="publish-hint">
+              Already using v{{ r.number }}: {{ skipped.join(', ') }}.
+              @if (nothingToPublish) { There is nothing to publish. }
+              @else { Publishing skips {{ skipped.length === 1 ? 'this application' : 'these applications' }}. }
+            </p>
+          }
+          @if (feedback(); as message) {
+            <p id="access-feedback" [class.notice]="message === saved().accessNotice">{{ message }}</p>
+          }
+        </div>
       </div>
     </div>
   </div>

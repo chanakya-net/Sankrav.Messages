@@ -114,7 +114,7 @@ export class CatalogFacade {
     void this.session.run(() => this.load(id, background));
   }
 
-  async load(id: string, background = false): Promise<void> {
+  async load(id: string, background = false, accessNotice = ''): Promise<void> {
     const epoch = this.session.epoch();
     const path = base(id);
     const read = <T>(url: string) => this.api.request<T>(url, 'GET', undefined, background);
@@ -129,7 +129,7 @@ export class CatalogFacade {
     const apps = impact.rows.filter(row => row.enabled !== false).map(row => row.applicationId);
     this.state.show({ kind: 'editor', data: {
       apps, draft: detail.revision.draft,
-      saved: { ...detail, revisions, impact },
+      saved: { ...detail, revisions, impact, accessNotice },
     } });
     this.session.dirtyState(false);
   }

@@ -186,7 +186,8 @@ export interface EditorData {
   copy?: boolean;
   library?: string;
   provider?: Provider;
-  saved?: Detail & { revisions: Summary[]; impact: Impact };
+  // accessNotice describes the access change that caused this reload.
+  saved?: Detail & { revisions: Summary[]; impact: Impact; accessNotice?: string };
 }
 
 export const variants = ['Text', 'Attachment', 'Image', 'SecureLink'];
