@@ -10,7 +10,7 @@ test('partial publication retries only the failed product and preserves the sche
     expect(request.headers()['x-csrf']).toBe(session.csrf);
     expect(request.postDataJSON()).toMatchObject({ revision: id, action: 'Publish', effective: '2030-01-01T06:30:00.000Z' });
     if (requests.length === 2) return route.fulfill({ status: 409, json: { error: 'Conflict' } });
-    await route.fulfill({ json: { version: 1, scheduled: id } });
+    await route.fulfill({ json: { version: 1, scheduled: id, effective: '2030-01-01T06:30:00Z' } });
   });
   await page.goto('/templates?revision=' + id);
   await page.locator('#publish').click();
@@ -27,6 +27,7 @@ test('partial publication retries only the failed product and preserves the sche
   await page.locator('#publish').click();
   await page.getByRole('dialog').getByText('Publish', { exact: true }).click();
   await expect(page.getByText('Access changes saved.')).toBeVisible();
+  await expect(page.locator('#access-feedback')).toHaveText(/^v2 scheduled for retail · .*2030/);
   expect(requests).toEqual(['garage', 'retail', 'retail']);
 });
 
@@ -53,6 +54,7 @@ for (const action of ['Disable', 'Retire']) {
     await page.getByRole('dialog').getByText(action, { exact: true }).click();
     expect((await request).postDataJSON()).toEqual({ version: revision.version, reason: 'Test stop' });
     await expect(page.getByText('Access changes saved.')).toBeVisible();
+    await expect(page.locator('#access-feedback')).toHaveText('Revision 2 ' + action.toLowerCase() + 'd.');
   });
 }
 

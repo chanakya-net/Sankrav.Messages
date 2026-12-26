@@ -13,6 +13,7 @@
 .access-change { padding-left: 1.4rem; border-left: 1px solid var(--sk-border); }
 .access-change input { min-width: 0; max-width: 100%; }
 .access-change small { margin-top: -.45rem; }
+.access-change .access-feedback p { margin: .8rem 0 0; font-size: .875rem; overflow-wrap: anywhere; }
 .access-list { border: 1px solid var(--sk-border); border-radius: .65rem; overflow: hidden; }
 .access-entry { padding: .8rem 1rem; border-inline-start: 3px solid transparent; }
 .access-entry + .access-entry { border-top: 1px solid var(--sk-border); }
