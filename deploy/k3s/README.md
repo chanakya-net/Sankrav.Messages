@@ -166,7 +166,7 @@ Worker's permission back. So after the files are back, and before you release Me
 ## What it is connected to
 
 - **GitHub.** `dev-k3s` and `dev-k3s-broker` need the owner as reviewer, only the branch `main`, and no bypass for administrators. Each can
-  change only its own namespace, and none may ever get an Azure identity. Their variables are `K3S_API_URL` and `K3S_CA_CERT` with the
+  change only its own namespace, and none may ever get an Azure identity. Both require separate peers for [private Kubernetes access](#private-kubernetes-access). Their other variables are `K3S_API_URL` and `K3S_CA_CERT` with the
   values from Sankrav.Identity, and `AZURE_TENANT_ID`. The repository's own variable `AZURE_TENANT_ID` belongs to another, older tenant.
   Leave it as it is. Releases start only while the repository variable `K3S_RELEASES` is `on`.
 - **Azure.** The secrets come from the vault `kv-sankrav-msg-dev`. `.tofu/envs/dev/messaging` has the vault, the identities and the file
