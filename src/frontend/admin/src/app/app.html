@@ -49,7 +49,11 @@
     </header>
     <aside #drawer id="workspace" class="mb-sidebar" [attr.popover]="compact().matches ? 'auto' : null" aria-label="Workspace navigation">
       <div class="mb-sidebar__brand">
-        <img class="mb-brand-logo" src="/brand/logo-on-dark.svg" alt="Sankrav Messages" />
+        <img
+          class="mb-brand-logo"
+          [src]="theme.isDark() ? '/brand/logo-on-dark.svg' : '/brand/logo.svg'"
+          alt="Sankrav Messages"
+        />
       </div>
       @if (!compact().matches && canTest(account)) {
         <button brnButton type="button" class="primary mb-send" [attr.aria-current]="section() === 'test-send' ? 'page' : null"
@@ -248,64 +252,86 @@
     </main>
   </div>
 } @else {
-  <div class="mb-auth-shell">
-    <header class="mb-auth-header">
-      <div class="row">
-        <img
-          class="mb-brand-logo"
-          [src]="theme.isDark() ? '/brand/logo-on-dark.svg' : '/brand/logo.svg'"
-          alt="Sankrav Messages"
-        />
-      </div>
-      <div class="actions">
-        @if (state.label()) { <span class="pill accent">{{ state.label() }}</span> }
-        <mb-theme-toggle />
-      </div>
-    </header>
-    <main class="mb-auth-main">
-      <div class="mb-auth-stack">
-        @if (state.error()) {
-          <div #alert class="alert" role="alert" tabindex="-1">
-            <span>{{ state.error() }}</span>
-            @if (state.retry()) { <button type="button" (click)="reload()">Reload saved state</button> }
-          </div>
-        }
-        <div class="notice" role="status">{{ state.notice() }}</div>
-        <div class="activity-notice" id="activity-notice" role="status">{{ state.activity() }}</div>
-        @if (state.retryLogout()) {
-          <div class="panel stack">
-            <h1>Sign-out interrupted</h1>
-            <p class="muted">Complete sign-out to clear this operator session.</p>
-            <div><button type="button" class="primary" [disabled]="state.pending()" (click)="session.signOut()">Retry sign-out</button></div>
-          </div>
-        } @else if (section() === 'join') {
-          <section class="panel stack login">
-            @if (!state.error() && !state.environment()) {
-              <h1>Joining Sankrav Messaging</h1>
-              <p role="status">Verifying your Sankrav Account…</p>
-            } @else {
-              <h1>Continue from your invitation</h1>
-              <p>Reopen the latest invitation email to continue. If you already joined, sign in with your Sankrav Account.</p>
-              <a href="/sign-in">Sign in to Sankrav Messaging</a>
-            }
-          </section>
-        } @else if (state.environment() && !state.pending()) {
-          @defer (on immediate) {
-            <mb-sign-in />
-          } @placeholder {
-            <p class="muted" role="status">Loading sign-in…</p>
-          } @error {
-            <div class="alert" role="alert">
-              <span>Could not load sign-in.</span>
-              <button type="button" (click)="location.reload()">Reload page</button>
+  <section class="mb-auth-shell">
+    <div class="mb-auth-stage">
+      <main class="mb-auth-main">
+        <div class="mb-auth-stack">
+          @if (state.error()) {
+            <div #alert class="alert mb-auth-feedback" role="alert" tabindex="-1">
+              <span>{{ state.error() }}</span>
+              @if (state.retry()) { <button type="button" (click)="reload()">Reload saved state</button> }
             </div>
           }
-        } @else if (!state.error()) {
-          <p class="muted" role="status">Checking access…</p>
-        }
-      </div>
-    </main>
-  </div>
+          <div class="notice mb-auth-feedback" role="status">{{ state.notice() }}</div>
+          <div class="activity-notice mb-auth-feedback" id="activity-notice" role="status">{{ state.activity() }}</div>
+          <article class="mb-auth-card">
+            <div class="mb-auth-topbar">
+              <img
+                class="mb-auth-topbar__brand"
+                [src]="theme.isDark() ? '/brand/logo-on-dark.svg' : '/brand/logo.svg'"
+                alt="Sankrav Messages"
+              />
+              <div class="mb-auth-topbar__controls">
+                @if (state.label()) { <span class="pill accent">{{ state.label() }}</span> }
+                <mb-theme-toggle />
+              </div>
+            </div>
+            @if (state.retryLogout()) {
+              <header class="mb-auth-card__header">
+                <h1>Sign-out interrupted</h1>
+                <p>Complete sign-out to clear this operator session.</p>
+              </header>
+              <div class="mb-auth-card__body">
+                <button type="button" class="primary mb-auth-submit" [disabled]="state.pending()" (click)="session.signOut()">Retry sign-out</button>
+              </div>
+            } @else if (section() === 'join') {
+              <header class="mb-auth-card__header">
+                @if (!state.error() && !state.environment()) {
+                  <h1>Joining Sankrav Messaging</h1>
+                  <p role="status">Verifying your Sankrav Account…</p>
+                } @else {
+                  <h1>Continue from your invitation</h1>
+                  <p>Reopen the latest invitation email to continue. If you already joined, sign in with your Sankrav Account.</p>
+                }
+              </header>
+              @if (state.error() || state.environment()) {
+                <div class="mb-auth-card__body">
+                  <a class="mb-auth-link" href="/sign-in">Sign in to Sankrav Messaging</a>
+                </div>
+              }
+            } @else if (state.environment() && !state.pending()) {
+              @defer (on immediate) {
+                <mb-sign-in />
+              } @placeholder {
+                <div class="mb-auth-card__body">
+                  <p class="muted" role="status">Loading sign-in…</p>
+                </div>
+              } @error {
+                <div class="mb-auth-card__body">
+                  <div class="alert" role="alert">
+                    <span>Could not load sign-in.</span>
+                    <button type="button" (click)="location.reload()">Reload page</button>
+                  </div>
+                </div>
+              }
+            } @else if (!state.error()) {
+              <div class="mb-auth-card__body">
+                <p class="muted" role="status">Checking access…</p>
+              </div>
+            }
+          </article>
+        </div>
+      </main>
+      <aside class="mb-auth-visual" aria-hidden="true">
+        <img class="mb-auth-brand" src="/brand/logo-on-dark.svg" alt="Sankrav Messages" />
+        <div class="mb-auth-visual__copy">
+          <p class="mb-auth-visual__eyebrow">WhatsApp &amp; Messaging Operations</p>
+          <p class="mb-auth-visual__title">Messaging built for operators.</p>
+        </div>
+        <p class="mb-auth-visual__meta">Sankrav Messages</p>
+      </aside>
+    </div>
+  </section>
 }
 
 @if (dialog.question(); as question) {

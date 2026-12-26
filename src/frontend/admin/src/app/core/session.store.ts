@@ -83,12 +83,16 @@ export const SessionStore = signalStore(
     dirtyState(dirty: boolean) {
       patchState(store, { dirty });
     },
-    async login(notice = '') {
+    async login(notice = '', showEnrollment = false) {
       const epoch = store.epoch();
       const data = await api.request<Bootstrap>('/auth/start');
       if (store.epoch() !== epoch) return;
       api.csrf = data.csrf;
-      patchState(store, { environment: data.environment, notice, enrollmentPortal: portalPage(data.accountPortal, '/Account/Security') });
+      patchState(store, {
+        environment: data.environment,
+        notice,
+        enrollmentPortal: showEnrollment ? portalPage(data.accountPortal, '/Account/Security') : null,
+      });
     },
     authorize({ csrf, ...account }: Session) {
       if (!valid(account)) throw new Failure('Account disabled', 403);

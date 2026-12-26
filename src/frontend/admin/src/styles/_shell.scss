@@ -24,8 +24,9 @@ html {
   width: var(--sk-sidebar-w);
   height: 100dvh;
   border: 0;
-  background: #0d1b2a;
-  color: #c0cddd;
+  border-inline-end: 1px solid var(--sk-border);
+  background: var(--sk-rail);
+  color: var(--sk-ink-2);
   padding: 0;
   margin: 0;
   overflow-y: auto;
@@ -36,7 +37,7 @@ html {
   align-items: center;
   min-height: var(--sk-topbar-h);
   padding: 0.75rem 1.4rem;
-  border-bottom: 1px solid #243548;
+  border-bottom: 1px solid var(--sk-border);
 }
 
 .mb-brand-logo {
@@ -71,19 +72,19 @@ button.mb-nav-item {
   gap: .8rem;
   background: transparent;
   border: 0;
-  color: #b4c4d6;
+  color: var(--sk-ink-2);
 }
-button.mb-nav-item:hover:not(:disabled) { background: #203447; color: white; }
+button.mb-nav-item:hover:not(:disabled) { background: var(--sk-surface-2); color: var(--sk-ink); }
 button.mb-nav-item.primary, button.mb-nav-item.primary:hover:not(:disabled) {
-  color: white;
-  background: #183843;
-  box-shadow: inset 3px 0 #53dcc6;
+  color: var(--sk-primary-ink);
+  background: var(--sk-primary-soft);
+  box-shadow: inset 3px 0 var(--sk-primary);
 }
 .mb-nav-item__icon { flex: none; }
-.mb-nav-item.primary .mb-nav-item__icon { color: #53dcc6; }
-.mb-sidebar button:focus-visible { outline: 2px solid #89edd9; }
+.mb-nav-item.primary .mb-nav-item__icon { color: var(--sk-primary-ink); }
+.mb-sidebar button:focus-visible { outline: 2px solid var(--sk-primary); outline-offset: 2px; }
 .mb-sidebar .mb-send { margin: 1rem .95rem 0; flex-shrink: 0; }
-.mb-send[aria-current] { outline: 2px solid #75dcca; outline-offset: 2px; }
+.mb-send[aria-current] { outline: 2px solid var(--sk-primary); outline-offset: 2px; }
 .mb-topbar {
   position: sticky;
   top: 0;
@@ -117,8 +118,9 @@ button.mb-profile {
   place-items: center;
   width: 2rem;
   height: 2rem;
-  background: #102135;
-  color: #53dcc6;
+  background: var(--sk-primary-soft);
+  color: var(--sk-primary-ink);
+  border: 1px solid var(--sk-primary-border);
   border-radius: 50%;
   font-size: .82rem;
 }
@@ -150,35 +152,187 @@ button.mb-profile {
   outline: none;
 }
 
-/* Auth standalone shell */
+/* Auth split layout (matching Sankrav Garage) */
 .mb-auth-shell {
   min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
   background: var(--sk-bg);
+  color: var(--sk-ink);
 }
 
-.mb-auth-header {
+.mb-auth-stage {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(22rem, 44%) minmax(0, 1fr);
+}
+
+.mb-auth-visual {
+  order: -1;
   display: flex;
-  align-items: center;
+  flex-direction: column;
   justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.85rem 1.5rem;
-  border-bottom: 1px solid var(--sk-border);
-  background: var(--sk-rail);
+  padding: clamp(2rem, 4vw, 3.25rem);
+  background:
+    radial-gradient(
+      circle at 90% 90%,
+      color-mix(in srgb, var(--sk-primary) 34%, transparent),
+      transparent 55%
+    ),
+    #14171d;
+  color: #f3f4f6;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.mb-auth-brand {
+  width: min(16rem, 100%);
+  height: auto;
+}
+
+.mb-auth-visual__copy {
+  max-width: 25rem;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.mb-auth-visual__eyebrow {
+  margin: 0;
+  color: color-mix(in srgb, var(--sk-primary) 62%, #ffffff);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.mb-auth-visual__title {
+  margin: 0;
+  font-family: var(--sk-font-display);
+  font-size: clamp(1.6rem, 2.4vw, 2.1rem);
+  font-weight: 700;
+  line-height: 1.2;
+  color: #ffffff;
+}
+
+.mb-auth-visual__meta {
+  margin: 0;
+  color: #9ca3af;
+  font-size: 0.82rem;
 }
 
 .mb-auth-main {
-  flex: 1 1 auto;
-  display: grid;
-  place-items: center;
-  padding: 2rem 1rem 3rem;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: clamp(1.25rem, 3vw, 2.5rem);
 }
 
 .mb-auth-stack {
-  width: min(27rem, 100%);
+  width: min(26rem, 100%);
   display: grid;
   gap: 1rem;
+}
+
+.mb-auth-stack .mb-auth-feedback {
+  margin-bottom: 0;
+}
+
+.mb-auth-stack .mb-auth-feedback:empty {
+  display: none;
+}
+
+.mb-auth-card {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  border: 1px solid var(--sk-border);
+  border-radius: var(--sk-radius-xl);
+  background: var(--sk-surface);
+  box-shadow: var(--sk-shadow-md);
+}
+
+.mb-auth-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 1.05rem;
+  border-bottom: 1px solid var(--sk-border);
+  border-radius: var(--sk-radius-xl) var(--sk-radius-xl) 0 0;
+  background: var(--sk-surface-2);
+}
+
+.mb-auth-topbar__brand {
+  height: 1.25rem;
+  width: auto;
+  max-width: 55%;
+  object-fit: contain;
+}
+
+.mb-auth-topbar__controls {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.mb-auth-card__header {
+  padding: 1.35rem 1.45rem 0.45rem;
+}
+
+.mb-auth-card__header h1 {
+  margin: 0;
+  font-family: var(--sk-font-display);
+  font-size: 1.45rem;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.mb-auth-card__header p {
+  margin: 0.35rem 0 0;
+  color: var(--sk-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.mb-auth-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 0.75rem 1.45rem 1.45rem;
+}
+
+.mb-auth-submit {
+  width: 100%;
+  min-height: 2.75rem;
+}
+
+.mb-auth-link {
+  color: var(--sk-primary-ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  align-self: flex-start;
+}
+
+.mb-auth-link:hover {
+  color: var(--sk-primary-hover);
+  text-decoration: underline;
+}
+
+@media (max-width: 1023px) {
+  .mb-auth-stage {
+    grid-template-columns: 1fr;
+  }
+
+  .mb-auth-visual {
+    display: none;
+  }
+
+  .mb-auth-main {
+    min-height: 100dvh;
+    padding: 1.25rem 0.9rem;
+  }
 }
 
 /* Sankrav Theme Toggle & Swatch Popover */

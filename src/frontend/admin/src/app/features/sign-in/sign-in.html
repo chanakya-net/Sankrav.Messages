@@ -1,13 +1,11 @@
-<form class="panel stack login" (submit)="$event.preventDefault(); session.signIn()">
-  <div class="stack">
-    <div class="mb-login-mark">
-      <img src="/favicon.svg" alt="" width="40" height="40" />
-    </div>
+<form (submit)="$event.preventDefault(); session.signIn()">
+  <header class="mb-auth-card__header">
     <h1>Sign in to Sankrav Messages</h1>
-    <p class="login__lead">Continue with your Sankrav Account.</p>
+  </header>
+  <div class="mb-auth-card__body">
+    <button brnButton type="submit" class="primary mb-auth-submit" [disabled]="session.state.pending()">Continue with Sankrav Account</button>
+    @if (session.state.enrollmentPortal(); as portal) {
+      <a class="mb-auth-link" [href]="portal" target="_blank" rel="noopener noreferrer">Manage Sankrav Account security</a>
+    }
   </div>
-  @if (session.state.enrollmentPortal(); as portal) {
-    <a [href]="portal" target="_blank" rel="noopener noreferrer">Manage Sankrav Account security</a>
-  }
-  <button brnButton type="submit" class="primary" [disabled]="session.state.pending()">Continue with Sankrav Account</button>
 </form>
