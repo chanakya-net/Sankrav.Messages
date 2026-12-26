@@ -21,8 +21,6 @@ on:
           - Maintenance - start or update RabbitMQ
           - Maintenance - stop RabbitMQ
           - Maintenance - restore RabbitMQ from its export
-          - Verify private connection
-          - Verify private RabbitMQ connection
         default: Release newest version
 
 permissions:
@@ -79,7 +77,6 @@ jobs:
           set -euo pipefail
           note=""
           case "$CHANGE" in
-            "Verify private connection"|"Verify private RabbitMQ connection") command=verify ;;
             "Release newest version") command=release ;;
             "Roll back to previous version") command=roll-back ;;
             "Maintenance - stop everything")
@@ -126,7 +123,7 @@ jobs:
           deploy/k3s/prepare-release.sh "$COMMAND"
 
   release:
-    name: ${{ needs.prepare.outputs.command == 'verify' && 'Verify' || 'Change' }} Messages after approval
+    name: Change Messages after approval
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -223,20 +220,6 @@ jobs:
           test "$identity" = "github:$GITHUB_REPOSITORY_ID:$GATE_NAME"
           sudo wg show wg-k3s latest-handshakes | awk '$2 > 0 { ok=1 } END { exit !ok }'
           echo "Verified $identity on $PRIVATE_URL"
-
-      - name: Verify permissions without deploying
-        if: startsWith(inputs.change, 'Verify ')
-        timeout-minutes: 1
-        env:
-          SCOPE: ${{ env.GATE == 'dev-k3s-broker' && 'broker' || 'messaging' }}
-        run: |
-          set -euo pipefail
-          kubectl auth can-i get pods -n "$SCOPE" --quiet
-          kubectl auth can-i patch deployments -n "$SCOPE" --quiet
-          denied=$(kubectl auth can-i get secrets -n kube-system) || test "$?" = 1
-          test "$denied" = no
-          denied=$(kubectl auth can-i patch deployments -n identity) || test "$?" = 1
-          test "$denied" = no
 
       - name: Change the apps
         if: contains(fromJSON('["release","roll-back","stop-all","start","stop-worker","start-worker","start-rabbitmq","stop-rabbitmq","restore-rabbitmq"]'), needs.prepare.outputs.command)
