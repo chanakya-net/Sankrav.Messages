@@ -1,7 +1,6 @@
 <form (submit)="$event.preventDefault(); session.signIn()">
   <header class="mb-auth-card__header">
     <h1>Sign in to Sankrav Messages</h1>
-    <p>Continue with your Sankrav Account.</p>
   </header>
   <div class="mb-auth-card__body">
     <button brnButton type="submit" class="primary mb-auth-submit" [disabled]="session.state.pending()">Continue with Sankrav Account</button>
