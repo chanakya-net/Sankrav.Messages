@@ -193,6 +193,8 @@ Worker's permission back. So after the files are back, and before you release Me
 Use the usual release or rollback from main. The approved job in `dev-k3s` uses peer `10.250.64.14/32`. RabbitMQ uses a separate approval in `dev-k3s-broker` and peer `10.250.64.15/32`. Keep `K3S_API_URL` public for HTTPS probes and TLS identity. Keep `K3S_CA_CERT` unchanged.
 The operator registers the peer first, sets the environment secret `WG_PRIVATE_KEY` and variable `WG_SERVER_PUBLIC_KEY`,
 then selects `K3S_PRIVATE_API_URL=https://10.250.64.1:6443` last. Keep both new variables at environment level only. Only Kubernetes traffic takes the tunnel.
+Private releases require a main ancestor whose release script, library and token helper match the dispatch revision.
+If they differ, review and build a compatible version. Rollback uses main scripts with saved settings and images.
 Approve only trusted application commits. Scripts on this sudo-enabled runner could read the active peer key.
 Revoke it if exposure is suspected. Verify first because a failed release login can mark history as interrupted.
 
