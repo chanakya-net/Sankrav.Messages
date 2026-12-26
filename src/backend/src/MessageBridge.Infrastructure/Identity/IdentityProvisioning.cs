@@ -82,6 +82,7 @@ public sealed partial class IdentityProvisioning(
 
     private async Task WorkAsync(TextWriter output, CancellationToken ct)
     {
+        var parked = await db.Set<IdentitySignalWork>().CountAsync(w => w.Scope == Scope && w.State == "parked", ct);
         var signals = await db.Set<IdentitySignalWork>().CountAsync(w => w.Scope == Scope && w.State == "pending", ct);
         var terms = await db.Set<IdentityTerminationWork>().CountAsync(w => w.Scope == Scope && w.State == "pending", ct);
         var gaps = await db.Set<IdentityStream>().CountAsync(s => s.Scope == Scope && s.Uncertain, ct);
@@ -98,6 +99,7 @@ public sealed partial class IdentityProvisioning(
             .Select(s => s.GapSince).MinAsync(ct);
         await output.WriteLineAsync(FormattableString.Invariant(
             $"Signals pending: {signals}; terminations pending: {terms}; gaps: {gaps}; quarantined streams: {quarantined}"));
+        await output.WriteLineAsync(FormattableString.Invariant($"Signals parked: {parked}"));
         await output.WriteLineAsync(FormattableString.Invariant(
             $"Positions known only from snapshots: {replay}; deletion reviews pending: {review}"));
         await output.WriteLineAsync(FormattableString.Invariant($"Oldest pending signal: {oldest:O}; oldest gap: {gapSince:O}"));

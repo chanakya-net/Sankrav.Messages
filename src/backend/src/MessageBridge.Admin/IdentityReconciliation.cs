@@ -162,7 +162,7 @@ internal sealed class IdentityReconciliationWorker(
         if (cycle.Signal is { } signal && await store.CanSendSignalAsync(cycle, ct))
         {
             var result = await SendSignalAsync(client, signal, ct);
-            await store.FinishSignalAsync(cycle, result.Receipt, result.Conflict, ct);
+            await store.FinishSignalAsync(cycle, result.Receipt, result.Conflict, ct, result.RetryAfter);
         }
         if (cycle.Termination is { } termination)
         {
@@ -185,16 +185,16 @@ internal sealed class IdentityReconciliationWorker(
         return snapshotSucceeded;
     }
 
-    private static async Task<(Receipt? Receipt, bool Conflict)> SendSignalAsync(
+    private static async Task<(Receipt? Receipt, bool Conflict, int? RetryAfter)> SendSignalAsync(
         IProductIdentityClient client, Infrastructure.Identity.IdentitySignalWork work, CancellationToken ct)
     {
         try
         {
-            return (await client.SignalAsync(new Signal(work.Id.ToString("D"), work.Subject, work.Type), ct), false);
+            return (await client.SignalAsync(new Signal(work.Id.ToString("D"), work.Subject, work.Type), ct), false, null);
         }
         catch (IdentityClientException ex)
         {
-            return (null, ex.StatusCode == 409);
+            return (null, ex.StatusCode == 409, ex.RetryAfterSeconds);
         }
     }
 

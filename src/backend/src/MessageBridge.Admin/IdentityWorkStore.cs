@@ -197,7 +197,8 @@ internal sealed partial class IdentityWorkStore(MessageBridgeDbContext db, Catal
                 && s.Subject == cycle.Signal.Subject && s.State != "active", ct);
     }
 
-    internal async Task FinishSignalAsync(IdentityWorkCycle cycle, Receipt? receipt, bool conflict, CancellationToken ct)
+    internal async Task FinishSignalAsync(
+        IdentityWorkCycle cycle, Receipt? receipt, bool conflict, CancellationToken ct, int? retryAfter = null)
     {
         if (cycle.Signal == null)
         {
@@ -229,9 +230,15 @@ internal sealed partial class IdentityWorkStore(MessageBridgeDbContext db, Catal
         {
             work.State = "quarantined";
         }
+        else if (work.Attempts >= 12)
+        {
+            work.State = "parked";
+        }
         else
         {
-            work.Due = RetryAt(now, work.Attempts);
+            var minimum = now.AddSeconds(Math.Clamp(retryAfter ?? 0, 0, 3600));
+            var backoff = RetryAt(now, work.Attempts);
+            work.Due = (minimum > backoff ? minimum : backoff).AddMilliseconds(Random.Shared.Next(250));
         }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

@@ -108,6 +108,7 @@ public sealed class ProvisioningDecisionTests
         await fixture.Db.SaveChangesAsync();
         using var output = new StringWriter();
         await fixture.Provisioning.RunAsync(["identity-work"], output, default);
+        Assert.Contains("Signals parked: 0", output.ToString(), StringComparison.Ordinal);
         Assert.Contains("terminations pending: 1", output.ToString(), StringComparison.Ordinal);
         Assert.Contains("gaps: 1; quarantined streams: 1", output.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("subject", output.ToString(), StringComparison.Ordinal);
