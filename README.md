@@ -14,7 +14,7 @@ WhatsApp supports disabled, simulated, single-recipient MetaTest and application
 
 ## Dependencies
 
-- [Sankrav Identity](https://github.com/chanakya-net/Sankrav.Identity) provides the shared Sankrav Account, authentication, MFA and invitation services. Sankrav Messages maintains its own product access and operator roles. The Admin host uses [Identity SDK 1.1.0-preview.10](eng/identity-packages.md) from the local feed. Run `sh eng/verify-identity-feed.sh` before restoring.
+- [Sankrav Identity](https://github.com/chanakya-net/Sankrav.Identity) provides the shared Sankrav Account, authentication, MFA and invitation services. Sankrav Messages maintains its own product access and operator roles. The Admin host uses [Identity SDK 1.1.0-preview.11](eng/identity-packages.md) from the local feed. Run `sh eng/verify-identity-feed.sh` before restoring.
 - **PostgreSQL** stores application state, delivery records and the outbox. **RabbitMQ** transports messages to the worker.
 - **Meta WhatsApp Cloud API** and an approved test sender are required for real MetaTest delivery. MetaTest setup requires the appropriate provider credentials and an isolated test environment.
 - Development requires the **.NET 11 SDK** pinned in `global.json`, **Node.js 24.15+ (24.x)**, **Bun 1.4.5**, and **Docker with Compose**. Integration tests use Testcontainers. Buf is used for Protobuf checks.
@@ -256,3 +256,12 @@ eng/           Build, identity feed and deployment tooling
 ```
 
 See the [sample client](src/backend/samples/MessageBridge.SampleClient/README.md) for publisher examples.
+
+## Identity delivery operations
+
+Use the [verified Identity package set](eng/identity-packages.md) for local testing. The existing queue stores the attempt count and parked state. Conflicting receipts remain quarantined separately.
+Keep the additive schema during application rollback. Older workers may not respect parking. Pause delivery before rollback and verify pending IDs and due times before resuming.
+
+Signal and review submissions can return 429 or 503. Keep the same ID and payload, observe Retry-After and leave protected operations pending. Credential refusals can be transient. Investigate repeated 401 or 403 responses before retrying. Twelve unsuccessful background attempts park the work.
+
+Run `psql -X -f eng/check-identity-retries.sql` each minute against this product database under a monitoring role with read access. Route nonzero exits to the product on-call. Inspect `"IdentitySignalWork"` for `"State"='parked'` using a restricted operator connection. Check credentials, product registration and Identity capacity, reconcile any uncertain commit, and respect the last server delay. Record the incident and intended item. After correcting the cause, run `psql -X -v signal_id=UUID -f eng/resume-identity-signal.sql` under the maintenance role. Expect one returned ID. Verify a matching committed receipt and no pending duplicates. Never manually mark the work committed.

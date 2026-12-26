@@ -32,6 +32,26 @@ public sealed class IdentityWorkRetryTests
     }
 
     [Fact]
+    public async Task SignalThrottleSurvivesLeaseReleaseAndParksAfterTwelveFailures()
+    {
+        await using var fixture = new ReconciliationFixture();
+        await SeedSignalAsync(fixture);
+        for (var attempt = 1; attempt <= 12; attempt++)
+        {
+            var cycle = await fixture.Work.ClaimAsync(default);
+            Assert.NotNull(cycle!.Signal);
+            await fixture.Work.FinishSignalAsync(cycle, null, false, default, 300);
+            await fixture.Work.ReleaseAsync(cycle, default);
+            fixture.Time.Advance(TimeSpan.FromSeconds(299));
+            var early = await fixture.Work.ClaimAsync(default);
+            Assert.Null(early!.Signal);
+            await fixture.Work.ReleaseAsync(early, default);
+            fixture.Time.Advance(TimeSpan.FromSeconds(310));
+        }
+        Assert.Equal("parked", (await fixture.Db.Set<IdentitySignalWork>().SingleAsync()).State);
+    }
+
+    [Fact]
     public async Task TerminationFailureRetriesAndLostLeaseCannotCommitOldReceipt()
     {
         await using var fixture = new ReconciliationFixture();
