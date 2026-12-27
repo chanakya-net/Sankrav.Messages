@@ -352,6 +352,8 @@ jobs:
         run: |
           python3 scripts/infra/services.py
           cd scripts/infra && python3 -B -m unittest test_services
+      - name: Check what the router of Admin lets through
+        run: bash .github/scripts/tests/admin-router-contract.test.sh
       - name: Check the daily export of RabbitMQ
         working-directory: scripts/infra/rabbitmq/agent
         run: |

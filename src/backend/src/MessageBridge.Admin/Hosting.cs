@@ -27,6 +27,7 @@ internal static class Hosting
         builder.Services.AddSingleton(settings);
         builder.Services.AddSingleton(_ => NpgsqlDataSourceFactory.Create(config.GetSection("Database").Get<DatabaseOptions>()!));
         builder.Services.AddDbContext<MessageBridgeDbContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()));
+        Readiness.Register(builder.Services);
         builder.Services.AddScoped<TemplateCatalog>();
         builder.Services.AddScoped<Infrastructure.Governance.Accounts>();
         builder.Services.AddScoped<Infrastructure.Governance.MetaRates>();
@@ -95,9 +96,8 @@ internal static class Hosting
         });
         PublisherIdentity.Map(app);
         app.MapGet("/auth/logout-callback", () => Results.LocalRedirect("/sign-in"));
-        app.MapGet("/health/ready", async (MessageBridgeDbContext db) =>
-            await db.Database.CanConnectAsync() && !(await db.Database.GetPendingMigrationsAsync()).Any()
-                ? Results.Ok() : Results.StatusCode(503));
+        app.MapGet("/health/ready", async (Readiness readiness, CancellationToken cancel) =>
+            await readiness.IsReadyAsync(cancel) ? Results.Ok() : Results.StatusCode(503));
         foreach (var route in new[] { "/", "/templates", "/sign-in", "/overview", "/applications", "/test-send", "/usage", "/budgets",
             "/meta-rates", "/exceptions", "/join", "/people" })
         {

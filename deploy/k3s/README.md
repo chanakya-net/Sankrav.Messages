@@ -21,11 +21,14 @@ then **start or update RabbitMQ** before **start Worker**. Use export recovery o
 ```bash
 host=messages.sankrav.com receiver=messages-receiver.sankrav.com
 ask() { curl -sS --max-time 15 --output /dev/null --write-out '%{http_code} ' "$@"; }
-ask "https://$host/health/ready"; ask "https://$host/auth/identity/callback"; ask "https://$host/webhooks/whatsapp"
+ask "https://$host/sign-in"; ask "https://$host/health/ready"; ask "https://$host/auth/identity/callback"; ask "https://$host/webhooks/whatsapp"
 ask --head "https://$receiver/internal/identity/events"; ask --head "https://$receiver/internal/identity/backchannel-logout"; echo
 ```
 
-This must print `200 303 403 204 204`. `503` instead of `303` means that the sign-in settings from Identity's Publisher are missing.
+This must print `200 404 303 403 204 204`. `503` instead of `303` means that the sign-in settings from Identity's Publisher are missing.
+The `404` keeps the readiness check, which asks the database, away from visitors. Kubernetes asks port 8081 of the pod instead.
+After a rollback to a version from before this change, `200` in its place is right. The check is then public again, so release a newer
+version soon.
 
 - Verify every active connection is ready in **Applications**. Confirm **Delivered** in **Usage and history**
   from a Meta callback. A queue acknowledgment alone proves nothing about delivery.

@@ -48,7 +48,8 @@ answers() {
   if ! contains admin "$@"; then
     return
   fi
-  expect 200 messages.sankrav.com /health/ready || return 1
+  # The pod's own probe has already asked for the database. Its address is not public.
+  expect 200 messages.sankrav.com /sign-in || return 1
   # Sends the visitor back to the sign-in page. Without the sign-in settings from Identity's Publisher it answers 503.
   expect 303 messages.sankrav.com /auth/identity/callback || return 1
   # Meta's address refuses a request without Meta's token.
