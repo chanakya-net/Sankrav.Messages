@@ -223,63 +223,7 @@ internal static class CatalogApi
         };
     }
 
-    private static async Task<object> ListAsync([AsParameters] Filters f, TemplateCatalog repo, CatalogSettings settings, HttpContext c)
-    {
-        var admin = CatalogViews.Admin(c);
-        var apps = await repo.Products.OrderBy(p => p.ApplicationId).Select(p => p.ApplicationId).ToListAsync();
-        var grants = await repo.Grants.Where(g => g.Current != null &&
-            repo.Revisions.Any(r => r.Id == g.Current && r.Stop == null)).ToListAsync();
-        var revisions = repo.Revisions.AsNoTracking();
-        if (!string.IsNullOrEmpty(f.Locale))
-        {
-            revisions = revisions.Where(x => x.Locale == f.Locale);
-        }
-        if (!string.IsNullOrEmpty(f.Variant))
-        {
-            revisions = revisions.Where(x => x.Variant == f.Variant);
-        }
-        var all = await revisions.Select(r => new
-        {
-            r.Key,
-            r.Locale,
-            r.Variant,
-            r.Id,
-            r.Number,
-            r.Status,
-            r.Stop,
-            ProviderName = admin ? r.ProviderName : "",
-            r.Content,
-            r.Observed,
-            r.Changed
-        }).ToListAsync();
-        var rows = all.GroupBy(x => (x.Key, x.Locale, x.Variant)).Select(group =>
-        {
-            var latest = group.MaxBy(x => x.Number)!;
-            var active = grants.Where(g => group.Any(r => r.Id == g.Current))
-                .ToDictionary(g => g.ApplicationId, g => group.Single(x => x.Id == g.Current).Number);
-            var draft = System.Text.Json.JsonSerializer.Deserialize<Draft>(latest.Content)!;
-            var name = draft.Name;
-            return new
-            {
-                latest.Id,
-                latest.Key,
-                latest.Locale,
-                latest.Variant,
-                draft.Category,
-                latest.Number,
-                Name = name,
-                State = latest.Stop ?? latest.Status,
-                latest.Observed,
-                Stale = latest.Observed < DateTimeOffset.UtcNow.AddMinutes(-settings.FreshMinutes),
-                Active = active,
-                Changed = group.Max(r => r.Changed),
-                Match = string.IsNullOrEmpty(f.Search) || group.Any(x =>
-                    (x.Key + " " + name + " " + x.ProviderName).Contains(f.Search, StringComparison.OrdinalIgnoreCase))
-            };
-        }).Where(x => x.Match && (string.IsNullOrEmpty(f.Status) || x.State == f.Status) &&
-            (string.IsNullOrEmpty(f.Application) || x.Active.ContainsKey(f.Application)) &&
-            (string.IsNullOrEmpty(f.Publication) || (x.Active.Count > 0) == (f.Publication == "Published")))
-            .OrderByDescending(x => x.Changed).ThenBy(x => x.Id).Skip(Math.Max(0, f.Cursor ?? 0)).Take(26).ToArray();
-        return new { Apps = apps, Rows = rows.Take(25), More = rows.Length > 25 };
-    }
+    private static Task<object> ListAsync([AsParameters] Filters f, TemplateCatalog repo, CatalogSettings settings, HttpContext c) =>
+        TemplateListing.ReadAsync(f, repo, settings, c);
+
 }

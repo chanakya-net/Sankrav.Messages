@@ -13,6 +13,12 @@ internal static class Ingress
 
     internal static void Configure(WebApplicationBuilder builder)
     {
+        var windowSeconds = builder.Configuration.GetValue("Webhook:RateWindowSeconds", 1);
+        if (windowSeconds is < 1 or > 60)
+        {
+            throw new InvalidOperationException("Use a webhook rate window between 1 and 60 seconds.");
+        }
+        var callbackWindow = TimeSpan.FromSeconds(windowSeconds);
         builder.Services.AddOpenTelemetry().ConfigureResource(r => r.AddService("MessageBridge.Webhooks"))
             .WithMetrics(metrics =>
             {
@@ -25,9 +31,26 @@ internal static class Ingress
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = 429;
+            // Bound aggregate work before a request rents its body buffer or verifies its signature.
+            options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+                PartitionedRateLimiter.Create<HttpContext, string>(context =>
+                    context.Request.Path.StartsWithSegments("/webhooks")
+                        ? RateLimitPartition.GetFixedWindowLimiter("webhook-host",
+                            _ => new FixedWindowRateLimiterOptions
+                            {
+                                PermitLimit = 40,
+                                Window = callbackWindow,
+                                QueueLimit = 0
+                            })
+                        : RateLimitPartition.GetNoLimiter("other")),
+                PartitionedRateLimiter.Create<HttpContext, string>(context =>
+                    context.Request.Path.StartsWithSegments("/webhooks")
+                        ? RateLimitPartition.GetConcurrencyLimiter("webhook-host",
+                            _ => new ConcurrencyLimiterOptions { PermitLimit = 8, QueueLimit = 0 })
+                        : RateLimitPartition.GetNoLimiter("other")));
             options.AddPolicy("callbacks", context => RateLimitPartition.GetFixedWindowLimiter(
                 Partition(context.Connection.RemoteIpAddress),
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 100, Window = TimeSpan.FromSeconds(1) }));
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = callbackWindow, QueueLimit = 0 }));
             options.AddFixedWindowLimiter("health", policy =>
             {
                 policy.PermitLimit = 3;

@@ -65,6 +65,7 @@ public sealed class DeliveryOutboxTests(IntegrationEnvironmentFixture fixture)
         delayed.Due = now.AddMinutes(1);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
+        await scenario.FinishLegacySeedAsync();
         await db.Database.MigrateAsync("20261219145157_DeliveryRecovery");
         await db.Database.MigrateAsync();
         (await db.Set<WhatsAppDispatch>().SingleAsync()).Legacy.Should().BeTrue();

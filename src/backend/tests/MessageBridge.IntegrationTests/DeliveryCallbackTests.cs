@@ -147,7 +147,8 @@ public sealed class DeliveryCallbackTests(IntegrationEnvironmentFixture fixture)
         (await db.Set<DeliveryView>().SingleAsync()).State.Should().Be("Unknown");
         (await db.Set<DeliveryEvent>().SingleAsync()).Version.Should().Be(2);
         (await db.Set<DeliveryReview>().CountAsync()).Should().Be(0);
-        (await db.Set<DeliveryItem>().CountAsync()).Should().Be(3);
+        (await db.Set<DeliveryItem>().CountAsync()).Should().Be(2);
+        (await db.Set<DeliveryItem>().AnyAsync(i => i.Match == "Quarantined")).Should().BeFalse();
     }
 
     [Fact]

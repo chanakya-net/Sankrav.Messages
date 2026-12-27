@@ -37,7 +37,7 @@ public sealed class DeliveryItem
         events.ToTable("delivery_outbox");
         events.HasIndex(e => e.Published).HasFilter("\"Published\" IS NOT NULL");
         events.HasIndex(e => new { e.Scope, e.Created }).HasFilter("\"Published\" IS NULL");
-        items.HasIndex(i => i.Received).HasFilter("\"Match\" = 'Scheduled'");
+        items.HasIndex(i => i.Received).HasFilter("\"Match\" IN ('Scheduled', 'Quarantined')");
         model.Entity<WhatsAppAttempt>().HasIndex(a => a.LeaseUntil).HasFilter("\"Result\" = 'Submitting'");
         events.Property(x => x.Tries).IsConcurrencyToken();
         events.HasIndex(x => new { x.DispatchId, x.Version }).IsUnique();

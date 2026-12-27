@@ -17,7 +17,7 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224111747_PricedDispatch";
+    public override string LastMigrationId => "20261227173919_TemplateRevisionSearchName";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -561,6 +561,12 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Locale")
                     .IsRequired()
                     .HasColumnType("text");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("text")
+                    .HasComputedColumnSql("COALESCE(\"Content\"::jsonb ->> 'Name', '')", true);
 
                 b.Property<DateTimeOffset?>("NextSync")
                     .HasColumnType("timestamp with time zone");
@@ -1929,7 +1935,7 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("Received")
-                    .HasFilter("\"Match\" = 'Scheduled'");
+                    .HasFilter("\"Match\" IN ('Scheduled', 'Quarantined')");
 
                 b.HasIndex("DispatchId", "ProviderTime");
 

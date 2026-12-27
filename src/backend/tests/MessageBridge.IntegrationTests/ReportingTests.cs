@@ -185,6 +185,7 @@ public sealed class ReportingTests(IntegrationEnvironmentFixture fixture) : Gove
         await SetupAsync(db);
         await SendAsync(UtilityRouteTests.Link(Retail));
         await DrainAsync();
+        await scenario.FinishLegacySeedAsync();
         await db.Database.MigrateAsync("20261219183527_GovernedRecovery");
         await db.Database.MigrateAsync();
         await using (var owner = new MessageBridgeDbContext(_options))

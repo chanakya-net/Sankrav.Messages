@@ -14,6 +14,11 @@ public sealed class MessageProcessingHistoryOptions
 
     public bool CleanupEnabled { get; set; }
 
+    public bool DeliveryCleanupEnabled { get; set; } = true;
+
+    [Range(1, 1_440)]
+    public int DeliveryCleanupIntervalMinutes { get; set; } = 1;
+
     [Range(1, 10_000)]
     public int CleanupBatchSize { get; set; } = 500;
 

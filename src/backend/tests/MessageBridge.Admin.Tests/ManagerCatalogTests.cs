@@ -26,6 +26,31 @@ public sealed class ManagerCatalogTests
         return browser;
     }
 
+    [Fact]
+    public async Task Large_catalog_remains_browsable_with_search_and_filters()
+    {
+        await using var host = new AdminHost();
+        using var manager = await SignInAsync(host);
+        await host.UpdateAsync(db =>
+        {
+            db.AddRange(Enumerable.Range(0, 10_001).Select(i => new Revision
+            {
+                Scope = "local:Simulated:",
+                Key = "overflow" + i,
+                Variant = "Text",
+                Locale = "en-US",
+                Draft = CatalogFixtures.Receipt
+            }));
+            return Task.CompletedTask;
+        });
+        (await manager.GetAsync(Templates)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await manager.GetAsync(Templates + "?cursor=25")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await manager.GetAsync(Templates + "?application=retail")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var found = await SafeAsync(await manager.GetAsync(Templates + "?search=overflow10000&locale=en-US&variant=Text"));
+        found.GetProperty("rows").GetArrayLength().ShouldBe(1);
+        (await manager.GetAsync(Templates + "?variant=Image")).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
     internal static void Only(JsonElement value, string fields) =>
         value.EnumerateObject().Select(p => p.Name).Order().ShouldBe(fields.Split(' ').Order());
 
