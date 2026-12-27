@@ -1,4 +1,6 @@
 using MessageBridge.Domain.Processing;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -8,6 +10,10 @@ namespace MessageBridge.Infrastructure.Persistence;
 
 public sealed class ProcessingHistoryCleanupService : BackgroundService
 {
+    private static readonly Meter Meter = new("MessageBridge.Cleanup");
+    private static readonly Counter<long> Deleted = Meter.CreateCounter<long>("delivery.cleanup.deleted");
+    private static readonly Counter<long> Deferred = Meter.CreateCounter<long>("delivery.cleanup.deferred");
+    private static readonly Histogram<double> OldestAge = Meter.CreateHistogram<double>("delivery.cleanup.oldest_age_seconds");
     private readonly MessageProcessingHistoryOptions _options;
     private readonly IDbContextFactory<MessageBridgeDbContext> _contextFactory;
     private readonly IHostEnvironment _environment;
@@ -45,21 +51,25 @@ public sealed class ProcessingHistoryCleanupService : BackgroundService
         }
     }
 
-    internal static async Task CleanupDeliveryAsync(MessageBridgeDbContext db, int limit, CancellationToken token)
+    internal static async Task<bool> CleanupDeliveryAsync(MessageBridgeDbContext db, int limit, CancellationToken token)
     {
         var now = await Governance.DispatchTime.NowAsync(db);
         var window = now.ToUnixTimeSeconds() / 60 - 1;
-        await db.Set<Governance.Permit>().Where(x => x.Bucket.StartsWith("recipient:") && x.Window < window)
+        var permits = await db.Set<Governance.Permit>().Where(x => x.Bucket.StartsWith("recipient:") && x.Window < window)
             .OrderBy(x => x.Window).Take(limit).ExecuteDeleteAsync(token);
         var cutoff = now.AddDays(-30);
         var expired = now.AddMinutes(-5);
-        await db.Set<Governance.ReadyWork>().Where(w => db.Set<WhatsAppDispatch>().Any(d => d.Id == w.DispatchId &&
+        var ready = await db.Set<Governance.ReadyWork>().Where(w => db.Set<WhatsAppDispatch>().Any(d => d.Id == w.DispatchId &&
             d.State == "Blocked" && d.ExpiresAt <= expired)).OrderBy(w => w.Due).Take(limit).ExecuteDeleteAsync(token);
-        await db.Set<DeliveryEvent>().Where(e => e.Published < cutoff).OrderBy(e => e.Published).Take(limit).ExecuteDeleteAsync(token);
-        await db.Set<DeliveryItem>().Where(i => (i.Match == "Scheduled" || i.Match == "Quarantined") && i.Received < cutoff)
+        var events = await db.Set<DeliveryEvent>().Where(e => e.Published < cutoff).OrderBy(e => e.Published)
+            .Take(limit).ExecuteDeleteAsync(token);
+        var inbox = await db.Set<DeliveryItem>().Where(i =>
+                (i.Match == "Scheduled" || i.Match == "Quarantined") && i.Received < cutoff)
             .OrderBy(i => i.Received).Take(limit).ExecuteDeleteAsync(token);
-        await db.Set<DeliveryReview>().Where(r => r.Action == "Preview" && r.At < expired &&
+        var reviews = await db.Set<DeliveryReview>().Where(r => r.Action == "Preview" && r.At < expired &&
             !db.Set<DeliveryLink>().Any(l => l.PreviewId == r.Id)).OrderBy(r => r.At).Take(limit).ExecuteDeleteAsync(token);
+        Deleted.Add(permits + ready + events + inbox + reviews);
+        return permits == limit || ready == limit || events == limit || inbox == limit || reviews == limit;
     }
 
     private async Task CleanupAsync(CancellationToken cancellationToken)
@@ -74,8 +84,27 @@ public sealed class ProcessingHistoryCleanupService : BackgroundService
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
         if (deliveryDue && context.Database.IsRelational())
         {
-            await CleanupDeliveryAsync(context, _options.CleanupBatchSize, cancellationToken);
-            _lastDeliveryCleanup = DateTimeOffset.UtcNow;
+            var watch = Stopwatch.StartNew();
+            var more = false;
+            var batches = 0;
+            do
+            {
+                more = await CleanupDeliveryAsync(context, _options.CleanupBatchSize, cancellationToken);
+                batches++;
+            } while (more && batches < 20 && watch.Elapsed < TimeSpan.FromSeconds(5) &&
+                !cancellationToken.IsCancellationRequested);
+            if (more)
+            {
+                Deferred.Add(1);
+            }
+            else
+            {
+                _lastDeliveryCleanup = DateTimeOffset.UtcNow;
+            }
+            var oldest = await context.Set<DeliveryItem>().Where(i =>
+                    (i.Match == "Scheduled" || i.Match == "Quarantined") && i.Received < DateTimeOffset.UtcNow.AddDays(-30))
+                .MinAsync(i => (DateTimeOffset?)i.Received, cancellationToken);
+            OldestAge.Record(oldest.HasValue ? (DateTimeOffset.UtcNow - oldest.Value).TotalSeconds : 0);
         }
         if (!_options.CleanupEnabled)
         {

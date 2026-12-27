@@ -13,6 +13,12 @@ internal static class Ingress
 
     internal static void Configure(WebApplicationBuilder builder)
     {
+        var windowSeconds = builder.Configuration.GetValue("Webhook:RateWindowSeconds", 1);
+        if (windowSeconds is < 1 or > 60)
+        {
+            throw new InvalidOperationException("Use a webhook rate window between 1 and 60 seconds.");
+        }
+        var callbackWindow = TimeSpan.FromSeconds(windowSeconds);
         builder.Services.AddOpenTelemetry().ConfigureResource(r => r.AddService("MessageBridge.Webhooks"))
             .WithMetrics(metrics =>
             {
@@ -33,7 +39,7 @@ internal static class Ingress
                             _ => new FixedWindowRateLimiterOptions
                             {
                                 PermitLimit = 40,
-                                Window = TimeSpan.FromSeconds(1),
+                                Window = callbackWindow,
                                 QueueLimit = 0
                             })
                         : RateLimitPartition.GetNoLimiter("other")),
@@ -44,7 +50,7 @@ internal static class Ingress
                         : RateLimitPartition.GetNoLimiter("other")));
             options.AddPolicy("callbacks", context => RateLimitPartition.GetFixedWindowLimiter(
                 Partition(context.Connection.RemoteIpAddress),
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromSeconds(1), QueueLimit = 0 }));
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = callbackWindow, QueueLimit = 0 }));
             options.AddFixedWindowLimiter("health", policy =>
             {
                 policy.PermitLimit = 3;

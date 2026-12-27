@@ -53,6 +53,7 @@ public sealed class WebhookHostTests(IntegrationEnvironmentFixture fixture)
             b.UseSetting("Webhook:Token", "verify");
             b.UseSetting("Webhook:Secret", "synthetic");
             b.UseSetting("Webhook:LocalHttp", "true");
+            b.UseSetting("Webhook:RateWindowSeconds", "60");
             b.UseSetting("MessageBridge:WhatsApp:Mode", "MetaTest");
             b.UseSetting("MessageBridge:WhatsApp:WabaId", "123456");
             b.UseSetting("MessageBridge:WhatsApp:PhoneNumberId", "654321");
@@ -88,6 +89,7 @@ public sealed class WebhookHostTests(IntegrationEnvironmentFixture fixture)
             b.UseSetting("Webhook:TrustedProxies:1", "198.51.100.0/28");
             b.UseSetting("Webhook:TrustedProxies:2", "2001:db8:1::/64");
             b.UseSetting("Webhook:ProbePort", "9091");
+            b.UseSetting("Webhook:RateWindowSeconds", "60");
         });
         async Task<int> Request(string client, string peer = "192.0.2.1", string protocol = "https", int port = 8080)
         {

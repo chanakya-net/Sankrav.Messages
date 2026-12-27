@@ -116,6 +116,38 @@ public sealed class ProcessingHistoryCleanupTests(IntegrationEnvironmentFixture 
     }
 
     [Fact]
+    public async Task Delivery_cleanup_drains_multiple_full_batches()
+    {
+        await using var scenario = await MigratedDatabaseScenario.CreateAsync(_fixture);
+        var options = BuildOptions(scenario.DbContext);
+        scenario.DbContext.AddRange(Enumerable.Range(0, 21).Select(i => new DeliveryItem
+        {
+            Id = "quarantine-" + i,
+            Scope = "local:Simulated:",
+            Kind = "Unsupported",
+            Match = "Quarantined",
+            Received = DateTimeOffset.UtcNow.AddDays(-31)
+        }));
+        await scenario.DbContext.SaveChangesAsync();
+
+        var factory = new TestHistoryCleanupDbContextFactory(options);
+        using var cleanup = CreateCleanup(factory, enabled: false);
+        try
+        {
+            await cleanup.StartAsync(default);
+            await IntegrationEnvironmentFixture.PollUntilAssertedAsync(async () =>
+            {
+                await using var context = await factory.CreateDbContextAsync();
+                return !await context.Set<DeliveryItem>().AnyAsync(i => i.Id.StartsWith("quarantine-"));
+            }, "Full cleanup batches were not drained.");
+        }
+        finally
+        {
+            await cleanup.StopAsync(default);
+        }
+    }
+
+    [Fact]
     public async Task Cleanup_UsesDevRetentionHours_InDevelopmentEnvironment()
     {
         await using var scenario = await MigratedDatabaseScenario.CreateAsync(_fixture);

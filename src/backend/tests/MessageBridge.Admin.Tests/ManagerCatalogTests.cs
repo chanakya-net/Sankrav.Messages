@@ -27,7 +27,7 @@ public sealed class ManagerCatalogTests
     }
 
     [Fact]
-    public async Task Template_listing_rejects_an_oversized_revision_set_before_grouping()
+    public async Task Large_catalog_remains_browsable_with_search_and_filters()
     {
         await using var host = new AdminHost();
         using var manager = await SignInAsync(host);
@@ -43,7 +43,11 @@ public sealed class ManagerCatalogTests
             }));
             return Task.CompletedTask;
         });
-        (await manager.GetAsync(Templates)).StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+        (await manager.GetAsync(Templates)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await manager.GetAsync(Templates + "?application=retail")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var found = await SafeAsync(await manager.GetAsync(Templates + "?search=overflow10000&locale=en-US&variant=Text"));
+        found.GetProperty("rows").GetArrayLength().ShouldBe(1);
+        (await manager.GetAsync(Templates + "?variant=Image")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     internal static void Only(JsonElement value, string fields) =>
