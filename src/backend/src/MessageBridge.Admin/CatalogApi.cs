@@ -225,6 +225,7 @@ internal static class CatalogApi
 
     private static async Task<object> ListAsync([AsParameters] Filters f, TemplateCatalog repo, CatalogSettings settings, HttpContext c)
     {
+        const int maxCandidates = 10_000;
         var admin = CatalogViews.Admin(c);
         var apps = await repo.Products.OrderBy(p => p.ApplicationId).Select(p => p.ApplicationId).ToListAsync();
         var grants = await repo.Grants.Where(g => g.Current != null &&
@@ -238,6 +239,7 @@ internal static class CatalogApi
         {
             revisions = revisions.Where(x => x.Variant == f.Variant);
         }
+        // Paging below needs cross-revision grouping. Keep that work bounded even if the catalog grows unexpectedly.
         var all = await revisions.Select(r => new
         {
             r.Key,
@@ -251,7 +253,11 @@ internal static class CatalogApi
             r.Content,
             r.Observed,
             r.Changed
-        }).ToListAsync();
+        }).Take(maxCandidates + 1).ToListAsync();
+        if (all.Count > maxCandidates)
+        {
+            throw new CatalogError(413, "Too many template revisions to list. Narrow the locale or variant.");
+        }
         var rows = all.GroupBy(x => (x.Key, x.Locale, x.Variant)).Select(group =>
         {
             var latest = group.MaxBy(x => x.Number)!;

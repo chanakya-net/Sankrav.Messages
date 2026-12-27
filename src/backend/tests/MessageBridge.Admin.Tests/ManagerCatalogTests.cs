@@ -26,6 +26,26 @@ public sealed class ManagerCatalogTests
         return browser;
     }
 
+    [Fact]
+    public async Task Template_listing_rejects_an_oversized_revision_set_before_grouping()
+    {
+        await using var host = new AdminHost();
+        using var manager = await SignInAsync(host);
+        await host.UpdateAsync(db =>
+        {
+            db.AddRange(Enumerable.Range(0, 10_001).Select(i => new Revision
+            {
+                Scope = "local:Simulated:",
+                Key = "overflow" + i,
+                Variant = "Text",
+                Locale = "en-US",
+                Draft = CatalogFixtures.Receipt
+            }));
+            return Task.CompletedTask;
+        });
+        (await manager.GetAsync(Templates)).StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
+    }
+
     internal static void Only(JsonElement value, string fields) =>
         value.EnumerateObject().Select(p => p.Name).Order().ShouldBe(fields.Split(' ').Order());
 

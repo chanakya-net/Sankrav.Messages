@@ -13,6 +13,7 @@ public sealed class ProcessingHistoryCleanupService : BackgroundService
     private readonly IHostEnvironment _environment;
     private readonly TimeSpan _interval;
     private readonly ILogger<ProcessingHistoryCleanupService>? _logger;
+    private DateTimeOffset _lastDeliveryCleanup = DateTimeOffset.MinValue;
 
     public ProcessingHistoryCleanupService(
         IDbContextFactory<MessageBridgeDbContext> contextFactory,
@@ -55,7 +56,7 @@ public sealed class ProcessingHistoryCleanupService : BackgroundService
         await db.Set<Governance.ReadyWork>().Where(w => db.Set<WhatsAppDispatch>().Any(d => d.Id == w.DispatchId &&
             d.State == "Blocked" && d.ExpiresAt <= expired)).OrderBy(w => w.Due).Take(limit).ExecuteDeleteAsync(token);
         await db.Set<DeliveryEvent>().Where(e => e.Published < cutoff).OrderBy(e => e.Published).Take(limit).ExecuteDeleteAsync(token);
-        await db.Set<DeliveryItem>().Where(i => i.Match == "Scheduled" && i.Received < cutoff)
+        await db.Set<DeliveryItem>().Where(i => (i.Match == "Scheduled" || i.Match == "Quarantined") && i.Received < cutoff)
             .OrderBy(i => i.Received).Take(limit).ExecuteDeleteAsync(token);
         await db.Set<DeliveryReview>().Where(r => r.Action == "Preview" && r.At < expired &&
             !db.Set<DeliveryLink>().Any(l => l.PreviewId == r.Id)).OrderBy(r => r.At).Take(limit).ExecuteDeleteAsync(token);
@@ -63,20 +64,27 @@ public sealed class ProcessingHistoryCleanupService : BackgroundService
 
     private async Task CleanupAsync(CancellationToken cancellationToken)
     {
-        if (!_options.CleanupEnabled)
+        var deliveryDue = _options.DeliveryCleanupEnabled &&
+            DateTimeOffset.UtcNow - _lastDeliveryCleanup >= TimeSpan.FromMinutes(_options.DeliveryCleanupIntervalMinutes);
+        if (!_options.CleanupEnabled && !deliveryDue)
         {
             return;
         }
 
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        if (deliveryDue && context.Database.IsRelational())
+        {
+            await CleanupDeliveryAsync(context, _options.CleanupBatchSize, cancellationToken);
+            _lastDeliveryCleanup = DateTimeOffset.UtcNow;
+        }
+        if (!_options.CleanupEnabled)
+        {
+            return;
+        }
         var retentionHours = _environment.IsProduction()
             ? _options.ProductionRetentionHours
             : _options.DevelopmentRetentionHours;
         var cutoff = (await Governance.DispatchTime.NowAsync(context)).AddHours(-retentionHours);
-        if (context.Database.IsRelational())
-        {
-            await CleanupDeliveryAsync(context, _options.CleanupBatchSize, cancellationToken);
-        }
         var stale = await context.Set<MessageProcessingRecord>()
             .Where(record =>
                 !context.Set<WhatsAppDispatch>().Any(d => d.ProcessingId == record.Id) &&

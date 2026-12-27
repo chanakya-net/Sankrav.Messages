@@ -45,6 +45,35 @@ public sealed class WebhookHostTests(IntegrationEnvironmentFixture fixture)
     }
 
     [Fact]
+    public async Task Callback_limit_is_shared_across_client_addresses()
+    {
+        await using var host = new WebApplicationFactory<WebhookHost>();
+        await using var factory = host.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("Webhook:Token", "verify");
+            b.UseSetting("Webhook:Secret", "synthetic");
+            b.UseSetting("Webhook:LocalHttp", "true");
+            b.UseSetting("MessageBridge:WhatsApp:Mode", "MetaTest");
+            b.UseSetting("MessageBridge:WhatsApp:WabaId", "123456");
+            b.UseSetting("MessageBridge:WhatsApp:PhoneNumberId", "654321");
+        });
+        var responses = new List<int>();
+        for (var i = 1; i <= 41; i++)
+        {
+            var response = await factory.Server.SendAsync(context =>
+            {
+                context.Connection.RemoteIpAddress = IPAddress.Parse($"198.51.100.{i}");
+                context.Request.Method = "GET";
+                context.Request.Path = Path;
+                context.Request.QueryString = new("?hub.mode=subscribe&hub.challenge=ok&hub.verify_token=verify");
+            });
+            responses.Add(response.Response.StatusCode);
+        }
+        responses.Take(40).Should().OnlyContain(code => code == 200);
+        responses[40].Should().Be(429);
+    }
+
+    [Fact]
     public async Task Forwarding_requires_one_trusted_peer_and_one_https_client_and_keeps_probes_private()
     {
         await using var host = new WebApplicationFactory<WebhookHost>();
@@ -90,11 +119,11 @@ public sealed class WebhookHostTests(IntegrationEnvironmentFixture fixture)
         (await Request("192.0.2.2", "2001:db8:1::1")).Should().Be(200);
         (await Request("192.0.2.2", "2001:db8:2::1")).Should().Be(404);
         (await Request("192.0.2.2", "::ffff:192.0.2.1")).Should().Be(200);
-        for (var i = 1; i <= 100; i++)
+        for (var i = 1; i <= 20; i++)
         {
             (await Request($"2001:db8::{i}")).Should().Be(200);
         }
-        (await Request("2001:db8::101")).Should().Be(429);
+        (await Request("2001:db8::21")).Should().Be(429);
         (await Request("2001:db8:0:1::1")).Should().Be(200);
     }
 
