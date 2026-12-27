@@ -29,7 +29,7 @@ RUN apt-get update \
 COPY src/backend/Directory.Build.props src/backend/Directory.Packages.props src/backend/MessageBridge.sln src/backend/NuGet.Config src/backend/
 COPY eng/identity-feed/ eng/identity-feed/
 COPY eng/verify-identity-feed.sh eng/
-RUN sh eng/verify-identity-feed.sh
+RUN sh eng/verify-identity-feed.sh --offline
 COPY src/backend/src/MessageBridge.Application/MessageBridge.Application.csproj src/backend/src/MessageBridge.Application/
 COPY src/backend/src/MessageBridge.Contracts/MessageBridge.Contracts.csproj src/backend/src/MessageBridge.Contracts/
 COPY src/backend/src/MessageBridge.Domain/MessageBridge.Domain.csproj src/backend/src/MessageBridge.Domain/
