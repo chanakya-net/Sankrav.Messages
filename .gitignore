@@ -231,6 +231,7 @@ PublishScripts/
 *.snupkg
 # The packages folder can be ignored because of Package Restore
 **/[Pp]ackages/*
+!/scripts/packages/*
 # except build/, which is used as an MSBuild target.
 !**/[Pp]ackages/build/
 # Uncomment if necessary however generally it will be regenerated when needed
@@ -445,8 +446,6 @@ node_modules/
 /src/frontend/admin/out-tsc/
 /src/frontend/admin/.ui-audit/
 
-# Immutable private integration artifacts for isolated restores.
-!/eng/identity-feed/*.nupkg
 
 # Local documentation (kept outside the repository)
 /docs/

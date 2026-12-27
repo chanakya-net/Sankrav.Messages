@@ -202,6 +202,7 @@ for workflow in "$REPO_ROOT"/.github/workflows/*.{yml,yaml}; do
   [ -f "$workflow" ] || continue
   case "${workflow##*/}" in
     _validation.yml|pr-validation.yml) ;;
+    packages.yml) bash "$REPO_ROOT/.github/scripts/tests/publish-packages-independence.test.sh"; continue ;;
     build.yml|release-k3s.yml) continue ;; # Checked above.
     *) fail "Unexpected workflow in build-only CI: $workflow" ;;
   esac

@@ -14,14 +14,14 @@ WhatsApp supports disabled, simulated, single-recipient MetaTest and application
 
 ## Dependencies
 
-- [Sankrav Identity](https://github.com/chanakya-net/Sankrav.Identity) provides the shared Sankrav Account, authentication, MFA and invitation services. Sankrav Messages maintains its own product access and operator roles. The Admin host uses [Identity SDK 1.1.0-preview.11](eng/identity-packages.md) from the local feed. Run `sh eng/verify-identity-feed.sh` before restoring.
+- [Sankrav Identity](https://github.com/chanakya-net/Sankrav.Identity) provides the shared Sankrav Account, authentication, MFA and invitation services. Sankrav Messages maintains its own product access and operator roles. The Admin host uses [Identity SDK](eng/identity-packages.md) from the local feed. Run `sh eng/verify-identity-feed.sh` before restoring.
 - **PostgreSQL** stores application state, delivery records and the outbox. **RabbitMQ** transports messages to the worker.
 - **Meta WhatsApp Cloud API** and an approved test sender are required for real MetaTest delivery. MetaTest setup requires the appropriate provider credentials and an isolated test environment.
 - Development requires the **.NET 11 SDK** pinned in `global.json`, **Node.js 24.15+ (24.x)**, **Bun 1.4.5**, and **Docker with Compose**. Integration tests use Testcontainers. Buf is used for Protobuf checks.
 
 ## Run locally
 
-Use the file-based setup below for local development. The [Identity Publisher guide](eng/identity-publisher.md) covers runtime credentials, isolated simulation, verification-only approval and rollout checks. Both modes require MFA. The current SDK is a CI candidate pending official release.
+Use the file-based setup below for local development. The [Identity Publisher guide](eng/identity-publisher.md) covers runtime credentials, isolated simulation, verification-only approval and rollout checks. Both modes require MFA.
 
 The dashboard uses a separate local Sankrav Identity instance, a named HTTPS origin and scoped credentials. In the Sankrav Identity checkout, prepare the simulation first:
 
@@ -55,7 +55,7 @@ For the default simulation the scope is `local:Simulated:` when no WABA is confi
 docker compose -f src/docker/docker-compose.yml -f src/docker/docker-compose.identity-sim.yml down
 ```
 
-For an isolated real-message MetaTest setup, run `./eng/configure-metatest.sh` from the repository root and provide the test WABA and phone-number IDs, verified consenting recipient, and a suitably scoped temporary Meta token. In the Identity checkout, use `python3 scripts/dev/prepare-messaging.py "$IDENTITY_PROJECT" metatest "$OPERATOR_IDENTITY_DIRECTORY"` with a different private output directory for MetaTest. Configure the separate `messages-metatest-web-local` registration and its trusted `messages-meta.sankrav.test` origin. Simulation approval does not carry over. Start with `docker compose --env-file .env.metatest -f src/docker/docker-compose.metatest.yml -f src/docker/docker-compose.identity-metatest.yml up --build -d --wait`. The dashboard is at `https://messages-meta.sankrav.test:5188/templates`. Sending a test is an explicit action and can deliver a real message.
+For an isolated real-message MetaTest setup, run `./eng/configure-metatest.sh` from the repository root and provide the test WABA and phone-number IDs, verified consenting recipient, and a suitably scoped temporary Meta token. In the Identity checkout, use `python3 scripts/dev/prepare-messaging.py "$IDENTITY_PROJECT" metatest "$OPERATOR_IDENTITY_DIRECTORY"` with a different private output directory for MetaTest. Configure the separate `messages-metatest-web-local` registration and its trusted `messages-meta.sankrav.test` origin. Simulation approval does not carry over. Run `sh eng/verify-identity-feed.sh` before building. Start with `docker compose --env-file .env.metatest -f src/docker/docker-compose.metatest.yml -f src/docker/docker-compose.identity-metatest.yml up --build -d --wait`. The dashboard is at `https://messages-meta.sankrav.test:5188/templates`. Sending a test is an explicit action and can deliver a real message.
 
 For an authorized MetaTest operator, **Test send** opens `/test-send`. Select the application and a template published to it. The preview uses that application's published revision and its saved examples. The standard Meta greeting is available only for `metatest`. **Send Test Message** asks for confirmation before sending to the configured test number. Check status or open the timeline for delivery evidence.
 
@@ -265,3 +265,11 @@ Keep the additive schema during application rollback. Older workers may not resp
 Signal and review submissions can return 429 or 503. Keep the same ID and payload, observe Retry-After and leave protected operations pending. Credential refusals can be transient. Investigate repeated 401 or 403 responses before retrying. Twelve unsuccessful background attempts park the work.
 
 Run `psql -X -f eng/check-identity-retries.sql` each minute against this product database under a monitoring role with read access. Route nonzero exits to the product on-call. Inspect `"IdentitySignalWork"` for `"State"='parked'` using a restricted operator connection. Check credentials, product registration and Identity capacity, reconcile any uncertain commit, and respect the last server delay. Record the incident and intended item. After correcting the cause, run `psql -X -v signal_id=UUID -f eng/resume-identity-signal.sql` under the maintenance role. Expect one returned ID. Verify a matching committed receipt and no pending duplicates. Never manually mark the work committed.
+
+## Release MessageBridge packages
+
+From Actions, run **Release Messages Packages** on main. Enter the run ID from a successful **Main Validation** push of the current commit. The first package release is 2.1.0. Later releases default to a patch increase. Choose minor for compatible features or major for breaking changes. One source commit can be released once. This workflow does not deploy the application.
+
+Contracts, Publisher and Publisher.EntityFrameworkCore ship together. The release rebuilds and tests with the chosen version, checks exact internal dependencies, attests the archives, stages a draft and publishes to GitHub Packages under chanakya-net. It downloads and verifies the registry bytes and builds a clean consumer before publishing the matching GitHub Release. For the first release, verify all three package pages are public and linked to Sankrav.Messages, then check the consumer can read them. The nuget-release environment must allow only the main branch.
+
+Only a completed release is ready for consumption. If publication stops, use **Re-run failed jobs** in the original run to reuse tested bytes. Keep the original tag and draft. The original commit must remain on main's history. If the script needs repair, use the [reviewed recovery procedure](https://github.com/chanakya-net/Sankrav.Identity/blob/main/README.md#recover-an-interrupted-publication) with Sankrav.Messages as the repository and signer. Never overwrite packages or bypass digest checks. Consumers adopt exact versions through separate PRs. Keep published NuGet versions independently of container image cleanup.

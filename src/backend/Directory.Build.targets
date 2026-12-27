@@ -43,4 +43,13 @@
       <FileWrites Include="$(QualityAnalyzer)" />
     </ItemGroup>
   </Target>
+  <!-- Use exact versions for the other libraries in this release, including transitive references. -->
+  <Target Name="PinMessageBridgePackageDependencies"
+          Condition="'$(MSBuildProjectName)' == 'MessageBridge.Publisher' Or '$(MSBuildProjectName)' == 'MessageBridge.Publisher.EntityFrameworkCore'" AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)">
+        <ProjectVersion>[%(ProjectVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
 </Project>

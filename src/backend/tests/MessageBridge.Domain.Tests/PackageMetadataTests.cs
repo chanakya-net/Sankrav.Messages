@@ -20,9 +20,9 @@ public class PackageMetadataTests
         Assert.Equal("true", GetPropertyValue(buildProps, "EmbedUntrackedSources"));
         Assert.Equal("AGPL-3.0-only", GetPropertyValue(buildProps, "PackageLicenseExpression"));
         Assert.Equal("README.md", GetPropertyValue(buildProps, "PackageReadmeFile"));
-        Assert.Equal("https://github.com/chanakya-net/whatsapp-messaging", GetPropertyValue(buildProps, "PackageProjectUrl"));
+        Assert.Equal("https://github.com/chanakya-net/Sankrav.Messages", GetPropertyValue(buildProps, "PackageProjectUrl"));
         Assert.Equal("git", GetPropertyValue(buildProps, "RepositoryType"));
-        Assert.Equal("https://github.com/chanakya-net/whatsapp-messaging", GetPropertyValue(buildProps, "RepositoryUrl"));
+        Assert.Equal("https://github.com/chanakya-net/Sankrav.Messages", GetPropertyValue(buildProps, "RepositoryUrl"));
         Assert.Equal("snupkg", GetPropertyValue(buildProps, "SymbolPackageFormat"));
     }
 
