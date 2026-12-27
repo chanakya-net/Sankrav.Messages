@@ -5,6 +5,7 @@ using MessageBridge.Infrastructure.Catalog;
 using MessageBridge.IntegrationTests.Fixtures;
 using MessageBridge.IntegrationTests.Persistence;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Shouldly;
 
 namespace MessageBridge.IntegrationTests;
@@ -20,7 +21,7 @@ public sealed class TemplateListingTests(IntegrationEnvironmentFixture fixture)
         var settings = new CatalogSettings();
         foreach (var (key, number, name) in new[]
         {
-            ("target", 1, "Old title"), ("target", 2, "Current title"), ("other", 1, "Other title")
+            ("target", 1, "Old title"), ("target", 2, "Repair & Service"), ("other", 1, "Other title")
         })
         {
             db.Add(new Revision
@@ -35,13 +36,18 @@ public sealed class TemplateListingTests(IntegrationEnvironmentFixture fixture)
         }
         await db.SaveChangesAsync();
         var repo = new TemplateCatalog(db, settings);
+        var sql = TemplateListing.Query(new Filters(null, "en-US", "Text", null, null, null, 1), repo, false)
+            .ToQueryString();
+        sql.ShouldNotContain("\"Sample\"");
+        sql.ShouldContain("LIMIT");
+        sql.ShouldContain("OFFSET");
         var response = await TemplateListing.ReadAsync(
-            new Filters("target", "en-US", "Text", null, null, null, null),
+            new Filters("Repair & Service", "en-US", "Text", null, null, null, null),
             repo, settings, new DefaultHttpContext());
         var json = JsonSerializer.SerializeToElement(response);
         var rows = json.GetProperty("Rows");
         rows.GetArrayLength().ShouldBe(1);
-        rows[0].GetProperty("Name").GetString().ShouldBe("Current title");
+        rows[0].GetProperty("Name").GetString().ShouldBe("Repair & Service");
         rows[0].GetProperty("Number").GetInt32().ShouldBe(2);
     }
 }

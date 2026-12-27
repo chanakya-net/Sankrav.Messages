@@ -44,6 +44,7 @@ public sealed class ManagerCatalogTests
             return Task.CompletedTask;
         });
         (await manager.GetAsync(Templates)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await manager.GetAsync(Templates + "?cursor=25")).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await manager.GetAsync(Templates + "?application=retail")).StatusCode.ShouldBe(HttpStatusCode.OK);
         var found = await SafeAsync(await manager.GetAsync(Templates + "?search=overflow10000&locale=en-US&variant=Text"));
         found.GetProperty("rows").GetArrayLength().ShouldBe(1);

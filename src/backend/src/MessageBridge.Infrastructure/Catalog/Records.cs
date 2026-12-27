@@ -98,6 +98,7 @@ public sealed class Revision
     public DateTimeOffset Changed { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? Observed { get; set; }
     public DateTimeOffset? NextSync { get; set; }
+    public string Name { get; private set; } = "";
     [JsonIgnore] public string Content { get; set; } = "";
     [JsonIgnore] public byte[]? Sample { get; set; }
     public string? SampleType { get; set; }
@@ -105,7 +106,12 @@ public sealed class Revision
     public Draft Draft
     {
         get => JsonSerializer.Deserialize<Draft>(Content)!;
-        set => Content = JsonSerializer.Serialize(value);
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            Content = JsonSerializer.Serialize(value);
+            Name = value.Name;
+        }
     }
 
     public bool Eligible(DateTimeOffset now, int minutes) =>
