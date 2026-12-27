@@ -43,6 +43,9 @@ internal sealed class MigratedDatabaseScenario : IAsyncDisposable
             var script = db.GetService<IMigrator>().GenerateScript("20261223081952_PublisherActivation",
                 "20261224111747_PricedDispatch", MigrationsSqlGenerationOptions.NoTransactions);
             await db.Database.ExecuteSqlRawAsync(script);
+            // Today's Revision model reads the search-name column when saving a template.
+            // The historical cutover schema predates it, so provide it only while seeding.
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Revision\" ADD COLUMN \"Name\" text NOT NULL DEFAULT ''");
             return scenario;
         }
         catch
@@ -51,6 +54,9 @@ internal sealed class MigratedDatabaseScenario : IAsyncDisposable
             throw;
         }
     }
+
+    internal Task FinishLegacySeedAsync() => DbContext.Database.ExecuteSqlRawAsync(
+        "ALTER TABLE \"Revision\" DROP COLUMN \"Name\"");
 
     public async ValueTask DisposeAsync()
     {

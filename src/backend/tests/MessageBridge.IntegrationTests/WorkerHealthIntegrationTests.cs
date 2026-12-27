@@ -314,10 +314,8 @@ public sealed class WorkerHealthIntegrationTests(IntegrationEnvironmentFixture f
             return new[]
             {
                 postgres,
-                postgresBuilder.Username ?? string.Empty,
                 postgresBuilder.Password ?? string.Empty,
                 rabbitMq,
-                rabbitCredentials.ElementAtOrDefault(0) ?? string.Empty,
                 rabbitCredentials.ElementAtOrDefault(1) ?? string.Empty
             };
         }

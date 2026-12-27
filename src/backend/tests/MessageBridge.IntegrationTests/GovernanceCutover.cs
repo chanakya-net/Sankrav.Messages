@@ -40,6 +40,7 @@ public sealed class GovernanceTestsCutover(IntegrationEnvironmentFixture fixture
         });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
+        await scenario.FinishLegacySeedAsync();
         await db.Database.MigrateAsync("20261219162153_DeliveryMaintenance");
         await db.Database.MigrateAsync("20261219173627_DispatchGovernance");
         (await db.Database.SqlQueryRaw<int>("""

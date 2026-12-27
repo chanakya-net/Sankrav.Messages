@@ -197,8 +197,8 @@ public sealed class OperatorProjectionTests(IntegrationEnvironmentFixture fixtur
         var db = scenario.DbContext;
         var manager = Member("leela");
         var foreign = new OperatorAccount { Scope = Foreign, Login = "green-admin", Role = "Admin" };
-        var draft = new Revision { Scope = manager.Scope, Key = "invoice", Locale = "en-US", Variant = "Text" };
-        var other = new Revision { Scope = Foreign, Key = "invoice", Locale = "en-US", Variant = "Text" };
+        var draft = new Revision { Scope = manager.Scope, Key = "invoice", Locale = "en-US", Variant = "Text", Content = "{}" };
+        var other = new Revision { Scope = Foreign, Key = "invoice", Locale = "en-US", Variant = "Text", Content = "{}" };
         db.AddRange(manager, foreign, draft, other,
             new AuditEntry
             {
