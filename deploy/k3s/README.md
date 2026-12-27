@@ -148,6 +148,7 @@ then `K3S_PRIVATE_API_URL=https://10.250.64.1:6443` last. Keep the public API UR
 
 Verify peer settings before approval. Failed login can interrupt release history. Require a reviewed main
 ancestor with matching release script, library and token helper. Rebuild incompatible revisions.
+Approve only trusted application commits. Scripts on this sudo-enabled runner could read the active peer key.
 Revoke the key if runner exposure is suspected. Never rerun historical workflows.
 
 Pause on failure. Check UDP 51820, handshake, peer mapping and certificate. Never switch to public access.

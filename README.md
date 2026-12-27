@@ -79,13 +79,15 @@ a published revision. Confirm the destination before sending. Check the timeline
 
 **Message prices.** Record the rate card and GST under **Meta rates**. Under **Applications → Settings**, price
 utility, OTP and marketing separately in INR including GST, at least Meta's rate plus GST. Recheck saved prices
-after each rate increase. Changes apply prospectively. Enabling charging for a legacy application is irreversible.
+after each rate increase. Changes apply prospectively. Legacy applications bypass the balance check until priced.
+Enabling charging is irreversible.
 Only Indian recipients (+91) have rates. Check the available balance before sending.
 Each reservation is spent on billable delivery or released on failure or free delivery.
 
 **Platform setup.** Apply migrations and deploy Admin and Worker together. Use the same versioned Azure Key Vault
 RSA URI for `Applications__VaultKey` on both. Grant wrap and unwrap to their managed identities and keep every
-referenced key version available. On Worker, configure `Applications__ManagementUri` with the HTTPS RabbitMQ
+referenced key version available. On Dev use the [Worker agent settings](deploy/k3s/worker.yaml) and omit all three management settings.
+Only for direct management without the agent, configure Worker with `Applications__ManagementUri` with the HTTPS RabbitMQ
 management endpoint ending in `/api/`, plus `Applications__ManagementUser` and `Applications__ManagementPassword`.
 Match the environment prefix and virtual host. For local MetaTest, start Worker before Admin and preserve
 the isolated `application-keys` volume alongside the database.

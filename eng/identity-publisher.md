@@ -41,11 +41,12 @@ from 8443 and 8125. Stop with `messages down`.
 Require one approved Publisher assignment matching issuer, workload, product and browser client.
 Configure trusted TLS roots and `Admin:KeyDirectory`. Separate workload mTLS keys from server TLS.
 Omit `SecretDirectory`, `CredentialReferences` and `RequiredMethods`. Keep mandatory MFA.
-Enable event confirmation and application receipts. Register `openid` and one-day invitations if needed.
+Enable event confirmation and application receipts. Register `openid`. Add one-day invitations if needed.
 Control invitation issuance and redemption independently. Isolate MetaTest and keep MetaLive locked.
 
 Register distinct HTTPS origins on 443. Preserve Host and HTTPS through TLS forwarding to separate
-listeners. Keep the receiver private, permit Publisher HEAD probes and allow 200-second binding requests.
+listeners. Keep the receiver private and permit Publisher HEAD probes.
+Allow the SDK’s binding request to Publisher to long-poll for 200 seconds.
 
 | Host | Registered paths |
 | --- | --- |
@@ -58,6 +59,7 @@ fingerprint and addresses in Identity. Verify generation and acknowledgment, the
 ## Verify a temporary account
 
 1. Set the same UTC `OperatorIdentity:ActivationUntil` deadline within 30 minutes on every replica.
+   During that window unknown, uninvited users enter verification instead of normal enrollment.
    In simulation set `OPERATOR_ACTIVATION_UNTIL` and recreate Admin. Use a clean browser.
 2. Start the Identity test, complete MFA and confirm the browser's Messages reference independently.
    Stop on uncertainty. Never use ordinary `identity-approve`.

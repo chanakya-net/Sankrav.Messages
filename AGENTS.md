@@ -4,7 +4,7 @@ Use the [setup and test guide](README.md) and the source for current behavior.
 
 ## Product boundaries
 
-- Products choose recipients and supply the message or link. Verify provider delivery independently of queue acknowledgement. MetaTest and MetaDev can send real messages. Use isolated simulation for local checks.
+- Products choose recipients and supply the message or link. Verify provider delivery independently of queue acknowledgement. MetaTest and MetaDev can send real messages. Keep MetaLive locked. Use isolated simulation for local checks.
 - Coordinate shared authentication and MFA with [Identity](https://github.com/chanakya-net/Sankrav.Identity). Preserve independent approval for scoped Messages access.
 - Rollbacks leave database changes in place. Support the currently running version and delay destructive changes until it no longer uses the data.
 
