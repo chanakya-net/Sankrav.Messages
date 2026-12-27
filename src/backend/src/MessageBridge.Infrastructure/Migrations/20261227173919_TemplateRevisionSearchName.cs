@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace MessageBridge.Infrastructure.Migrations;
 
 /// <inheritdoc />
-public partial class _20261227172728_TemplateRevisionSearchName : Migration
+public partial class _20261227173919_TemplateRevisionSearchName : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -15,8 +15,8 @@ public partial class _20261227172728_TemplateRevisionSearchName : Migration
             table: "Revision",
             type: "text",
             nullable: false,
-            defaultValue: "");
-        migrationBuilder.Sql("UPDATE \"Revision\" SET \"Name\" = COALESCE(\"Content\"::jsonb ->> 'Name', '')");
+            computedColumnSql: "COALESCE(\"Content\"::jsonb ->> 'Name', '')",
+            stored: true);
     }
 
     /// <inheritdoc />

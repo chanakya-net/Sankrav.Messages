@@ -14,6 +14,39 @@ namespace MessageBridge.IntegrationTests;
 public sealed class TemplateListingTests(IntegrationEnvironmentFixture fixture)
 {
     [Fact]
+    public async Task Legacy_content_update_refreshes_generated_search_name()
+    {
+        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        var db = scenario.DbContext;
+        var settings = new CatalogSettings();
+        var original = new Draft("repair", "Original", "Test", "en-US", "Text", "", "Body", "", false, [], [], [], []);
+        var revision = new Revision
+        {
+            Scope = settings.Scope,
+            Key = "repair",
+            Locale = "en-US",
+            Variant = "Text",
+            Number = 1,
+            Draft = original
+        };
+        db.Add(revision);
+        await db.SaveChangesAsync();
+
+        var updated = JsonSerializer.Serialize(original with { Name = "Updated & Service" });
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE \"Revision\" SET \"Content\" = {updated} WHERE \"Id\" = {revision.Id}");
+        db.ChangeTracker.Clear();
+        var stored = await db.Set<Revision>().SingleAsync(r => r.Id == revision.Id);
+        stored.Draft.Name.ShouldBe("Updated & Service");
+        stored.Name.ShouldBe("Updated & Service");
+
+        var response = await TemplateListing.ReadAsync(
+            new Filters("Updated & Service", "en-US", "Text", null, null, null, null),
+            new TemplateCatalog(db, settings), settings, new DefaultHttpContext());
+        JsonSerializer.SerializeToElement(response).GetProperty("Rows").GetArrayLength().ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Postgres_groups_filters_and_pages_before_materializing_template_rows()
     {
         await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);

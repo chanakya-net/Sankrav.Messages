@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace MessageBridge.Infrastructure.Migrations;
 
 [DbContext(typeof(MessageBridgeDbContext))]
-[Migration("20261227172728_TemplateRevisionSearchName")]
-partial class _20261227172728_TemplateRevisionSearchName
+[Migration("20261227173919_TemplateRevisionSearchName")]
+partial class _20261227173919_TemplateRevisionSearchName
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -562,7 +562,9 @@ partial class _20261227172728_TemplateRevisionSearchName
 
                 b.Property<string>("Name")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("text")
+                    .HasComputedColumnSql("COALESCE(\"Content\"::jsonb ->> 'Name', '')", true);
 
                 b.Property<DateTimeOffset?>("NextSync")
                     .HasColumnType("timestamp with time zone");

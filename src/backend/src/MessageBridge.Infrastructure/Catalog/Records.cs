@@ -206,6 +206,7 @@ internal static class CatalogModel
         key.HasIndex(k => k.ReadHash).IsUnique();
         key.HasIndex(k => k.ControlHash).IsUnique();
         var rev = model.Entity<Revision>();
+        rev.Property(r => r.Name).HasComputedColumnSql("COALESCE(\"Content\"::jsonb ->> 'Name', '')", stored: true);
         rev.HasIndex(r => new { r.Scope, r.Key, r.Locale, r.Variant, r.Number }).IsUnique();
         rev.HasIndex(r => new { r.Scope, r.ProviderName, r.Locale }).IsUnique();
         rev.HasIndex(r => new { r.Scope, r.ProviderId, r.Locale }).IsUnique();
