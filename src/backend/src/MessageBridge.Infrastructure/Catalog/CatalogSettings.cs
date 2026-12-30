@@ -89,7 +89,7 @@ public sealed class Binding
     public string Policy { get; set; } = "Deny";
 }
 
-public sealed class CatalogError(int status, string code, object? details = null) : Exception(code)
+public sealed class CatalogError(int status, string code, object? details = null, Exception? cause = null) : Exception(code, cause)
 {
     public int Status { get; } = status;
     public object? Details { get; } = details;
@@ -116,14 +116,23 @@ public sealed partial class TemplateCatalog(MessageBridgeDbContext db, CatalogSe
         await Revisions.SingleOrDefaultAsync(r => r.Id == id) ?? throw new CatalogError(404, "Unknown revision");
 
     // Serialize short catalog changes with the dispatch cutoff. Never span provider or storage I/O.
-    public async Task<IDbContextTransaction> LockAsync()
+    // Pass a caller's token only for work that changes nothing. A change must not depend on the caller staying connected.
+    public async Task<IDbContextTransaction> LockAsync(CancellationToken token = default)
     {
-        var tx = await db.Database.BeginTransactionAsync();
-        if (db.Database.IsRelational())
+        var tx = await db.Database.BeginTransactionAsync(token);
+        try
         {
-            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({settings.Scope}, 0))");
+            if (db.Database.IsRelational())
+            {
+                await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({settings.Scope}, 0))", token);
+            }
+            return tx;
         }
-        return tx;
+        catch
+        {
+            await tx.DisposeAsync();
+            throw;
+        }
     }
 
     internal async Task CommitAsync(IDbContextTransaction tx)

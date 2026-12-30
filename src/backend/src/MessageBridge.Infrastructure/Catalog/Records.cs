@@ -216,6 +216,7 @@ internal static class CatalogModel
         op.HasIndex(o => o.RevisionId).HasFilter("\"Kind\" = 'Create'").IsUnique();
         op.HasIndex(o => o.Due);
         model.Entity<AuditEntry>().HasIndex(a => new { a.Scope, a.RevisionId, a.At });
+        model.Entity<AuditEntry>().HasIndex(a => new { a.Scope, a.At });
         var grant = model.Entity<Grant>();
         grant.HasOne<Product>().WithMany().HasForeignKey(g => new { g.Scope, g.ApplicationId });
         grant.HasIndex(g => new { g.Scope, g.ApplicationId, g.Key, g.Locale, g.Variant }).IsUnique();

@@ -17,7 +17,7 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227173919_TemplateRevisionSearchName";
+    public override string LastMigrationId => "20261230191113_RecentHistoryIndexes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -141,6 +141,8 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 b.HasKey("Id");
+
+                b.HasIndex("Scope", "At");
 
                 b.HasIndex("Scope", "RevisionId", "At");
 
@@ -743,6 +745,8 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Scope", "Event");
+
+                b.HasIndex("Scope", "Recorded");
 
                 b.HasIndex("Scope", "Recipient", "Kind");
 
@@ -2031,6 +2035,8 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("DispatchId", "At");
 
+                b.HasIndex(new[] { "At" }, "IX_delivery_review_At_All");
+
                 b.ToTable("delivery_review");
             });
 
@@ -2574,6 +2580,8 @@ partial class MessageBridgeDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Scope", "Events", "Day", "Dispatch");
 
                 b.HasIndex("Scope", "Application", "Tenant", "Submitted", "Dispatch");
+
+                b.HasIndex("Scope", "Events", "Submitted", "Dispatch", "Day");
 
                 b.ToTable("report_row");
             });

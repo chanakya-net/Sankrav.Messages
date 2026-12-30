@@ -35,7 +35,7 @@ internal static class ApplicationsApi
         catch (Exception e) when (e is Azure.RequestFailedException or Azure.Identity.AuthenticationFailedException
             or System.Security.Cryptography.CryptographicException or IOException)
         {
-            throw new CatalogError(503, "Could not protect the application key. Check the wrapping service.");
+            throw new CatalogError(503, "Could not protect the application key. Check the wrapping service.", cause: e);
         }
     }
 
@@ -69,11 +69,12 @@ internal static class ApplicationsApi
                     select new { Id = bucket.Key, Count = bucket.Count(), Last = bucket.Max(x => x.StartedAt) };
         var totals = await usage.ToDictionaryAsync(x => x.Id);
         var keys = await catalog.Credentials.Where(k => k.Until == null).Select(k =>
-            new { k.ApplicationId, k.Version, k.Created, k.Revoked, k.Ready, k.Issue, k.BrokerUser }).ToListAsync();
+            new { k.ApplicationId, k.Version, k.Created, k.Revoked, k.Ready, k.Issue, k.BrokerUser })
+            .ToDictionaryAsync(k => (k.ApplicationId, k.Version));
         var products = await catalog.Registered.AsNoTracking().OrderBy(p => p.ApplicationId).ToListAsync();
         return [.. products.Select(p =>
         {
-            var key = keys.SingleOrDefault(k => k.ApplicationId == p.ApplicationId && k.Version == p.CredentialVersion);
+            var key = keys.GetValueOrDefault((p.ApplicationId, p.CredentialVersion));
             var total = totals.GetValueOrDefault(p.ApplicationId);
             return new
             {

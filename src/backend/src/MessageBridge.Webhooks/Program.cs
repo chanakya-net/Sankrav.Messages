@@ -103,6 +103,7 @@ internal sealed class Callbacks(CatalogSettings settings, string secret, string 
         }
         catch (Exception e) when (e is NpgsqlException or TimeoutException or DbUpdateException)
         {
+            Ingress.Report(request.HttpContext, e);
             return Results.StatusCode(503);
         }
         finally
@@ -111,7 +112,7 @@ internal sealed class Callbacks(CatalogSettings settings, string secret, string 
         }
     }
 
-    internal static async Task<IResult> ReadyAsync(MessageBridgeDbContext db, CancellationToken ct)
+    internal static async Task<IResult> ReadyAsync(HttpContext context, MessageBridgeDbContext db, CancellationToken ct)
     {
         try
         {
@@ -119,8 +120,9 @@ internal sealed class Callbacks(CatalogSettings settings, string secret, string 
             await db.Database.ExecuteSqlRawAsync("INSERT INTO delivery_inbox (\"Id\") SELECT NULL WHERE false", ct);
             return Results.Ok();
         }
-        catch (NpgsqlException)
+        catch (NpgsqlException e)
         {
+            Ingress.Report(context, e);
             return Results.StatusCode(503);
         }
     }

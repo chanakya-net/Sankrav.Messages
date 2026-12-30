@@ -1,6 +1,8 @@
 using MessageBridge.Infrastructure.Catalog;
+using MessageBridge.Infrastructure.Governance;
 using MessageBridge.Infrastructure.Persistence;
 using MessageBridge.Infrastructure.Providers;
+using MessageBridge.Infrastructure.Reporting;
 using MessageBridge.IntegrationTests.Fixtures;
 using MessageBridge.IntegrationTests.Persistence;
 using Microsoft.AspNetCore.DataProtection;
@@ -55,6 +57,34 @@ public sealed class ConcurrentCatalogTests(IntegrationEnvironmentFixture fixture
         item.Match.ShouldBe("Scheduled");
         item.Due.ShouldBe(due);
         (await catalog.Operations.CountAsync()).ShouldBe(1);
+    }
+
+    private static Invoice Unbalanced() => new("", "", new DateOnly(2026, 1, 1), 1, "USD", "", [], 0, 0, 0, 0);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_read_stops_waiting_for_the_catalog_lock_when_its_caller_leaves(bool statement)
+    {
+        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        var db = scenario.DbContext;
+        var settings = new CatalogSettings { Sender = new WhatsAppOptions { Mode = WhatsAppMode.Simulated } };
+        await using var held = await new TemplateCatalog(db, settings).LockAsync();
+        var options = new DbContextOptionsBuilder<MessageBridgeDbContext>().UseNpgsql(db.Database.GetConnectionString()).Options;
+        await using var replica = new MessageBridgeDbContext(options);
+        await replica.Database.OpenConnectionAsync();
+        var pid = ((Npgsql.NpgsqlConnection)replica.Database.GetDbConnection()).ProcessID;
+        using var caller = new CancellationTokenSource();
+        Task waiting = statement
+            ? new MonthlyClose(replica, settings).ImportAsync(Unbalanced(), "finance", true, caller.Token)
+            : new ContactPolicy(replica, settings).RenewalAsync("retail", new("", "purpose", "+919999999999"), caller.Token);
+        var blocked = db.Database.SqlQuery<bool>($"SELECT pg_backend_pid() = ANY(pg_blocking_pids({pid})) AS \"Value\"");
+        await IntegrationEnvironmentFixture.PollUntilAssertedAsync(() => blocked.SingleAsync(),
+            "The read did not wait for the catalog transaction.");
+        await caller.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(10)));
+        // The abandoned wait must not leave its transaction on the context.
+        await using var next = await replica.Database.BeginTransactionAsync();
     }
 
     [Fact]

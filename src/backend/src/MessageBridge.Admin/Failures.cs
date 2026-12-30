@@ -17,19 +17,44 @@ internal static class Failures
         _ => null
     };
 
+    // Exception messages can hold request or customer data, so record only what identifies the fault.
+    private static void Report(HttpContext c, Exception error)
+    {
+        if (error is OperationCanceledException && c.RequestAborted.IsCancellationRequested)
+        {
+            return;
+        }
+        // A pause or a missing setting is an expected answer, not a fault.
+        var level = error is CatalogError { InnerException: null } ? LogLevel.Warning : LogLevel.Error;
+        var log = c.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("MessageBridge.Admin.Failures");
+        if (log.IsEnabled(level))
+        {
+            var state = (error as PostgresException ?? error.InnerException as PostgresException)?.SqlState;
+            log.Log(level,
+                "Request {Reference} failed at {Method} {Route} ({FailureType}, cause {CauseType}, database state {DatabaseState}).",
+                c.TraceIdentifier, c.Request.Method, (c.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "unmatched",
+                error.GetType().Name, error.InnerException?.GetType().Name ?? "none", state ?? "none");
+        }
+    }
+
     internal static async Task RunAsync(HttpContext c, RequestDelegate next)
     {
         try
         {
             await next(c);
         }
-        catch (IdentityClientException)
+        catch (IdentityClientException error)
         {
+            Report(c, error);
             await Results.Json(new { error = "Identity verification unavailable.", accessUnavailable = true },
                 statusCode: 503).ExecuteAsync(c);
         }
         catch (CatalogError error)
         {
+            if (error.Status == 503)
+            {
+                Report(c, error);
+            }
             var details = c.Items[typeof(OperatorSession)] is OperatorSession { Account.Role: "TemplateManager" }
                 ? ManagerDetails(error) : error.Details;
             await Results.Json(new { error = error.Message, details }, statusCode: error.Status).ExecuteAsync(c);
@@ -52,6 +77,7 @@ internal static class Failures
         catch (Exception e) when (e is NpgsqlException or DbUpdateException or HttpRequestException or TimeoutException
             or InvalidOperationException or OperationCanceledException)
         {
+            Report(c, e);
             var accessUnavailable = c.User.Identity?.IsAuthenticated != true;
             var error = accessUnavailable ? "Access could not be checked. Retry." : "The operation could not be completed. Retry.";
             await Results.Json(new { error, accessUnavailable, reference = c.TraceIdentifier }, statusCode: 503).ExecuteAsync(c);

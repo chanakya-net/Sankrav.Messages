@@ -87,7 +87,7 @@ internal sealed partial class ReportApi(MessageBridgeDbContext db, CatalogSettin
             (q.Correlation == null || r.Correlation == q.Correlation) && (q.Market == null || r.Market == q.Market) &&
             (q.Status == null || r.Status == q.Status));
 
-    private async Task<IResult> ReadAsync(HttpContext c, Selection query, string action, Guid? id = null)
+    internal async Task<IResult> ReadAsync(HttpContext c, Selection query, string action, Guid? id = null)
     {
         var ct = c.RequestAborted;
         var now = (clock ?? TimeProvider.System).GetUtcNow();

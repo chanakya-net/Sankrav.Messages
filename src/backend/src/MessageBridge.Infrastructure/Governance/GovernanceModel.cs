@@ -151,6 +151,7 @@ internal static class GovernanceModel
         contacts.HasKey(x => new { x.Scope, x.Event });
         contacts.HasIndex(x => new { x.Scope, x.Recipient, x.Kind });
         contacts.HasIndex(x => new { x.Scope, x.App, x.Tenant, x.Reference });
+        contacts.HasIndex(x => new { x.Scope, x.Recorded });
         model.Entity<Permit>().ToTable("dispatch_permit").HasKey(x => new { x.Scope, x.Bucket });
         model.Entity<Turn>().ToTable("dispatch_turn").HasKey(x => new { x.Scope, x.Group });
         var work = model.Entity<ReadyWork>().ToTable("dispatch_ready");

@@ -172,7 +172,7 @@ internal static class CatalogApi
         Infrastructure.Governance.ContactPolicy policy, Infrastructure.Governance.ContactPolicy.Lookup query)
     {
         var app = await ProductAuthentication.AuthenticateAsync(c, settings, true);
-        return app == null ? Results.Unauthorized() : Results.Ok(new { barrier = await policy.RenewalAsync(app, query) });
+        return app == null ? Results.Unauthorized() : Results.Ok(new { barrier = await policy.RenewalAsync(app, query, c.RequestAborted) });
     }
 
     private static async Task<IResult> ContactAsync(HttpContext c, CatalogSettings settings,

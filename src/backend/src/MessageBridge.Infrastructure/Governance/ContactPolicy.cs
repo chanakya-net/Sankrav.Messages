@@ -160,11 +160,11 @@ public sealed class ContactPolicy(MessageBridgeDbContext db, CatalogSettings set
     public sealed record Lookup(string Tenant, string Purpose, string Recipient);
     public sealed record Barrier(string Renewal, DateTimeOffset Recorded);
 
-    public async Task<Barrier?> RenewalAsync(string app, Lookup query)
+    public async Task<Barrier?> RenewalAsync(string app, Lookup query, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(query);
         var catalog = new TemplateCatalog(db, settings);
-        await using var tx = await catalog.LockAsync();
+        await using var tx = await catalog.LockAsync(token);
         var product = await catalog.Products.SingleOrDefaultAsync(x => x.ApplicationId == app);
         if (!settings.Rules.Enabled || product == null || !product.Allows(query.Tenant) ||
             !UtilityWire.ValidId(query.Purpose) || !Phone(query.Recipient))

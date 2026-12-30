@@ -92,11 +92,11 @@ public sealed class MonthlyClose(MessageBridgeDbContext db, CatalogSettings sett
             .Where(x => x.Net != 0)
             .SumAsync(x => (x.Net == x.Amount ? x.Cost : (x.Net - x.Fix > 0 ? x.Cost : 0m) + x.Fix) - x.Net);
 
-    public async Task<Comparison> ImportAsync(Invoice input, string actor, bool preview)
+    public async Task<Comparison> ImportAsync(Invoice input, string actor, bool preview, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(input);
         var catalog = new TemplateCatalog(db, settings);
-        await using var tx = await catalog.LockAsync();
+        await using var tx = await catalog.LockAsync(preview ? token : default);
         var comparison = await CompareAsync(input);
         var source = JsonSerializer.Serialize(input, JsonSerializerOptions.Web);
         var fingerprint = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(source)));
