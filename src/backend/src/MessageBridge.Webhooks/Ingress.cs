@@ -108,6 +108,21 @@ internal static class Ingress
         return true;
     }
 
+    // Exception messages can hold callback data, so record only what identifies the fault.
+    internal static void Report(HttpContext context, Exception error)
+    {
+        if (error is OperationCanceledException && context.RequestAborted.IsCancellationRequested)
+        {
+            return;
+        }
+        var state = (error as Npgsql.PostgresException ?? error.InnerException as Npgsql.PostgresException)?.SqlState;
+        context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("MessageBridge.Webhooks.Failures").LogError(
+            "Request {Reference} failed at {Method} {Route} ({FailureType}, cause {CauseType}, database state {DatabaseState}).",
+            context.TraceIdentifier, context.Request.Method,
+            (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "unmatched",
+            error.GetType().Name, error.InnerException?.GetType().Name ?? "none", state ?? "none");
+    }
+
     internal static void Protect(WebApplication app)
     {
         var localTest = app.Configuration.GetValue<bool>("Webhook:LocalHttp");
@@ -140,6 +155,7 @@ internal static class Ingress
             }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
+                Report(context, error);
                 if (response.HasStarted)
                 {
                     context.Abort();

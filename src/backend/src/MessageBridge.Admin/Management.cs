@@ -30,7 +30,7 @@ internal static class Management
         api.MapGet("/statements", async (MonthlyClose close) => await close.History.AsNoTracking()
             .OrderByDescending(s => s.Frozen).ThenByDescending(s => s.Id).Take(100).ToListAsync());
         api.MapPost("/statements/preview", (MonthlyClose close, Invoice input, HttpContext c) =>
-            close.ImportAsync(input, c.User.Identity!.Name!, true));
+            close.ImportAsync(input, c.User.Identity!.Name!, true, c.RequestAborted));
         api.MapPost("/statements", (MonthlyClose close, Invoice input, HttpContext c) =>
             close.ImportAsync(input, c.User.Identity!.Name!, false));
         api.MapPost("/statements/{id:long}/release", (long id, MonthlyClose close, Reason input, HttpContext c) =>

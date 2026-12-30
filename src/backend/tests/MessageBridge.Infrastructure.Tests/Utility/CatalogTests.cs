@@ -394,6 +394,34 @@ public sealed class CatalogTests
     }
 
     [Fact]
+    public async Task A_stale_edit_is_reported_before_an_unreadable_sample()
+    {
+        using var s = new Scenario();
+        var edit = new DraftEdit(CatalogFixtures.Receipt with { Variant = "Attachment" });
+        var r = await s.Catalog.SaveAsync(edit, "alpha", s.Keys);
+        foreach (var bad in new[]
+        {
+            edit with { Mime = "application/pdf", Sample = "not base64!" },
+            edit with { Mime = "image/png", Sample = Convert.ToBase64String(s.Pdf) }
+        })
+        {
+            var stale = await Should.ThrowAsync<CatalogError>(() =>
+                s.Catalog.SaveAsync(bad with { Version = 9 }, "beta", s.Keys, id: r.Id));
+            stale.Status.ShouldBe(409);
+            var current = bad with { Version = 1 };
+            if (bad.Mime == "image/png")
+            {
+                (await Should.ThrowAsync<CatalogError>(() => s.Catalog.SaveAsync(current, "beta", s.Keys, id: r.Id)))
+                    .Message.ShouldBe("Invalid synthetic media type, content or size");
+            }
+            else
+            {
+                await Should.ThrowAsync<FormatException>(() => s.Catalog.SaveAsync(current, "beta", s.Keys, id: r.Id));
+            }
+        }
+    }
+
+    [Fact]
     public async Task Draft_validation_sample_staging_and_submission()
     {
         using var s = new Scenario();

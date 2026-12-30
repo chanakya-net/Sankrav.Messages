@@ -87,6 +87,7 @@ internal static class ReportModel
         row.HasIndex(x => new { x.Scope, x.Events, x.Day, x.Dispatch });
         row.HasIndex(x => new { x.Scope, x.Application, x.Tenant, x.Submitted, x.Dispatch });
         row.HasIndex(x => new { x.Scope, x.Application, x.Correlation });
+        row.HasIndex(x => new { x.Scope, x.Events, x.Submitted, x.Dispatch, x.Day });
         row.HasIndex(x => x.Retired);
         model.Entity<Statement>().ToTable("provider_statement")
             .HasIndex(x => new { x.Scope, x.Month, x.Application, x.Revision }).IsUnique();

@@ -178,6 +178,34 @@ public sealed class ReportingTests(IntegrationEnvironmentFixture fixture) : Gove
     }
 
     [Fact]
+    public async Task A_statement_import_is_saved_even_if_its_caller_leaves_while_it_waits()
+    {
+        await using var scenario = await MigratedDatabaseScenario.CreateAsync(fixture);
+        var db = scenario.DbContext;
+        await SetupAsync(db);
+        var month = DateOnly.FromDateTime(_now.AddHours(5.5).Date);
+        var input = new Invoice("123", Retail, month.AddDays(1 - month.Day), 1, "INR", "month-1",
+            [new ChargeLine("base", 100)], 5, 2, 18, 115);
+        await using var importer = new MessageBridgeDbContext(_options);
+        await importer.Database.OpenConnectionAsync();
+        var pid = ((Npgsql.NpgsqlConnection)importer.Database.GetDbConnection()).ProcessID;
+        using var caller = new CancellationTokenSource();
+        Task import;
+        await using (var held = await new TemplateCatalog(db, _settings).LockAsync())
+        {
+            import = new MonthlyClose(importer, _settings).ImportAsync(input, "importer", false, caller.Token);
+            var blocked = db.Database.SqlQuery<bool>($"SELECT pg_backend_pid() = ANY(pg_blocking_pids({pid})) AS \"Value\"");
+            await IntegrationEnvironmentFixture.PollUntilAssertedAsync(() => blocked.SingleAsync(),
+                "The import did not wait for the catalog transaction.");
+            await caller.CancelAsync();
+        }
+        await import;
+        await using var fresh = new MessageBridgeDbContext(_options);
+        (await new MonthlyClose(fresh, _settings).History.SingleAsync()).Actor.ShouldBe("importer");
+        (await new TemplateCatalog(fresh, _settings).History.CountAsync(a => a.Actor == "importer")).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task Populated_upgrade_and_interrupted_rebuild_preserve_prior_rows_and_pending_changes()
     {
         await using var scenario = await MigratedDatabaseScenario.BeforeOperatorAccessAsync(fixture);

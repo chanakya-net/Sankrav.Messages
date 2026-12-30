@@ -67,6 +67,8 @@ public sealed partial class TemplateCatalog
     {
         ArgumentNullException.ThrowIfNull(edit);
         var d = edit.Draft;
+        // Decode up to 10 MB before taking the lock, but still report a stale edit before an unreadable sample.
+        var (bytes, unreadable) = ReadSample(edit);
         await using var tx = await LockAsync();
         Revision r;
         if (id.HasValue)
@@ -87,14 +89,12 @@ public sealed partial class TemplateCatalog
             r = await NewAsync(d);
             db.Add(r);
         }
-        if (edit.Sample != null)
+        if (unreadable != null)
         {
-            var bytes = Convert.FromBase64String(edit.Sample);
-            if (edit.Mime == null || bytes.Length > settings.Limit(edit.Mime) ||
-                !FileChecks.Matches(bytes, d.Variant, edit.Mime))
-            {
-                throw new CatalogError(400, "Invalid synthetic media type, content or size");
-            }
+            throw unreadable;
+        }
+        if (bytes != null)
+        {
             r.Sample = keys.CreateProtector("utility.sample", r.Id.ToString()).Protect(bytes);
             r.SampleType = edit.Mime;
         }
@@ -108,6 +108,26 @@ public sealed partial class TemplateCatalog
         Audit(r, actor, id == null ? "Created" : "Edited");
         await CommitAsync(tx);
         return r;
+    }
+
+    private (byte[]? Bytes, Exception? Error) ReadSample(DraftEdit edit)
+    {
+        if (edit.Sample == null)
+        {
+            return default;
+        }
+        try
+        {
+            var bytes = Convert.FromBase64String(edit.Sample);
+            return edit.Mime == null || bytes.Length > settings.Limit(edit.Mime) ||
+                !FileChecks.Matches(bytes, edit.Draft.Variant, edit.Mime)
+                ? (null, new CatalogError(400, "Invalid synthetic media type, content or size"))
+                : (bytes, null);
+        }
+        catch (FormatException error)
+        {
+            return (null, error);
+        }
     }
 
     private async Task<Revision> NewAsync(Draft d, string? provider = null)

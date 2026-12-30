@@ -54,6 +54,7 @@ public sealed class DeliveryItem
         model.Entity<WhatsAppAttempt>().HasIndex(a => a.NextEligibleAt);
         var reviews = model.Entity<DeliveryReview>();
         reviews.HasIndex(r => r.At).HasFilter("\"Action\" = 'Preview'");
+        reviews.HasIndex(r => r.At, "IX_delivery_review_At_All");
         reviews.ToTable("delivery_review");
         reviews.HasIndex(x => new { x.DispatchId, x.At });
     }
